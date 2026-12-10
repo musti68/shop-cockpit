@@ -1157,8 +1157,8 @@ function einstellungen() {
     </div>
     <div class="karte"><h3>✍️ Antworten</h3>
       <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
-      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach dem Versand automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin-bottom:0">5 Tage nach Versand geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung.</p>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach der Zustellung automatisch um Bewertung bitten</label>
+      <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf.</p>
     </div>
     <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
       <p class="hinweis">Verkauf, Nachricht, Preisvorschlag, wenig Bestand – auch wenn die App zu ist.
@@ -1187,7 +1187,7 @@ function einstellungen() {
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
   document.getElementById('e-bewertung').onchange = async ev => {
     const an = ev.target.checked;
-    if (an && !confirm('Ab jetzt bekommt jeder Käufer 5 Tage nach dem Versand automatisch eine Bitte um Bewertung. Einverstanden?')) { ev.target.checked = false; return; }
+    if (an && !confirm('Ab jetzt bekommt jeder Käufer 1 Tag nach der Zustellung automatisch eine Bitte um Bewertung. Einverstanden?')) { ev.target.checked = false; return; }
     sp('bewertungBitte', an);
     try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
     catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }

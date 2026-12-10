@@ -1311,8 +1311,13 @@ async function bewertungsBitten(env, token) {
   await env.SPEICHER.put('bewertung:lauf:' + jetzt.tag, '1', { expirationTtl: 3 * 86400 });
   const erledigt = await env.SPEICHER.get('bewertet', 'json') || {};
   const seit = Date.parse(auto.bewertungSeit || 0);
-  const liste = (await holeVerkaeufe(token, new Date(Date.now() - 14 * 864e5)))
-    .filter(v => v.status === 'versendet' && v.kaeufer && v.artikelNr && !erledigt[v.bestellnr] && Date.parse(v.datum) > seit && Date.now() - Date.parse(v.datum) > 6 * 864e5);
+  // Erst 1 Tag nach der Zustellung (laut eBay-Sendungsverfolgung); ohne Zustelldatum wie bisher 6 Tage nach dem Kauf
+  const [verkaeufe, zustellung] = await Promise.all([holeVerkaeufe(token, new Date(Date.now() - 21 * 864e5)), holeZustellungen(token).catch(() => ({}))]);
+  const faellig = v => {
+    const z = zustellung[v.bestellnr]?.zugestellt;
+    return z ? Date.now() - Date.parse(z) > 864e5 : Date.now() - Date.parse(v.datum) > 6 * 864e5 && Date.now() - Date.parse(v.datum) < 14 * 864e5;
+  };
+  const liste = verkaeufe.filter(v => v.status === 'versendet' && v.kaeufer && v.artikelNr && !erledigt[v.bestellnr] && Date.parse(v.datum) > seit && faellig(v));
   const schon = new Set();
   let n = 0;
   for (const v of liste) {
