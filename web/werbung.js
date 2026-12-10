@@ -136,17 +136,44 @@ function malUmfang(ctx, s, cut, W) {
 }
 
 // Liefert die Bilder als Canvas. groesse = Vorschau (klein) oder 1600 fürs Hochladen.
+// Szenenbild: ganzes Foto (z. B. Produkt in Benutzung) randlos, unten Verlauf mit kurzem Text
+function malSzene(ctx, s, img, W, text, nr) {
+  const u = s / GROESSE, st = stil();
+  const f = Math.max(s / img.width, s / img.height), w = img.width * f, h = img.height * f;
+  ctx.drawImage(img, (s - w) / 2, (s - h) / 2, w, h);
+  const g = ctx.createLinearGradient(0, s * 0.42, 0, s); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, st.bg[0] + 'cc'); g.addColorStop(1, st.bg[0] + 'f5');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+  const m = marke();
+  if (m) { ctx.save(); schrift(ctx, 34 * u); ctx.letterSpacing = 8 * u + 'px'; const bw = ctx.measureText(m.toUpperCase()).width + 70 * u;
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; rundRechteck(ctx, 60 * u, 60 * u, bw, 76 * u, 38 * u); ctx.fill();
+    ctx.fillStyle = st.akzent; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillText(m.toUpperCase(), 95 * u, 100 * u); ctx.restore(); }
+  ctx.fillStyle = st.akzent; rundRechteck(ctx, 90 * u, s - 470 * u, 120 * u, 14 * u, 7 * u); ctx.fill();
+  if (nr) { schrift(ctx, 40 * u); ctx.fillStyle = st.akzent; ctx.textAlign = 'right'; ctx.textBaseline = 'top'; ctx.fillText(String(nr).padStart(2, '0'), s - 90 * u, s - 490 * u); }
+  const y = wText(ctx, text.titel, 90 * u, s - 420 * u, s - 180 * u, 104 * u, '#fff', { max: 2, zeile: 1.05 });
+  if (text.text) wText(ctx, text.text, 90 * u, y + 24 * u, s - 180 * u, 50 * u, 'rgba(255,255,255,.85)', { max: 2, fett: false, zeile: 1.25 });
+}
+
+// Fotos der Reihe nach: 1 = Titelbild, 2 = Vorteile, 3 = Technische Daten, 4 = Lieferumfang, ab 5 = Szenenbilder.
 async function werbungMalen(groesse) {
-  const q = angebotBilder.filter(b => !b.serie)[0];
-  if (!q) return [];
+  const quellen = angebotBilder.filter(b => !b.serie);
+  if (!quellen.length) return [];
   const c = S.serie || {};
-  const cut = await freistellen(q, c.freistellen !== false, c.toleranz || 38);
+  const cuts = {};
+  const cutVon = async i => { const b = quellen[i % quellen.length]; return cuts[i % quellen.length] || (cuts[i % quellen.length] = await freistellen(b, c.freistellen !== false, c.toleranz || 38)); };
   const W = S.angebot.werbung || leereWerbung();
   const neu = (art, mal) => { const cv = document.createElement('canvas'); cv.width = cv.height = groesse; mal(cv.getContext('2d')); return { art, canvas: cv }; };
-  const l = [neu('w-titel', ctx => malTitel(ctx, groesse, cut, W))];
-  if (W.vorteile.some(v => v.titel.trim())) l.push(neu('w-vorteile', ctx => malVorteile(ctx, groesse, cut, W)));
-  if (W.daten.length) l.push(neu('w-daten', ctx => malDaten(ctx, groesse, cut, W)));
-  if (W.lieferumfang.length || W.hinweis) l.push(neu('w-umfang', ctx => malUmfang(ctx, groesse, cut, W)));
+  const vort = W.vorteile.filter(v => v.titel.trim());
+  const l = [];
+  const t0 = await cutVon(0); l.push(neu('w-titel', ctx => malTitel(ctx, groesse, t0, W)));
+  if (vort.length) { const k = await cutVon(1); l.push(neu('w-vorteile', ctx => malVorteile(ctx, groesse, k, W))); }
+  if (W.daten.length) { const k = await cutVon(2); l.push(neu('w-daten', ctx => malDaten(ctx, groesse, k, W))); }
+  if (W.lieferumfang.length || W.hinweis) { const k = await cutVon(3); l.push(neu('w-umfang', ctx => malUmfang(ctx, groesse, k, W))); }
+  // weitere Fotos (z. B. in Benutzung, Details) als randlose Szenenbilder mit je einem Vorteil
+  const texte = vort.length ? vort : [{ titel: W.slogan || W.headline || '', text: W.unterzeile || '' }];
+  for (let i = 4; i < Math.min(quellen.length, 8); i++) {
+    const img = await bildAusB64(quellen[i]), t = texte[(i - 4) % texte.length];
+    if (t.titel) l.push(neu('w-szene' + i, ctx => malSzene(ctx, groesse, img, W, t, (i - 4) % texte.length + 1)));
+  }
   return l;
 }
 async function werbungUebernehmen(still) {
@@ -189,7 +216,7 @@ function werbungKarte(A) {
   const inp = (k, ph, max) => `<input data-w="${k}" maxlength="${max}" placeholder="${ph}" value="${esc(W[k])}">`;
   return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
-    ${an ? `<p class="hinweis">Aus deinem ersten Foto entstehen bis zu 4 Bilder mit kurzen Texten. Die Beschreibung bekommt den gleichen Look. Texte füllt „✨ Vorschlag erstellen“ automatisch.</p>
+    ${an ? `<p class="hinweis"><b>Tipp für Profi-Bilder:</b> mehrere Fotos aus verschiedenen Blickwinkeln machen. Foto 1 → Titelbild, 2 → Vorteile, 3 → Technische Daten, 4 → Lieferumfang, ab Foto 5 (z. B. <b>Produkt in Benutzung</b>, Details) → randlose Szenenbilder mit Text. Texte füllt „✨ Vorschlag erstellen“ automatisch.</p>
     <div class="raster2"><div><label for="w-marke">Shop-Name (oben auf jedem Bild)</label><input id="w-marke" maxlength="24" value="${esc(S.einst.marke || '')}" placeholder="z. B. MK Store"></div>
       <div><label>Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
