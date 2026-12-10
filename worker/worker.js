@@ -94,10 +94,12 @@ export default {
 
       if (url.pathname === '/api/daten') {
         const token = await zugang(env);
-        const [artikel, verkaeufe, nachrichten, gelesen, kosten, einst, aufrufe, interessenten, finanzen] = await Promise.all([holeArtikel(token), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
+        const [artikel, verkaeufe, nachrichten, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung] = await Promise.all([holeArtikel(token), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
-          holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message }))]);
+          holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({}))]);
         const etiketten = finanzen;
+        // Versand- und Zustell-Angaben von eBay (Sendungsverfolgung) an die Verkäufe hängen
+        for (const v of verkaeufe) { const z = zustellung[v.bestellnr]; if (z) Object.assign(v, z); }
         mitFinanzen(verkaeufe, finanzen);
         for (const a of artikel) {
           const t = aufrufe.proArtikel?.[a.id]; if (t) Object.assign(a, t); else if (aufrufe.proArtikel) a.aufrufe = 0;
@@ -201,16 +203,6 @@ export default {
         if (typeof b.signatur === 'string') a.signatur = b.signatur.slice(0, 200);
         await env.SPEICHER.put('automatik', JSON.stringify(a));
         return json({ ok: true, automatik: a });
-      }
-      // VORÜBERGEHEND: Test, welche Zustell-Angaben eBay liefert
-      if (url.pathname === '/api/test-zustellung' && req.method === 'POST') {
-        const token = await zugang(env);
-        const xml = await trading(token, 'GetOrders', `<CreateTimeFrom>${new Date(Date.now() - 20 * 864e5).toISOString()}</CreateTimeFrom><CreateTimeTo>${new Date().toISOString()}</CreateTimeTo><OrderRole>Seller</OrderRole><DetailLevel>ReturnAll</DetailLevel><Pagination><EntriesPerPage>30</EntriesPerPage><PageNumber>1</PageNumber></Pagination>`);
-        const tags = [...new Set([...xml.matchAll(/<(\w*(?:Deliver|Track|Shipped|Ship\w*Status|Carrier|Scan)\w*)[ >]/g)].map(m => m[1]))];
-        const proben = alle(xml, 'Order').slice(0, 6).map(o => ({ id: wert(o, 'OrderID'), shipped: wert(o, 'ShippedTime'),
-          teile: [...o.matchAll(/<(\w*(?:Deliver|Track|Scan)\w*)(?:\s[^>]*)?>([^<]{0,60})</g)].map(m => m[1] + '=' + m[2]).slice(0, 12) }));
-        const ful = await fetch(`${EBAY}/sell/fulfillment/v1/order/${proben.find(p => p.shipped)?.id}/shipping_fulfillment`, { headers: { Authorization: 'Bearer ' + token } }).then(r => r.json()).catch(e => ({ fehler: e.message }));
-        return json({ tags, proben, ful });
       }
       // Preis-Assistent: eigene Preise mit ähnlichen Angeboten anderer Verkäufer vergleichen
       if (url.pathname === '/api/preis-vergleich' && req.method === 'POST') {
@@ -567,6 +559,32 @@ async function holeVerkaeufe(token, abDatum) {
     }
   }
   return liste;
+}
+
+// ---------- Versand & Zustellung (Trading API GetOrders: Sendungsverfolgung von eBay) ----------
+// 20 Min. im Cache (nicht im KV-Speicher, wegen des Tageslimits für Schreibvorgänge)
+async function holeZustellungen(token) {
+  const cacheSchl = new Request('https://cache.intern/zustellungen');
+  const c = await caches.default.match(cacheSchl);
+  if (c) return c.json();
+  const ergebnis = {};
+  for (let seite = 1; seite <= 5; seite++) {
+    const xml = await trading(token, 'GetOrders', `<CreateTimeFrom>${new Date(Date.now() - 30 * 864e5).toISOString()}</CreateTimeFrom><CreateTimeTo>${new Date().toISOString()}</CreateTimeTo><OrderRole>Seller</OrderRole><DetailLevel>ReturnAll</DetailLevel><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>${seite}</PageNumber></Pagination>`);
+    for (const o of alle(teil(xml, 'OrderArray'), 'Order')) {
+      const id = wert(o, 'OrderID'); if (!id) continue;
+      const zugestellt = wert(o, 'ActualDeliveryTime'), versendetAm = wert(o, 'ShippedTime');
+      const spur = teil(o, 'ShipmentTrackingDetails');
+      const z = {};
+      if (versendetAm) z.versendetAm = versendetAm;
+      if (zugestellt) z.zugestellt = zugestellt;
+      const bis = wert(o, 'EstimatedDeliveryTimeMax'); if (bis && !zugestellt) z.lieferungBis = bis;
+      const nr = wert(spur, 'ShipmentTrackingNumber'); if (nr) { z.sendungsnr = nr; z.versender = wert(spur, 'ShippingCarrierUsed'); }
+      if (Object.keys(z).length) ergebnis[id] = z;
+    }
+    if (wert(xml, 'HasMoreOrders') !== 'true') break;
+  }
+  await caches.default.put(cacheSchl, new Response(JSON.stringify(ergebnis), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=1200' } }));
+  return ergebnis;
 }
 
 // ---------- Artikel + Bestand (Trading API) ----------

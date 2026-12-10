@@ -161,7 +161,7 @@ function tagDetails(iso) {
   const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   dialog(`<h3>${esc(tag)}</h3>
     <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b></p>
-    ${l.length ? `<table>${l.map(v => `<tr><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.status === 'versendet' ? 'versendet' : 'offen'}`)}</td>
+    ${l.length ? `<table>${l.map(v => `<tr><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.zugestellt ? 'zugestellt' : v.status === 'versendet' ? 'unterwegs' : 'offen'}`)}</td>
       <td class="zahl" style="white-space:nowrap">${v.menge > 1 ? v.menge + '× ' : ''}<b>${euro(v.preis * v.menge)}</b></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
 }
@@ -416,7 +416,7 @@ function uebersichtDetail(art) {
     <div class="karte"><h3>Alle Verkäufe (${l.length})</h3>
       ${l.length ? `<table>
       ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
-        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : '<span class="tag gruen">versendet</span>'}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
+        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>`;
   zurueckVerbinden(); etikettKnoepfeVerbinden();
 }
@@ -441,12 +441,19 @@ function versandDetail() {
 }
 
 // Bereits versendete Bestellungen (neueste oben)
+// Versand-Status von eBay: zugestellt (mit Datum) oder unterwegs
+function versandTag(v) {
+  if (v.zugestellt) return `<span class="tag gruen">📬 zugestellt ${datum(v.zugestellt)}</span>`;
+  return `<span class="tag">🚚 unterwegs${v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : ''}</span>`;
+}
 function versendetDetail() {
   const l = S.daten.verkaeufe.filter(v => v.status === 'versendet').sort((a, b) => b.datum.localeCompare(a.datum));
+  const zu = l.filter(v => v.zugestellt).length;
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Versendet (${l.length})</h2>
+    ${live() ? `<p class="hinweis">📬 ${zu} zugestellt · 🚚 ${l.length - zu} unterwegs</p>` : ''}
     <div class="karte">${l.length ? `<table>
-      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${typeof v.etikett === 'number' ? ' · 🏷️ ' + euro(v.etikett) : ''}`)}</td>
+      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${typeof v.etikett === 'number' ? ' · 🏷️ ' + euro(v.etikett) : ''}`)}<div style="margin-top:4px">${versandTag(v)}</div></td>
         <td class="zahl">${euro(v.preis * v.menge)}${v.bestellnr && live() ? `<div><a class="hinweis" href="https://www.ebay.de/sh/ord/details?orderid=${encodeURIComponent(v.bestellnr)}" target="_blank" rel="noopener">bei eBay ›</a></div>` : ''}</td></tr>`).join('')}</table>`
       : '<div class="leer">In den letzten 30 Tagen nichts versendet</div>'}</div>`;
   zurueckVerbinden();
@@ -951,7 +958,7 @@ function verkaeufe() {
     <div class="karte" style="padding:6px 12px">${l.length ? `<table>
       ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px;white-space:nowrap">${euro(v.preis * v.menge)}</div>
-        ${v.status === 'bezahlt' ? etikettKnopf(v) : '<span class="tag gruen">versendet</span>'}</td></tr>`).join('')}
+        ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}
     </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>`;
   etikettKnoepfeVerbinden();
 }
