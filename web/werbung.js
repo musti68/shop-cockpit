@@ -1,0 +1,239 @@
+// Werbebilder + gestaltete Beschreibung im eigenen Shop-Stil.
+// Aus einem Produktfoto entstehen 4 Bilder (Titel, Vorteile, Technische Daten, Lieferumfang) mit kurzen Texten.
+'use strict';
+
+const STILE = {
+  graphit: { name: 'Graphit & Orange', bg: ['#15171d', '#2b303b'], akzent: '#ff7a1a', aufAkzent: '#15171d', text: '#ffffff', sub: '#c3c9d4', karte: 'rgba(255,255,255,.07)', linie: 'rgba(255,255,255,.12)' },
+  nacht: { name: 'Nachtblau & Türkis', bg: ['#0a1430', '#1c2f6e'], akzent: '#2ee6d6', aufAkzent: '#0a1430', text: '#ffffff', sub: '#b9c6e6', karte: 'rgba(255,255,255,.07)', linie: 'rgba(255,255,255,.12)' },
+  beere: { name: 'Beere & Gold', bg: ['#260b2b', '#5a1a4e'], akzent: '#fbbf24', aufAkzent: '#260b2b', text: '#ffffff', sub: '#e2c6dc', karte: 'rgba(255,255,255,.08)', linie: 'rgba(255,255,255,.14)' },
+  hell: { name: 'Hell & Blau', bg: ['#ffffff', '#e9eef7'], akzent: '#2563eb', aufAkzent: '#ffffff', text: '#141a26', sub: '#566174', karte: '#ffffff', linie: 'rgba(20,26,38,.1)' },
+};
+const stil = () => STILE[S.einst.stil] || STILE.graphit;
+const marke = () => (S.einst.marke || '').trim();
+const leereWerbung = () => ({ headline: '', unterzeile: '', badges: ['', '', ''], vorteile: [0, 1, 2, 3].map(() => ({ titel: '', text: '' })), slogan: '', daten: [], lieferumfang: [], hinweis: '' });
+function werbungAus(w) {
+  const l = leereWerbung(); if (!w) return l;
+  Object.assign(l, { headline: w.headline || '', unterzeile: w.unterzeile || '', slogan: w.slogan || '', hinweis: w.hinweis || '', daten: w.daten || [], lieferumfang: w.lieferumfang || [] });
+  (w.badges || []).slice(0, 3).forEach((b, i) => l.badges[i] = b);
+  (w.vorteile || []).slice(0, 4).forEach((v, i) => l.vorteile[i] = { titel: v.titel || '', text: v.text || '' });
+  return l;
+}
+
+// ---------- Zeichnen ----------
+function wHintergrund(ctx, s, st, u, glanz) {
+  const g = ctx.createLinearGradient(0, 0, s * 0.4, s); g.addColorStop(0, st.bg[0]); g.addColorStop(1, st.bg[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+  if (glanz) { const r = ctx.createRadialGradient(glanz.x, glanz.y, 0, glanz.x, glanz.y, glanz.r); r.addColorStop(0, st.akzent + '55'); r.addColorStop(1, st.akzent + '00'); ctx.fillStyle = r; ctx.fillRect(0, 0, s, s); }
+  // feine Deko-Linien
+  ctx.save(); ctx.strokeStyle = st.linie; ctx.lineWidth = 3 * u;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(s * 1.05, s * -0.05, (520 + i * 140) * u, 0, 7); ctx.stroke(); }
+  ctx.restore();
+}
+function wProdukt(ctx, cut, feld, u, st) {
+  const s = Math.min(feld.w / cut.canvas.width, feld.h / cut.canvas.height), w = cut.canvas.width * s, h = cut.canvas.height * s;
+  const x = feld.x + (feld.w - w) / 2, y = feld.y + (feld.h - h) / 2;
+  ctx.save();
+  if (cut.ok) { ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 60 * u; ctx.shadowOffsetY = 30 * u; ctx.drawImage(cut.canvas, x, y, w, h); }
+  else { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 50 * u; ctx.shadowOffsetY = 20 * u; ctx.fillStyle = '#fff'; rundRechteck(ctx, x, y, w, h, 40 * u); ctx.fill(); ctx.shadowColor = 'transparent'; rundRechteck(ctx, x, y, w, h, 40 * u); ctx.clip(); ctx.drawImage(cut.canvas, x, y, w, h); }
+  ctx.restore();
+  return { x, y, w, h };
+}
+function wText(ctx, text, x, y, breite, gr, farbe, opt = {}) {
+  let g = gr; schrift(ctx, g, opt.fett !== false); let l = zeilen(ctx, text, breite);
+  const max = opt.max || 2;
+  while (l.length > max && g > gr * 0.6) { g -= 4; schrift(ctx, g, opt.fett !== false); l = zeilen(ctx, text, breite); }
+  ctx.fillStyle = farbe; ctx.textAlign = opt.align || 'left'; ctx.textBaseline = 'top';
+  l.slice(0, max).forEach((z, i) => ctx.fillText(z, x, y + i * g * (opt.zeile || 1.15)));
+  return y + Math.min(l.length, max) * g * (opt.zeile || 1.15);
+}
+function wPille(ctx, text, x, y, u, st, gefuellt) {
+  schrift(ctx, 40 * u); const w = ctx.measureText(text).width + 90 * u, h = 82 * u;
+  ctx.save(); ctx.fillStyle = gefuellt ? st.akzent : st.karte; rundRechteck(ctx, x, y, w, h, h / 2); ctx.fill();
+  if (!gefuellt) { ctx.strokeStyle = st.akzent; ctx.lineWidth = 3 * u; ctx.stroke(); ctx.fillStyle = st.akzent; ctx.beginPath(); ctx.arc(x + 34 * u, y + h / 2, 9 * u, 0, 7); ctx.fill(); }
+  ctx.fillStyle = gefuellt ? st.aufAkzent : st.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + (gefuellt ? 45 : 58) * u, y + h / 2 + 2 * u);
+  ctx.restore(); return w;
+}
+function wMarke(ctx, s, u, st) {
+  const m = marke(); if (!m) return;
+  ctx.save(); schrift(ctx, 38 * u); ctx.fillStyle = st.akzent; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.letterSpacing = 10 * u + 'px'; ctx.fillText(m.toUpperCase(), s / 2, 70 * u); ctx.restore();
+}
+function wFuss(ctx, s, u, st, text) {
+  if (!text) return;
+  schrift(ctx, 50 * u); const w = Math.min(ctx.measureText(text.toUpperCase()).width + 140 * u, s - 160 * u), h = 110 * u, x = (s - w) / 2, y = s - 170 * u;
+  ctx.save(); ctx.fillStyle = st.akzent; rundRechteck(ctx, x, y, w, h, 24 * u); ctx.fill();
+  ctx.fillStyle = st.aufAkzent; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text.toUpperCase(), s / 2, y + h / 2 + 2 * u, w - 60 * u); ctx.restore();
+}
+function wHaken(ctx, x, y, r, st, u) {
+  ctx.save(); ctx.fillStyle = st.akzent; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = st.aufAkzent; ctx.lineWidth = 7 * u; ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(x - r * 0.42, y); ctx.lineTo(x - r * 0.1, y + r * 0.32); ctx.lineTo(x + r * 0.45, y - r * 0.32); ctx.stroke(); ctx.restore();
+}
+
+function malTitel(ctx, s, cut, W) {
+  const u = s / GROESSE, st = stil();
+  wHintergrund(ctx, s, st, u, { x: s / 2, y: 900 * u, r: 700 * u });
+  wMarke(ctx, s, u, st);
+  let y = wText(ctx, W.headline || 'Dein Produkt', s / 2, 150 * u, 1400 * u, 118 * u, st.text, { align: 'center', max: 2, zeile: 1.08 });
+  if (W.unterzeile) y = wText(ctx, W.unterzeile, s / 2, y + 22 * u, 1300 * u, 52 * u, st.sub, { align: 'center', max: 1, fett: false });
+  const badges = W.badges.filter(b => b.trim());
+  const unten = W.slogan ? 1240 : 1330;
+  wProdukt(ctx, cut, { x: 200 * u, y: y + 50 * u, w: 1200 * u, h: (unten - 40) * u - (y + 50 * u) - (badges.length ? 0 : 0) }, u, st);
+  if (badges.length) {
+    schrift(ctx, 40 * u); const breiten = badges.map(b => ctx.measureText(b).width + 90 * u), gesamt = breiten.reduce((a, b) => a + b, 0) + (badges.length - 1) * 24 * u;
+    let x = (s - gesamt) / 2; badges.forEach((b, i) => { wPille(ctx, b, x, unten * u, u, st, false); x += breiten[i] + 24 * u; });
+  }
+  wFuss(ctx, s, u, st, W.slogan);
+}
+
+function malVorteile(ctx, s, cut, W) {
+  const u = s / GROESSE, st = stil();
+  wHintergrund(ctx, s, st, u, { x: 1180 * u, y: 850 * u, r: 560 * u });
+  wMarke(ctx, s, u, st);
+  wText(ctx, 'Deine Vorteile', 80 * u, 150 * u, 1440 * u, 96 * u, st.text, { max: 1 });
+  wProdukt(ctx, cut, { x: 880 * u, y: 330 * u, w: 660 * u, h: 1150 * u }, u, st);
+  const l = W.vorteile.filter(v => v.titel.trim()).slice(0, 4); if (!l.length) return;
+  const top = 320 * u, platz = 1200 * u, gap = 28 * u, h = Math.min(300 * u, (platz - gap * (l.length - 1)) / l.length);
+  l.forEach((v, i) => {
+    const x = 80 * u, y = top + i * (h + gap), w = 760 * u;
+    ctx.save(); ctx.fillStyle = st.karte; rundRechteck(ctx, x, y, w, h, 30 * u); ctx.fill(); ctx.strokeStyle = st.linie; ctx.lineWidth = 2 * u; ctx.stroke(); ctx.restore();
+    ctx.fillStyle = st.akzent; schrift(ctx, 50 * u); ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText(String(i + 1).padStart(2, '0'), x + 36 * u, y + 34 * u);
+    const ty = wText(ctx, v.titel, x + 130 * u, y + 34 * u, w - 170 * u, 52 * u, st.text, { max: 1 });
+    if (v.text) wText(ctx, v.text, x + 130 * u, ty + 14 * u, w - 170 * u, 40 * u, st.sub, { max: h > 240 * u ? 3 : 2, fett: false, zeile: 1.25 });
+  });
+}
+
+function malDaten(ctx, s, cut, W) {
+  const u = s / GROESSE, st = stil();
+  wHintergrund(ctx, s, st, u, { x: s / 2, y: 470 * u, r: 450 * u });
+  wMarke(ctx, s, u, st);
+  wText(ctx, 'Technische Daten', s / 2, 150 * u, 1400 * u, 96 * u, st.text, { align: 'center', max: 1 });
+  const d = W.daten.filter(x => x.name && x.wert).slice(0, 7);
+  const zeileH = 104 * u, tabH = d.length * zeileH, tabY = s - 90 * u - tabH;
+  wProdukt(ctx, cut, { x: 350 * u, y: 300 * u, w: 900 * u, h: tabY - 60 * u - 300 * u }, u, st);
+  d.forEach((z, i) => {
+    const y = tabY + i * zeileH;
+    if (i % 2 === 0) { ctx.fillStyle = st.karte; rundRechteck(ctx, 120 * u, y, 1360 * u, zeileH, 20 * u); ctx.fill(); }
+    ctx.textBaseline = 'middle'; schrift(ctx, 42 * u, false); ctx.fillStyle = st.sub; ctx.textAlign = 'left'; ctx.fillText(z.name, 170 * u, y + zeileH / 2, 560 * u);
+    schrift(ctx, 44 * u); ctx.fillStyle = st.text; ctx.textAlign = 'right'; ctx.fillText(z.wert, 1430 * u, y + zeileH / 2, 700 * u);
+  });
+}
+
+function malUmfang(ctx, s, cut, W) {
+  const u = s / GROESSE, st = stil();
+  wHintergrund(ctx, s, st, u, { x: 450 * u, y: 800 * u, r: 520 * u });
+  wMarke(ctx, s, u, st);
+  wText(ctx, 'Lieferumfang', 80 * u, 150 * u, 1440 * u, 96 * u, st.text, { max: 1 });
+  wProdukt(ctx, cut, { x: 80 * u, y: 330 * u, w: 720 * u, h: 900 * u }, u, st);
+  const l = W.lieferumfang.filter(Boolean).slice(0, 6);
+  l.forEach((t, i) => { const y = 380 * u + i * 140 * u; wHaken(ctx, 905 * u, y + 38 * u, 36 * u, st, u); wText(ctx, t, 970 * u, y + 10 * u, 560 * u, 46 * u, st.text, { max: 2 }); });
+  if (W.hinweis) {
+    const x = 80 * u, y = 1300 * u, w = 1440 * u, h = 160 * u;
+    ctx.save(); ctx.strokeStyle = st.akzent; ctx.lineWidth = 4 * u; ctx.fillStyle = st.karte; rundRechteck(ctx, x, y, w, h, 28 * u); ctx.fill(); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = st.akzent; schrift(ctx, 64 * u); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('i', x + 80 * u, y + h / 2);
+    wText(ctx, W.hinweis, x + 150 * u, y + 46 * u, w - 200 * u, 46 * u, st.text, { max: 2 });
+  }
+}
+
+// Liefert die Bilder als Canvas. groesse = Vorschau (klein) oder 1600 fürs Hochladen.
+async function werbungMalen(groesse) {
+  const q = angebotBilder.filter(b => !b.serie)[0];
+  if (!q) return [];
+  const c = S.serie || {};
+  const cut = await freistellen(q, c.freistellen !== false, c.toleranz || 38);
+  const W = S.angebot.werbung || leereWerbung();
+  const neu = (art, mal) => { const cv = document.createElement('canvas'); cv.width = cv.height = groesse; mal(cv.getContext('2d')); return { art, canvas: cv }; };
+  const l = [neu('w-titel', ctx => malTitel(ctx, groesse, cut, W))];
+  if (W.vorteile.some(v => v.titel.trim())) l.push(neu('w-vorteile', ctx => malVorteile(ctx, groesse, cut, W)));
+  if (W.daten.length) l.push(neu('w-daten', ctx => malDaten(ctx, groesse, cut, W)));
+  if (W.lieferumfang.length || W.hinweis) l.push(neu('w-umfang', ctx => malUmfang(ctx, groesse, cut, W)));
+  return l;
+}
+async function werbungUebernehmen(still) {
+  const bilder = await werbungMalen(GROESSE);
+  if (!bilder.length) { if (!still) toast('Bitte zuerst ein Produktfoto hinzufügen'); return; }
+  const neu = bilder.map(b => { const d = b.canvas.toDataURL('image/jpeg', 0.9); return { b64: d.split(',')[1], typ: 'image/jpeg', vorschau: d, ebayUrl: null, serie: b.art }; });
+  angebotBilder = [...neu, ...angebotBilder.filter(b => !String(b.serie || '').startsWith('w-'))].slice(0, 24);
+  S.angebot.geprueft = null; speichern();
+  if (tab === 'anbieten') anbieten();
+  toast(`${neu.length} Werbebilder erstellt – stehen vorne`);
+}
+
+// ---------- Gestaltete Beschreibung (HTML mit Inline-Styles, wie eBay es erlaubt) ----------
+function beschreibungStil(A) {
+  const st = stil(), W = A.werbung || leereWerbung(), m = marke();
+  const hell = st === STILE.hell;
+  const badges = W.badges.filter(b => b.trim()), vort = W.vorteile.filter(v => v.titel.trim());
+  const box = 'max-width:820px;margin:0 auto;background:#fff;border-radius:14px;padding:8px;font-family:Arial,Helvetica,sans-serif;color:#1d2330;line-height:1.5';
+  const h2 = `font-size:22px;margin:28px 0 12px;color:#1d2330;border-left:5px solid ${st.akzent};padding-left:12px`;
+  return `<div style="${box}">
+<div style="background:linear-gradient(135deg,${st.bg[0]},${st.bg[1]});color:${st.text};border-radius:18px;padding:30px 24px;text-align:center">
+${m ? `<div style="color:${st.akzent};font-weight:bold;letter-spacing:4px;font-size:13px">${esc(m.toUpperCase())}</div>` : ''}
+<h1 style="font-size:30px;margin:8px 0 6px;color:${st.text}">${esc(W.headline || A.titel)}</h1>
+${W.unterzeile ? `<p style="margin:0 0 14px;color:${st.sub};font-size:17px">${esc(W.unterzeile)}</p>` : ''}
+${badges.map(b => `<span style="display:inline-block;margin:4px;padding:7px 16px;border-radius:30px;border:2px solid ${st.akzent};color:${hell ? st.text : st.text};font-weight:bold;font-size:15px">${esc(b)}</span>`).join('')}
+</div>
+<div style="padding:4px 6px;font-size:16px">${htmlSauber(A.beschreibung)}</div>
+${vort.length ? `<h2 style="${h2}">Deine Vorteile</h2>${vort.map((v, i) => `<div style="background:#f5f6f9;border-radius:14px;padding:14px 16px;margin:0 0 10px"><b style="color:${st.akzent === '#fbbf24' ? '#b7791f' : st.akzent};font-size:18px">${String(i + 1).padStart(2, '0')}</b>&nbsp; <b style="font-size:17px">${esc(v.titel)}</b>${v.text ? `<div style="color:#566174;margin-top:4px">${esc(v.text)}</div>` : ''}</div>`).join('')}` : ''}
+${W.daten.length ? `<h2 style="${h2}">Technische Daten</h2><table style="width:100%;border-collapse:collapse;font-size:15px">${W.daten.map((d, i) => `<tr style="background:${i % 2 ? '#fff' : '#f5f6f9'}"><td style="padding:10px 14px;color:#566174">${esc(d.name)}</td><td style="padding:10px 14px;font-weight:bold;text-align:right">${esc(d.wert)}</td></tr>`).join('')}</table>` : ''}
+${W.lieferumfang.length ? `<h2 style="${h2}">Lieferumfang</h2><ul style="padding-left:22px;margin:0">${W.lieferumfang.map(t => `<li style="margin:4px 0">${esc(t)}</li>`).join('')}</ul>` : ''}
+${W.hinweis ? `<p style="margin:16px 0 0;padding:12px 16px;border-radius:12px;border:2px solid ${st.akzent};background:#fffaf3">ℹ️ ${esc(W.hinweis)}</p>` : ''}
+${W.slogan || m ? `<div style="margin-top:26px;background:linear-gradient(135deg,${st.bg[0]},${st.bg[1]});color:${st.text};border-radius:14px;padding:16px;text-align:center;font-weight:bold">${esc(W.slogan || '')}${W.slogan && m ? ' · ' : ''}${m ? `<span style="color:${st.akzent}">${esc(m)}</span>` : ''}</div>` : ''}
+</div>`;
+}
+
+// ---------- Karte im Anbieten-Ablauf ----------
+function werbungKarte(A) {
+  if (!A.werbung) A.werbung = leereWerbung();
+  const W = A.werbung, an = A.stilAn !== false;
+  const inp = (k, ph, max) => `<input data-w="${k}" maxlength="${max}" placeholder="${ph}" value="${esc(W[k])}">`;
+  return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
+      <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
+    ${an ? `<p class="hinweis">Aus deinem ersten Foto entstehen bis zu 4 Bilder mit kurzen Texten. Die Beschreibung bekommt den gleichen Look. Texte füllt „✨ Vorschlag erstellen“ automatisch.</p>
+    <div class="raster2"><div><label for="w-marke">Shop-Name (oben auf jedem Bild)</label><input id="w-marke" maxlength="24" value="${esc(S.einst.marke || '')}" placeholder="z. B. MK Store"></div>
+      <div><label>Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
+    <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
+    <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
+      <label>Überschrift</label>${inp('headline', 'z. B. Powerbank für PS5 Controller', 40)}
+      <label>Unterzeile</label>${inp('unterzeile', 'z. B. Mehr Freiheit. Mehr Spielzeit.', 60)}
+      <label>Kennzahlen (bis 3)</label><div class="zeile">${W.badges.map((b, i) => `<input data-wb="${i}" maxlength="16" style="flex:1;min-width:80px" value="${esc(b)}" placeholder="${['1.800 mAh', 'USB-C', 'LED-Anzeige'][i]}">`).join('')}</div>
+      <label>Vorteile (Titel + 1 Satz)</label>${W.vorteile.map((v, i) => `<div class="w-vorteil"><input data-wv="${i}" data-k="titel" maxlength="30" value="${esc(v.titel)}" placeholder="Titel ${i + 1}"><input data-wv="${i}" data-k="text" maxlength="90" value="${esc(v.text)}" placeholder="kurzer Satz"></div>`).join('')}
+      <label>Technische Daten (eine Zeile je Angabe: Name: Wert)</label><textarea id="w-daten" style="min-height:90px" placeholder="Kapazität: 1.800 mAh">${esc(W.daten.map(d => d.name + ': ' + d.wert).join('\n'))}</textarea>
+      <label>Lieferumfang (eine Zeile je Teil)</label><textarea id="w-umfang" style="min-height:70px" placeholder="1× Powerbank">${esc(W.lieferumfang.join('\n'))}</textarea>
+      <label>Hinweis</label>${inp('hinweis', 'z. B. Controller nicht im Lieferumfang', 60)}
+      <label>Abschluss-Zeile</label>${inp('slogan', 'z. B. Einfach weiterspielen', 36)}
+    </details>
+    <div class="zeile rechts" style="margin-top:10px"><button class="btn gruen" id="w-los">✅ Werbebilder übernehmen</button></div>
+    <p class="hinweis" style="margin-bottom:0">⚠️ eBay sieht Text auf Fotos nicht gern – auf eigenes Risiko.</p>` : '<p class="hinweis" style="margin-bottom:0">Aus: Fotos und Beschreibung werden ohne Gestaltung eingestellt.</p>'}
+  </div>`;
+}
+let werbungTimer;
+function werbungVerbinden(A) {
+  const $ = id => document.getElementById(id); if (!$('werbung')) return;
+  const W = A.werbung;
+  const neu = () => { A.geprueft = null; speichern(); clearTimeout(werbungTimer); werbungTimer = setTimeout(() => { werbungVorschau(); beschreibungVorschau(); }, 300); };
+  $('w-an').onchange = e => { A.stilAn = e.target.checked; A.geprueft = null; speichern(); anbieten(); };
+  if (A.stilAn === false) return;
+  $('w-marke').oninput = e => { S.einst.marke = e.target.value; neu(); };
+  document.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { S.einst.stil = b.dataset.stil; document.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); neu(); });
+  document.querySelectorAll('[data-w]').forEach(el => el.oninput = () => { W[el.dataset.w] = el.value; neu(); });
+  document.querySelectorAll('[data-wb]').forEach(el => el.oninput = () => { W.badges[+el.dataset.wb] = el.value; neu(); });
+  document.querySelectorAll('[data-wv]').forEach(el => el.oninput = () => { W.vorteile[+el.dataset.wv][el.dataset.k] = el.value; neu(); });
+  $('w-daten').oninput = e => { W.daten = e.target.value.split('\n').map(z => { const i = z.indexOf(':'); return i > 0 ? { name: z.slice(0, i).trim(), wert: z.slice(i + 1).trim() } : null; }).filter(d => d && d.name && d.wert).slice(0, 7); neu(); };
+  $('w-umfang').oninput = e => { W.lieferumfang = e.target.value.split('\n').map(z => z.trim()).filter(Boolean).slice(0, 6); neu(); };
+  $('w-los').onclick = async () => { const k = $('w-los'); k.disabled = true; k.textContent = 'Erstelle Bilder …'; try { await werbungUebernehmen(); } catch (e) { toast('Fehlgeschlagen: ' + e.message); k.disabled = false; k.textContent = '✅ Werbebilder übernehmen'; } };
+  werbungVorschau();
+}
+async function werbungVorschau() {
+  const box = document.getElementById('w-vorschau'); if (!box) return;
+  try {
+    const l = await werbungMalen(480);
+    box.innerHTML = l.length ? '' : '<p class="hinweis">Bitte oben zuerst ein Produktfoto hinzufügen.</p>';
+    l.forEach(b => { b.canvas.style.cssText = 'width:100%;height:auto;border-radius:10px'; box.appendChild(b.canvas); });
+  } catch (e) { box.textContent = 'Vorschau fehlgeschlagen: ' + e.message; }
+}
+function beschreibungVorschau() {
+  const A = S.angebot, v = document.getElementById('a-vorschau'); if (!v) return;
+  v.innerHTML = stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung);
+}
+const stilAktiv = A => A.stilAn !== false && !!A.werbung && !!(A.werbung.headline || '').trim();

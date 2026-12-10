@@ -323,6 +323,17 @@ html.dunkel .angebot-erg.gelb { color: #ffb340; }
 .kacheln.start-wischen .kachel .wert { font-size: 20px; margin: 1px 0; }
 .kacheln.start-wischen .kachel .lbl { font-size: 11.5px; }
 .kacheln.start-wischen button.kachel::after { top: 14px; right: 11px; width: 6px; height: 6px; }
+/* Werbebilder im eigenen Stil */
+.stil-wahl { display: flex; gap: 8px; margin-top: 4px; }
+.stil-wahl button { width: 44px; height: 44px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; position: relative; padding: 0; }
+.stil-wahl button i { position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-radius: 50%; }
+.stil-wahl button.aktiv { border-color: var(--blau); box-shadow: 0 0 0 2px rgba(47, 107, 255, .3); }
+.w-texte { margin-top: 12px; }
+.w-texte summary { cursor: pointer; font-weight: 600; color: var(--blau); padding: 6px 0; }
+.w-vorteil { display: grid; grid-template-columns: 1fr 1.6fr; gap: 6px; margin-bottom: 6px; }
+#w-vorschau { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 520px; }
+#w-vorschau canvas { box-shadow: 0 2px 8px rgba(0, 0, 0, .15); }
+.vorschau-html h1 { line-height: 1.2; }
 /* Varianten beim Anbieten */
 .vari-schalter { display: flex; gap: 8px; align-items: center; margin-top: 14px; color: var(--text); font-weight: 600; }
 .vari-box { margin-top: 10px; padding: 12px; border-radius: 14px; background: rgba(47, 107, 255, .06); border: 1px solid rgba(47, 107, 255, .18); }

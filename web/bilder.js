@@ -345,7 +345,7 @@ async function serieUebernehmen() {
     const q = quellFotos();
     const { bilder } = await serieMalen(q, S.serie, GROESSE);
     const neu = bilder.map(b => { const d = b.canvas.toDataURL('image/jpeg', 0.9); return { b64: d.split(',')[1], typ: 'image/jpeg', vorschau: d, ebayUrl: null, serie: b.art }; });
-    angebotBilder = [...neu, ...q].slice(0, 24);
+    angebotBilder = [...angebotBilder.filter(b => String(b.serie || '').startsWith('w-')), ...neu, ...q].slice(0, 24);
     S.serie.offen = false; S.angebot.geprueft = null; speichern(); anbieten();
     toast(`${neu.length} Bild${neu.length === 1 ? '' : 'er'} übernommen – das Hauptbild steht vorne`);
   } catch (e) { toast('Fehlgeschlagen: ' + e.message); knopf.disabled = false; knopf.textContent = '✅ Bilder übernehmen'; }

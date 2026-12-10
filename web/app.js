@@ -793,8 +793,9 @@ function anbieten() {
       <label for="a-beschr">Beschreibung</label>
       <textarea id="a-beschr" style="min-height:160px">${esc(A.beschreibung)}</textarea>
       <p class="hinweis">Lücken in [eckigen Klammern] bitte ausfüllen. Erlaubt: einfache Formatierung (&lt;b&gt;, &lt;ul&gt;, &lt;li&gt;, &lt;p&gt;).</p>
-      <div id="a-vorschau-box" class="${A.beschreibung ? '' : 'hidden'}"><label>So sieht es aus</label><div class="vorschau-html" id="a-vorschau">${htmlSauber(A.beschreibung)}</div></div>
+      <div id="a-vorschau-box" class="${A.beschreibung ? '' : 'hidden'}"><label>So sieht es aus</label><div class="vorschau-html" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>
     </div>
+    ${werbungKarte(A)}
 
     <div class="karte"><h3>4. Versand & Standort</h3>
       ${R ? (R.versand.length && R.ruecknahme.length && R.zahlung.length ? `<div class="raster2">
@@ -869,11 +870,12 @@ function variantenVerbinden(A) {
 function anbietenVerbinden() {
   const A = S.angebot;
   variantenVerbinden(A);
+  werbungVerbinden(A);
   const feld = (id, k, nachher) => { const el = document.getElementById(id); if (el) el.onchange = el.oninput = () => { A[k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); if (nachher) nachher(el); }; };
   feld('a-angaben', 'angaben'); feld('a-zustand', 'zustand'); feld('a-preis', 'preis'); feld('a-menge', 'menge'); feld('a-sku', 'sku');
   feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
   feld('a-beschr', 'beschreibung', el => {
-    document.getElementById('a-vorschau').innerHTML = htmlSauber(el.value);
+    beschreibungVorschau();
     document.getElementById('a-vorschau-box').classList.toggle('hidden', !el.value.trim());
   });
   feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz');
@@ -950,12 +952,17 @@ async function kiVorschlag() {
       const t = A.angaben.trim() || 'Artikel';
       e = { titel: t.split(/[,\n]/)[0].slice(0, 80), suchbegriff: t.split(/[,\n]/)[0],
         beschreibung: `<p>Zum Verkauf steht: <b>${esc(t.split(/[,\n]/)[0])}</b>.</p><ul><li>Zustand: ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}</li><li>[Weitere Eigenschaften eintragen]</li></ul><p>Lieferumfang: [Lieferumfang eintragen]</p>`,
-        merkmale: [{ name: 'Marke', wert: 'Markenlos' }], eigenschaften: ['USB-C-Anschluss', 'LED-Anzeige', '2 Kabel integriert'], kategorien: await kategorienSuchen(t) };
+        merkmale: [{ name: 'Marke', wert: 'Markenlos' }], eigenschaften: ['USB-C-Anschluss', 'LED-Anzeige', '2 Kabel integriert'], kategorien: await kategorienSuchen(t),
+        werbung: { headline: t.split(/[,\n]/)[0].slice(0, 30), unterzeile: 'Mehr Power. Weniger Kabel.', badges: ['1.800 mAh', 'USB-C', 'LED-Anzeige'],
+          vorteile: [{ titel: 'Digitale Akkuanzeige', text: 'Ladestand in Prozent jederzeit im Blick.' }, { titel: 'Einfach aufstecken', text: 'Sitzt fest, ohne Kabel quer durchs Zimmer.' }, { titel: 'Laden per USB-C', text: 'An jedem Netzteil oder USB-Port.' }],
+          slogan: 'Einfach weiterspielen', daten: [{ name: 'Kapazität', wert: '1.800 mAh' }, { name: 'Anschluss', wert: 'USB-C' }, { name: 'Farbe', wert: 'Weiß' }],
+          lieferumfang: ['1× Powerbank', '1× USB-C-Kabel'], hinweis: 'Controller nicht im Lieferumfang' } };
     } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
     if (S.serie && !S.serie.funktionen.some(f => f.text) && (e.eigenschaften || []).length) S.serie.funktionen = e.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
-    Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null });
+    Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung) });
     speichern(); toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
+    if (A.stilAn !== false && angebotBilder.some(b => !b.serie)) await werbungUebernehmen(true).catch(() => {});
   } catch (err) { toast('Kein Vorschlag: ' + err.message); knopf.disabled = false; status.textContent = ''; }
 }
 
@@ -993,7 +1000,7 @@ async function angebotAbschicken(wirklich) {
         if (!b.ebayUrl) { toast(`Lade Foto ${i + 1} von ${angebotBilder.length} zu eBay …`); b.ebayUrl = (await api('/api/bild', { b64: b.b64, typ: b.typ })).url; }
       }
       toast(wirklich ? 'Stelle bei eBay ein …' : 'eBay prüft das Angebot …');
-      r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: htmlSauber(A.beschreibung), kategorie: A.kategorie,
+      r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung), kategorie: A.kategorie,
         preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl),
         varianten: vari ? { namen: A.varianten.namen.filter(n => (n || '').trim()), liste: A.varianten.liste.map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[+z.foto]?.ebayUrl || '' })) } : null });
