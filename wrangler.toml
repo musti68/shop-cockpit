@@ -1,0 +1,19 @@
+# Einstellungen für das automatische Online-Stellen (GitHub -> Cloudflare).
+# Geheime Werte (Schlüssel, Passwörter) stehen NICHT hier, sondern nur bei Cloudflare.
+name = "shop-cockpit"
+main = "worker/fertig/worker.js"
+account_id = "c11235e678b54f044cd86fbcdcd97a1e"
+compatibility_date = "2026-11-29"
+workers_dev = true
+# Bei Cloudflare eingetragene Variablen (App-Schlüssel, eBay-Zugang) beim Online-Stellen behalten
+keep_vars = true
+
+[[kv_namespaces]]
+binding = "SPEICHER"
+id = "d8800ca5decb4feba70d0d405037a035"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[observability]
+enabled = true

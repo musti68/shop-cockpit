@@ -1,0 +1,28 @@
+# Jede Änderung an der App (Branch main) wird automatisch bei Cloudflare online gestellt.
+name: Online stellen
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'worker/**', 'quelle/bauen.mjs', 'wrangler.toml', '.github/workflows/online-stellen.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: online-stellen
+  cancel-in-progress: false
+
+jobs:
+  online-stellen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: App bauen
+        run: node quelle/bauen.mjs
+      - name: Bei Cloudflare online stellen
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: deploy
