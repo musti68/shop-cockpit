@@ -775,6 +775,7 @@ function anbieten() {
         <div><label for="a-menge">Stückzahl</label><input id="a-menge" type="number" min="1" value="${esc(A.menge)}"></div>
         <div><label for="a-sku">Eigene Artikelnummer (optional)</label><input id="a-sku" value="${esc(A.sku)}"></div>`}
       </div>
+      <div id="a-preisvorschlag">${preisVorschlagBox(A)}</div>
       <label class="vari-schalter"><input type="checkbox" id="a-vari" ${variAn(A) ? 'checked' : ''}> Mehrere Varianten (z. B. Farben oder Größen)</label>
       ${variAn(A) ? variantenKarte(A) : ''}
       <div class="zeile" style="margin-top:12px"><button class="btn" id="a-ki">✨ Vorschlag erstellen</button><span class="hinweis" id="a-ki-status"></span></div>
@@ -820,6 +821,46 @@ function anbieten() {
     if (!A.zahlung) A.zahlung = (r.zahlung.find(p => p.standard) || r.zahlung[0] || {}).id || '';
     speichern(); if (tab === 'anbieten') anbieten();
   }).catch(e => { const s = document.getElementById('a-r-status'); if (s) s.textContent = 'Konnte nicht geladen werden: ' + e.message; });
+}
+
+// ---------- Preisvorschlag beim Anbieten (ähnliche Angebote bei eBay, Preis inkl. Versand) ----------
+function preisVorschlagBox(A) {
+  const p = A.preisVorschlag && !(A.preisVorschlag.laedt && !preisLaeuft) ? A.preisVorschlag : null;
+  if (!p) return `<button class="btn ghost klein" id="a-pv" style="margin-top:10px">💶 Preis vorschlagen</button>`;
+  if (p.laedt) return '<p class="hinweis" style="margin-top:10px">💶 Suche ähnliche Angebote bei eBay …</p>';
+  if (p.fehler) return `<p class="hinweis" style="margin-top:10px">💶 ${esc(p.fehler)} <button class="btn ghost klein" id="a-pv">Nochmal</button></p>`;
+  if (!p.anzahl || p.anzahl < 3) return `<p class="hinweis" style="margin-top:10px">💶 Zu wenig ähnliche Angebote gefunden${p.begriff ? ` für „${esc(p.begriff)}“` : ''} – Titel genauer machen und <button class="btn ghost klein" id="a-pv">nochmal suchen</button></p>`;
+  return `<div class="pv-box">
+    <div class="zeile" style="justify-content:space-between"><b>💶 Preisvorschlag</b><button class="btn ghost klein" id="a-pv" title="Neu suchen">↻</button></div>
+    <p class="hinweis" style="margin:4px 0 8px">${p.anzahl} ähnliche Angebote bei eBay („${esc(p.begriff)}“): meist <b>${euro(p.unten)} – ${euro(p.median)}</b> inkl. Versand, günstigstes ${euro(p.min)}.</p>
+    <div class="zeile"><button class="btn klein" data-pv="${p.schnell}">⚡ Schnell verkaufen: ${euro(p.schnell)}</button><button class="btn ghost klein" data-pv="${p.normal}">Normal: ${euro(p.normal)}</button></div>
+    <details style="margin-top:8px"><summary class="hinweis" style="cursor:pointer">Vergleichsangebote ansehen</summary>
+      ${(p.beispiele || []).map(b => `<a class="pv-bsp" href="${esc(b.link)}" target="_blank" rel="noopener">${b.bild ? `<img src="${esc(b.bild)}" alt="">` : ''}<span>${esc(b.titel)}</span><b>${euro(b.gesamt)}</b></a>`).join('')}
+    </details>
+    <p class="hinweis" style="margin:6px 0 0">Preise inkl. Versand. Bietest du gratis Versand an, kannst du ungefähr diesen Preis nehmen.</p></div>`;
+}
+var preisLaeuft = false;
+async function preisVorschlagLaden() {
+  const A = S.angebot;
+  if (!A.titel.trim() && !A.angaben.trim()) return toast('Bitte zuerst Stichworte eingeben oder „Vorschlag erstellen“');
+  const box = () => document.getElementById('a-preisvorschlag');
+  preisLaeuft = true; A.preisVorschlag = { laedt: true }; if (box()) { box().innerHTML = preisVorschlagBox(A); }
+  try {
+    if (!live()) { await new Promise(r => setTimeout(r, 500)); A.preisVorschlag = { anzahl: 23, begriff: (A.titel || A.angaben).split(/\s+/).slice(0, 4).join(' '), min: 12.9, unten: 16.99, median: 21.5, schnell: 16.49, normal: 20.99,
+      beispiele: [{ titel: 'Ähnlicher Artikel (Demo)', gesamt: 16.99, link: 'https://www.ebay.de' }, { titel: 'Noch ein ähnlicher Artikel (Demo)', gesamt: 21.5, link: 'https://www.ebay.de' }] }; }
+    else A.preisVorschlag = await api('/api/preis-vorschlag', { titel: A.titel || A.angaben, suchbegriff: A.suchbegriff || '', zustand: A.zustand });
+  } catch (e) { A.preisVorschlag = { fehler: 'Preisvorschlag fehlgeschlagen: ' + e.message }; }
+  preisLaeuft = false;
+  speichern();
+  if (box()) { box().innerHTML = preisVorschlagBox(A); preisVorschlagVerbinden(A); }
+}
+function preisVorschlagVerbinden(A) {
+  const k = document.getElementById('a-pv'); if (k) k.onclick = preisVorschlagLaden;
+  document.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => {
+    const p = (+b.dataset.pv).toFixed(2);
+    if (variAn(A)) A.varianten.liste.forEach(z => { if (!(+z.preis > 0)) z.preis = p; }); else A.preis = p;
+    A.geprueft = null; speichern(); anbieten(); toast('Preis übernommen: ' + euro(+p));
+  });
 }
 
 // ---------- Varianten (mehrere Farben/Größen in einem Angebot) ----------
@@ -871,6 +912,7 @@ function anbietenVerbinden() {
   const A = S.angebot;
   variantenVerbinden(A);
   werbungVerbinden(A);
+  preisVorschlagVerbinden(A);
   const feld = (id, k, nachher) => { const el = document.getElementById(id); if (el) el.onchange = el.oninput = () => { A[k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); if (nachher) nachher(el); }; };
   feld('a-angaben', 'angaben'); feld('a-zustand', 'zustand'); feld('a-preis', 'preis'); feld('a-menge', 'menge'); feld('a-sku', 'sku');
   feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
@@ -959,9 +1001,10 @@ async function kiVorschlag() {
           lieferumfang: ['1× Powerbank', '1× USB-C-Kabel'], hinweis: 'Controller nicht im Lieferumfang' } };
     } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
     if (S.serie && !S.serie.funktionen.some(f => f.text) && (e.eigenschaften || []).length) S.serie.funktionen = e.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
-    Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung) });
+    Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung), suchbegriff: e.suchbegriff || '', preisVorschlag: null });
     speichern(); toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
+    preisVorschlagLaden();
     if (A.stilAn !== false && angebotBilder.some(b => !b.serie)) await werbungUebernehmen(true).catch(() => {});
   } catch (err) { toast('Kein Vorschlag: ' + err.message); knopf.disabled = false; status.textContent = ''; }
 }

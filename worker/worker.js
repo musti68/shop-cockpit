@@ -205,6 +205,9 @@ export default {
         return json({ ok: true, automatik: a });
       }
       // Preis-Assistent: eigene Preise mit ähnlichen Angeboten anderer Verkäufer vergleichen
+      if (url.pathname === '/api/preis-vorschlag' && req.method === 'POST') {
+        return json(await preisVorschlag(await appZugang(env), await req.json()));
+      }
       if (url.pathname === '/api/preis-vergleich' && req.method === 'POST') {
         const b = await req.json();
         const liste = (b.artikel || []).filter(a => /^\d+$/.test(String(a.id || ''))).slice(0, 60);
@@ -1304,6 +1307,37 @@ async function preisVergleich(env, token, a, neu) {
   const e = { id: a.id, begriff: q, anzahl: preise.length, min: preise[0] || 0, median: preise.length ? preise[Math.floor(preise.length / 2)] : 0, zeit: new Date().toISOString() };
   await env.SPEICHER.put(schl, JSON.stringify(e), { expirationTtl: 12 * 3600 });
   return e;
+}
+
+// Preisvorschlag beim Anbieten: ähnliche Sofort-Kaufen-Angebote in DE suchen (Preis inkl. Versand)
+async function preisVorschlag(token, b) {
+  const woerter = s => String(s || '').replace(/[^\p{L}\p{N}\s.-]/gu, ' ').split(/\s+/).filter(w => w.length > 1);
+  const zustand = String(b.zustand || '') === '1000' ? 'NEW' : String(b.zustand || '') === '1500' ? 'NEW|NEW_OTHER' : String(b.zustand || '').match(/^[37]/) ? 'USED' : '';
+  const suchen = async q => {
+    const filter = 'buyingOptions:{FIXED_PRICE},itemLocationCountry:DE' + (zustand ? `,conditions:{${zustand.split('|')[0]}}` : '');
+    const r = await fetch(`${EBAY}/buy/browse/v1/item_summary/search?q=${encodeURIComponent(q)}&limit=50&filter=${encodeURIComponent(filter)}`, {
+      headers: { Authorization: 'Bearer ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE', 'Accept-Language': 'de-DE' },
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error('eBay-Suche: ' + (j.errors?.[0]?.message || r.status));
+    return (j.itemSummaries || []).filter(i => i.price?.currency === 'EUR' && Number(i.price.value) > 0).map(i => {
+      const versand = Number(i.shippingOptions?.[0]?.shippingCost?.value || 0);
+      return { titel: i.title, preis: Number(i.price.value), versand, gesamt: Math.round((Number(i.price.value) + versand) * 100) / 100, link: i.itemWebUrl, bild: i.image?.imageUrl || '' };
+    });
+  };
+  const versuche = [woerter(b.titel).slice(0, 6).join(' '), woerter(b.titel).slice(0, 4).join(' '), woerter(b.suchbegriff).slice(0, 5).join(' ')].filter((q, i, a) => q && a.indexOf(q) === i);
+  let treffer = [], begriff = '';
+  for (const q of versuche) { treffer = await suchen(q); begriff = q; if (treffer.length >= 5) break; }
+  if (!treffer.length) return { anzahl: 0, begriff };
+  const g = treffer.map(t => t.gesamt).sort((x_, y) => x_ - y);
+  // Ausreißer (Zubehör für 1 €, Sets für 500 €) abschneiden
+  const q_ = p => g[Math.min(g.length - 1, Math.floor(p * g.length))];
+  const mitte = g.filter(p => p >= q_(0.1) && p <= q_(0.9));
+  const m = mitte.length ? mitte : g, med = m[Math.floor(m.length / 2)], unten = m[Math.floor(m.length / 4)];
+  const krumm = p => Math.max(0.99, Math.floor(p) - 0.01 + (p - Math.floor(p) >= 0.5 ? 0.5 : 0)); // z. B. 19,49 / 19,99
+  return { anzahl: g.length, begriff, min: g[0], median: med, unten,
+    schnell: krumm(unten), normal: krumm(med),
+    beispiele: treffer.sort((a, c) => a.gesamt - c.gesamt).filter(t => t.gesamt >= q_(0.1)).slice(0, 5) };
 }
 
 // ---------- KI: besserer Titel für Artikel, die sich schlecht verkaufen ----------
