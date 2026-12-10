@@ -42,18 +42,6 @@ function demoDaten() {
   return { artikel, verkaeufe, nachrichten };
 }
 
-// ---------- Zustand ----------
-// Platzhalter in Vorlagen: {kaeufer} {artikel} {preis} {bestand} {gruss}
-function standardVorlagen() {
-  return [
-    { id: 'v1', name: 'Danke / kümmere mich', text: 'Hallo {kaeufer},\n\nvielen Dank für Ihre Nachricht zu „{artikel}“. Ich kümmere mich darum und melde mich schnellstmöglich.\n\n{gruss}' },
-    { id: 'v2', name: 'Artikel verfügbar', text: 'Hallo {kaeufer},\n\nja, „{artikel}“ ist verfügbar (aktuell {bestand} Stück auf Lager) und kann sofort bestellt werden.\n\n{gruss}' },
-    { id: 'v3', name: 'Versand / Sendungsnummer', text: 'Hallo {kaeufer},\n\nIhre Bestellung wurde versendet. Die Sendungsnummer finden Sie in Ihrem eBay-Konto unter „Käufe“. Bei Fragen melden Sie sich gerne.\n\n{gruss}' },
-    { id: 'v4', name: 'Versand dauert noch', text: 'Hallo {kaeufer},\n\nentschuldigen Sie die Verzögerung. Ihre Bestellung geht in den nächsten 1–2 Werktagen raus. Sie erhalten die Sendungsnummer automatisch über eBay.\n\n{gruss}' },
-    { id: 'v5', name: 'Preisvorschlag ablehnen', text: 'Hallo {kaeufer},\n\nvielen Dank für Ihr Interesse. Der Preis von {preis} ist leider bereits knapp kalkuliert, daher kann ich ihn nicht weiter senken.\n\n{gruss}' },
-    { id: 'v6', name: 'Versand ins Ausland', text: 'Hallo {kaeufer},\n\nder Versand ins Ausland ist möglich. Die Kosten werden Ihnen beim Kauf von eBay automatisch angezeigt.\n\n{gruss}' },
-  ];
-}
 
 let S = laden();
 function laden() {
@@ -61,7 +49,6 @@ function laden() {
   try { s = JSON.parse(localStorage.getItem(SPEICHER)); } catch (e) {}
   if (!s || !s.daten) s = { einst: { modus: 'demo', workerUrl: '', appSchluessel: '', ton: 'freundlich', signatur: 'Viele Grüße', benachrichtigen: true, mindestStandard: 3 },
            daten: demoDaten(), mindestLive: {}, gemeldet: {} };
-  if (!s.vorlagen) s.vorlagen = standardVorlagen();
   if (!s.gesehen) s.gesehen = s.daten.verkaeufe.map(v => v.id); // alte Bestellungen nicht als neu melden
   if (!s.neu) s.neu = [];
   return s;
@@ -112,13 +99,6 @@ function pruefeBestand() {
     leiste.textContent = `⚠️ ${liste.length} Artikel mit wenig Bestand ›`;
   }
   leisteZeigen();
-  if (!S.einst.benachrichtigen || !('Notification' in window) || Notification.permission !== 'granted') return;
-  liste.forEach(a => {
-    const schluessel = a.sku + ':' + a.bestand;
-    if (S.gemeldet[a.sku] === schluessel) return; // gleiche Meldung nicht doppelt
-    new Notification('Wenig Bestand', { body: `${a.titel}: nur noch ${a.bestand} Stück (Mindestbestand ${a.mindest})` });
-    S.gemeldet[a.sku] = schluessel;
-  });
   speichern();
 }
 
@@ -134,8 +114,6 @@ function pruefeBestellungen() {
     if (v.status !== 'bezahlt') return;
     S.neu.push(v.id);
     const text = `${v.titel}${v.menge > 1 ? ' ×' + v.menge : ''} an ${v.kaeufer} (${euro(v.preis * v.menge)})`;
-    if (S.einst.benachrichtigen && 'Notification' in window && Notification.permission === 'granted')
-      new Notification('🛒 Neue Bestellung', { body: text + ' – Etikett erstellen' });
     toast('🛒 Neue Bestellung: ' + text);
   });
   if (S.gesehen.length > 2000) S.gesehen = S.gesehen.slice(-1000);
@@ -268,7 +246,7 @@ function zeichnen() {
   scrollMerken();
   zaehlerSetzen(); leisteZeigen();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab))));
-  ({ uebersicht, bestand, anbieten, markt, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
   ansichtAnimieren();
   if (MEHR.some(m => m[0] === tab)) {
     $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
@@ -278,7 +256,6 @@ function zeichnen() {
 
 // Reiter, die unter „Mehr“ liegen: [tab, Name, Beschreibung, Farbe, Symbol]
 const MEHR = [
-  ['markt', 'Marktanalyse', 'Bestseller, Konkurrenz und Preise', '#34c759', '<path d="M4 19h16M6 15l4-4 3 3 5-6"/>'],
   ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
@@ -759,12 +736,10 @@ function anbieten() {
     <p class="hinweis">Fotos + Stichworte → Claude schreibt den Text. Online geht's erst nach deiner Bestätigung.</p>
 
     <div class="karte"><h3>1. Fotos</h3>
-      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? '<div class="erstes" style="background:rgba(124,58,237,.85)">🤖 KI</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">🎨 erstellt</div>' : ''}</div>`).join('')}
+      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? '<div class="erstes" style="background:rgba(124,58,237,.85)">🤖 KI</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
         ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
       <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
-      ${angebotBilder.some(b => !b.serie) && !(S.serie && S.serie.offen) ? '<button class="btn ghost" id="a-serie">🎨 Bilderserie erstellen (weißer Hintergrund, Aufkleber, Maße …)</button>' : ''}
     </div>
-    ${S.serie && S.serie.offen ? serieKarte() : ''}
 
     <div class="karte"><h3>2. Was verkaufst du?</h3>
       <label for="a-angaben">Stichworte (Marke, Modell, Besonderheiten, Mängel …)</label>
@@ -1005,15 +980,6 @@ function anbietenVerbinden() {
   };
   $inhalt.querySelectorAll('[data-foto-weg]').forEach(b => b.onclick = () => { angebotBilder.splice(+b.dataset.fotoWeg, 1); A.geprueft = null; anbieten(); });
   document.getElementById('a-neu').onclick = () => bestaetigen('Alle Eingaben und Fotos verwerfen und neu anfangen?', '', () => { angebotBilder = []; S.angebot = leeresAngebot(); S.serie = null; speichern(); anbieten(); });
-  const se = document.getElementById('a-serie');
-  if (se) se.onclick = () => {
-    if (!S.serie) S.serie = serieStandard();
-    S.serie.offen = true;
-    if (!S.serie.funktionen.some(f => f.text) && (A.eigenschaften || []).length) S.serie.funktionen = A.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
-    speichern(); anbieten();
-    document.getElementById('serie').scrollIntoView({ behavior: 'smooth' });
-  };
-  serieVerbinden();
   document.getElementById('a-ki').onclick = kiVorschlag;
   document.getElementById('a-pruefen').onclick = () => angebotAbschicken(false);
   document.getElementById('a-ev').onclick = ebayVorschau;
@@ -1069,7 +1035,6 @@ async function kiVorschlag() {
           slogan: 'Einfach weiterspielen', daten: [{ name: 'Kapazität', wert: '1.800 mAh' }, { name: 'Anschluss', wert: 'USB-C' }, { name: 'Farbe', wert: 'Weiß' }],
           lieferumfang: ['1× Powerbank', '1× USB-C-Kabel'], hinweis: 'Controller nicht im Lieferumfang' } };
     } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
-    if (S.serie && !S.serie.funktionen.some(f => f.text) && (e.eigenschaften || []).length) S.serie.funktionen = e.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
     Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung), suchbegriff: e.suchbegriff || '', preisVorschlag: null });
     speichern(); toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
@@ -1200,10 +1165,8 @@ function nachrichtDetail(nid) {
     ${n.angebot ? angebotKarte(n) : ''}
     <div class="karte"${n.angebot ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
-      <label for="vorlage">Vorlage einfügen</label>
-      <select id="vorlage"><option value="">– Vorlage wählen –</option>${S.vorlagen.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>
       <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div>
-      <textarea id="antwort" placeholder="Antwort schreiben oder Vorlage wählen …">${esc(n.entwurf || n.kiEntwurf || '')}</textarea>
+      <textarea id="antwort" placeholder="Antwort schreiben oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || n.kiEntwurf || '')}</textarea>
       ${!n.entwurf && n.kiEntwurf ? '<p class="hinweis" style="margin:4px 0 0">✨ Von der KI vorbereitet – bitte prüfen, dann senden.</p>' : ''}
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
@@ -1211,12 +1174,6 @@ function nachrichtDetail(nid) {
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
-  document.getElementById('vorlage').onchange = e => {
-    const v = S.vorlagen.find(x => x.id === e.target.value);
-    if (!v) return;
-    if (ta.value.trim() && !confirm('Deinen bisherigen Text ersetzen?')) { e.target.value = ''; return; }
-    ta.value = n.entwurf = fuellen(v.text, n, a); speichern(); ta.focus();
-  };
   // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – gesendet wird nur nach deiner Bestätigung
   document.getElementById('ki-vorschlag').onclick = async ev => {
     const k = ev.currentTarget;
@@ -1306,11 +1263,6 @@ function angebotVerbinden(n, nid) {
   };
 }
 
-// Platzhalter in einer Vorlage mit echten Angaben füllen.
-function fuellen(text, n, a) {
-  const werte = { kaeufer: n.kaeufer, artikel: a ? a.titel : 'Ihren Artikel', preis: a ? euro(a.preis) : '', bestand: a ? a.bestand : '', gruss: S.einst.signatur };
-  return text.replace(/\{(\w+)\}/g, (m, k) => (k in werte ? werte[k] : m));
-}
 
 // Hell / Dunkel / Automatisch (folgt der iPhone-Einstellung)
 const dunkelAbfrage = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -1324,7 +1276,6 @@ dunkelAbfrage?.addEventListener?.('change', () => designAnwenden());
 
 function einstellungen() {
   const e = S.einst;
-  const perm = 'Notification' in window ? Notification.permission : 'nicht unterstützt';
   const dm = e.design || 'auto';
   $inhalt.innerHTML = `<h2>Einstellungen</h2>
     <div class="karte"><h3>🎨 Design</h3>
@@ -1351,11 +1302,8 @@ function einstellungen() {
       <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
-    <div class="karte"><h3>Bestands-Meldungen</h3>
-      <label><input type="checkbox" id="e-ben" style="width:auto" ${e.benachrichtigen ? 'checked' : ''}> Browser-Meldung bei wenig Bestand</label>
-      <p class="hinweis">Erlaubnis im Browser: <b>${perm === 'granted' ? 'erteilt' : perm === 'denied' ? 'blockiert' : perm === 'default' ? 'noch nicht gefragt' : perm}</b></p>
-      ${perm === 'default' ? '<button class="btn ghost klein" id="e-perm">Meldungen erlauben</button>' : ''}
-      <label>Standard-Mindestbestand</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
+    <div class="karte"><h3>📦 Bestand</h3>
+      <label style="margin-top:0">Standard-Mindestbestand (darunter gibt es eine Warnung)</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
     </div>
     <div class="karte"><h3>Daten</h3><button class="btn ghost klein" id="e-reset">Demo-Daten zurücksetzen</button></div>`;
   const m = document.getElementById('e-modus'); m.value = e.modus;
@@ -1376,7 +1324,6 @@ function einstellungen() {
     try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
     catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
   };
-  document.getElementById('e-ben').onchange = ev => sp('benachrichtigen', ev.target.checked);
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
   document.getElementById('e-ebay').onclick = () => {
     if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
@@ -1396,23 +1343,7 @@ function einstellungen() {
     try { const r = await api('/api/push-test', {}); toast(r.gesendet ? 'Test-Meldung gesendet' : 'Noch kein Gerät angemeldet – zuerst „Meldungen aktivieren“'); }
     catch (err) { toast('Fehler: ' + err.message); }
   };
-  const p = document.getElementById('e-perm');
-  if (p) p.onclick = async () => { await Notification.requestPermission(); pruefeBestand(); einstellungen(); };
   document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
-}
-
-function vorlageBearbeiten(vid) {
-  const v = S.vorlagen.find(x => x.id === vid) || { name: '', text: 'Hallo {kaeufer},\n\n\n\n{gruss}' };
-  dialog(`<h3>${vid ? 'Vorlage ändern' : 'Neue Vorlage'}</h3>
-    <label>Name</label><input name="name" required value="${esc(v.name)}">
-    <label>Text</label><textarea name="text" required style="min-height:200px">${esc(v.text)}</textarea>
-    <p class="hinweis">Platzhalter: {kaeufer} {artikel} {preis} {bestand} {gruss}</p>
-    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Speichern</button></div>`,
-  f => {
-    if (vid) Object.assign(v, { name: f.name, text: f.text });
-    else S.vorlagen.push({ id: 'v' + id(), name: f.name, text: f.text });
-    speichern(); einstellungen(); toast('Vorlage gespeichert');
-  });
 }
 
 // ---------- Push-Meldungen ----------
@@ -1561,7 +1492,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'markt', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }
   else return false;
   return true;
