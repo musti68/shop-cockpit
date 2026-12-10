@@ -1327,7 +1327,13 @@ async function preisVorschlag(token, b) {
   };
   const versuche = [woerter(b.titel).slice(0, 6).join(' '), woerter(b.titel).slice(0, 4).join(' '), woerter(b.suchbegriff).slice(0, 5).join(' ')].filter((q, i, a) => q && a.indexOf(q) === i);
   let treffer = [], begriff = '';
-  for (const q of versuche) { treffer = await suchen(q); begriff = q; if (treffer.length >= 5) break; }
+  // Nur Treffer, deren Titel die meisten Suchwörter enthält (eBay liefert sonst auch Kabel u. Ä.)
+  const passend = (liste, q) => {
+    const w = woerter(q).map(s => s.toLowerCase()).filter(s => s.length > 2 && !['für', 'mit', 'und', 'der', 'die', 'das'].includes(s));
+    const noetig = Math.max(1, Math.ceil(w.length * 0.6));
+    return liste.filter(t => { const ti = t.titel.toLowerCase(); return w.filter(s => ti.includes(s)).length >= noetig; });
+  };
+  for (const q of versuche) { const p = passend(await suchen(q), q); if (p.length > treffer.length) { treffer = p; begriff = q; } if (treffer.length >= 5) break; }
   if (!treffer.length) return { anzahl: 0, begriff };
   const g = treffer.map(t => t.gesamt).sort((x_, y) => x_ - y);
   // Ausreißer (Zubehör für 1 €, Sets für 500 €) abschneiden
