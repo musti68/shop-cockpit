@@ -1,0 +1,7 @@
+# Fertig gebaute Datei (wird automatisch erzeugt)
+worker/fertig/
+# Persönliche Einstellungen / Geheimnisse
+.claude/settings.local.json
+.env
+.dev.vars
+web/_test_worker.js

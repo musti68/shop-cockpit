@@ -1,0 +1,217 @@
+// Shop-Cockpit – Zusatz-Seiten: Steuer-Export, Preis-Assistent, Schwache Artikel, Nachbestell-Liste.
+'use strict';
+
+// Der „‹ Mehr“-Knopf kommt automatisch von zeichnen()
+function mehrKopf(titel) { return `<h2>${titel}</h2>`; }
+function mehrKopfVerbinden() {}
+const zahlDe = n => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2).replace('.', ',');
+
+// ---------- Steuer-Export ----------
+let steuerZeitraum = null, steuerVersucht = false;
+function steuerZeilen(zr) {
+  const k = kosten();
+  const quelle = live() ? (jahrDaten?.verkaeufe || []) : S.daten.verkaeufe;
+  const sonst = (live() ? jahrDaten?.sonstigeGebuehren : S.daten.sonstigeGebuehren) || [];
+  const passt = d => { const t = new Date(d); return zr === 'jahr' ? t.getFullYear() === heute().getFullYear() : `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}` === zr; };
+  const l = quelle.filter(v => passt(v.datum)).sort((a, b) => a.datum.localeCompare(b.datum));
+  const paketGezaehlt = new Set();
+  const zeilen = l.map(v => {
+    const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
+    const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix;
+    const b = v.bestellnr || v.id;
+    let etik = 0;
+    if (typeof v.etikett === 'number') etik = v.etikett;
+    else if (!paketGezaehlt.has(b)) etik = k.versandProPaket;
+    paketGezaehlt.add(b);
+    const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
+    const ek = (ekVon(v.sku) || 0) * v.menge;
+    return { datum: new Date(v.datum).toLocaleDateString('de-DE'), bestellnr: v.bestellnr || '', titel: v.titel, kaeufer: v.kaeufer, menge: v.menge,
+      verkauf: wert, versand: vEin, gebuehr: geb, etikett: etik, verp, ek, gewinn: wert + vEin - geb - etik - verp - ek };
+  });
+  const werbung = sonst.filter(g => passt(g.datum)).reduce((s, g) => s + g.betrag, 0);
+  const sum = f => zeilen.reduce((s, z) => s + z[f], 0);
+  const summe = { verkauf: sum('verkauf'), versand: sum('versand'), gebuehr: sum('gebuehr'), etikett: sum('etikett'), verp: sum('verp'), ek: sum('ek'), werbung };
+  summe.gewinn = sum('gewinn') - werbung;
+  return { zeilen, summe };
+}
+const STEUER_SPALTEN = [['datum', 'Datum'], ['bestellnr', 'Bestellnr.'], ['titel', 'Artikel'], ['kaeufer', 'Käufer'], ['menge', 'Menge'], ['verkauf', 'Verkauf €'], ['versand', 'Versand Käufer €'],
+  ['gebuehr', 'eBay-Gebühr €'], ['etikett', 'Etikett €'], ['verp', 'Verpackung €'], ['ek', 'Einkauf €'], ['gewinn', 'Gewinn €']];
+const zrName = zr => zr === 'jahr' ? 'Jahr ' + heute().getFullYear() : new Date(zr + '-01').toLocaleDateString('de-DE', { month: 'long', year: 'numeric' });
+
+function steuerSeite() {
+  if (!steuerZeitraum) { const d = heute(); d.setDate(0); steuerZeitraum = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; if (d.getFullYear() !== heute().getFullYear()) steuerZeitraum = 'jahr'; }
+  if (live() && !jahrDaten) {
+    $inhalt.innerHTML = mehrKopf('Steuer-Export') + `<div class="karte"><span class="hinweis">${steuerVersucht ? 'Verkäufe konnten nicht geladen werden.' : 'Lade Verkäufe seit 1. Januar …'}</span></div>`; mehrKopfVerbinden();
+    if (!steuerVersucht) { steuerVersucht = true; jahrLaden().then(() => { if (tab === 'steuer') zeichnen(); }); }
+    return;
+  }
+  const monate = [];
+  for (let m = heute().getMonth(); m >= 0; m--) monate.push(`${heute().getFullYear()}-${String(m + 1).padStart(2, '0')}`);
+  const { zeilen, summe } = steuerZeilen(steuerZeitraum);
+  const z = (n, b, stark) => `<tr${stark ? ' style="font-weight:700"' : ''}><td>${n}</td><td class="zahl"${b < 0 ? ' style="color:var(--rot)"' : ''}>${b < 0 ? '− ' + euro(-b) : euro(b)}</td></tr>`;
+  $inhalt.innerHTML = `${mehrKopf('Steuer-Export')}
+    <div class="karte">
+      <label style="margin-top:0">Zeitraum</label>
+      <select id="st-zr"><option value="jahr"${steuerZeitraum === 'jahr' ? ' selected' : ''}>Ganzes Jahr ${heute().getFullYear()}</option>${monate.map(m => `<option value="${m}"${m === steuerZeitraum ? ' selected' : ''}>${zrName(m)}</option>`).join('')}</select>
+      <table style="margin-top:12px">
+        ${z(zeilen.length + ' Verkäufe', summe.verkauf)}
+        ${z('Versand vom Käufer', summe.versand)}
+        ${z('eBay-Gebühren', -summe.gebuehr)}
+        ${summe.werbung ? z('Werbe-/Anzeigegebühren', -summe.werbung) : ''}
+        ${z('Versandetiketten', -summe.etikett)}
+        ${z('Verpackung', -summe.verp)}
+        ${z('Einkauf', -summe.ek)}
+        ${z('Gewinn', summe.gewinn, true)}
+      </table>
+      <div class="zeile" style="margin-top:14px;gap:8px"><button class="btn" id="st-excel">📊 Excel (CSV)</button><button class="btn ghost" id="st-pdf">📄 PDF / Drucken</button></div>
+      <p class="hinweis" style="margin-bottom:0">Für deinen Steuerberater. Teils geschätzte Werte (Etikett, Gebühr) sind wie in der App berechnet.</p>
+    </div>`;
+  mehrKopfVerbinden();
+  document.getElementById('st-zr').onchange = e => { steuerZeitraum = e.target.value; zeichnen(); };
+  document.getElementById('st-excel').onclick = () => steuerCsv(zeilen, summe);
+  document.getElementById('st-pdf').onclick = () => steuerPdf(zeilen, summe);
+}
+async function dateiTeilen(name, inhalt, typ) {
+  const blob = new Blob([inhalt], { type: typ });
+  const datei = new File([blob], name, { type: typ });
+  if (navigator.canShare && navigator.canShare({ files: [datei] })) {
+    try { await navigator.share({ files: [datei], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function steuerCsv(zeilen, summe) {
+  const feld = v => typeof v === 'number' ? zahlDe(v) : `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const zeile = z => STEUER_SPALTEN.map(([k]) => k === 'menge' ? z.menge : feld(z[k])).join(';');
+  const text = [STEUER_SPALTEN.map(s => s[1]).join(';'), ...zeilen.map(zeile), '',
+    `"Summe";;;;;${zahlDe(summe.verkauf)};${zahlDe(summe.versand)};${zahlDe(summe.gebuehr)};${zahlDe(summe.etikett)};${zahlDe(summe.verp)};${zahlDe(summe.ek)};`,
+    `"Werbe-/Anzeigegebühren";;;;;;;;;;;${zahlDe(-summe.werbung)}`, `"Gewinn gesamt";;;;;;;;;;;${zahlDe(summe.gewinn)}`].join('\r\n');
+  dateiTeilen(`eBay-${steuerZeitraum}.csv`, '﻿' + text, 'text/csv');
+}
+function steuerPdf(zeilen, summe) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Bitte Pop-ups erlauben');
+  const num = n => zahlDe(n) + ' €';
+  w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>eBay ${esc(zrName(steuerZeitraum))}</title><style>
+    body{font:11px -apple-system,Segoe UI,Arial,sans-serif;margin:20px;color:#111}h1{font-size:18px}table{border-collapse:collapse;width:100%}
+    th,td{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left}th{background:#f2f4f8}td.z,th.z{text-align:right;white-space:nowrap}.s td{font-weight:700}
+    .sum{width:auto;margin:14px 0}.sum td{padding:3px 12px 3px 0}</style></head><body>
+    <h1>eBay-Verkäufe – ${esc(zrName(steuerZeitraum))}</h1>
+    <table class="sum"><tr><td>Verkauf</td><td class="z">${num(summe.verkauf)}</td></tr><tr><td>Versand vom Käufer</td><td class="z">${num(summe.versand)}</td></tr>
+    <tr><td>eBay-Gebühren</td><td class="z">− ${num(summe.gebuehr)}</td></tr><tr><td>Werbe-/Anzeigegebühren</td><td class="z">− ${num(summe.werbung)}</td></tr>
+    <tr><td>Versandetiketten</td><td class="z">− ${num(summe.etikett)}</td></tr><tr><td>Verpackung</td><td class="z">− ${num(summe.verp)}</td></tr>
+    <tr><td>Einkauf</td><td class="z">− ${num(summe.ek)}</td></tr><tr class="s"><td>Gewinn</td><td class="z">${num(summe.gewinn)}</td></tr></table>
+    <table><tr>${STEUER_SPALTEN.map(([k, n]) => `<th${['datum', 'bestellnr', 'titel', 'kaeufer'].includes(k) ? '' : ' class="z"'}>${n.replace(' €', '')}</th>`).join('')}</tr>
+    ${zeilen.map(z => `<tr>${STEUER_SPALTEN.map(([k]) => typeof z[k] === 'number' && k !== 'menge' ? `<td class="z">${zahlDe(z[k])}</td>` : `<td${k === 'menge' ? ' class="z"' : ''}>${esc(z[k])}</td>`).join('')}</tr>`).join('')}
+    </table><p style="color:#666">Erstellt am ${new Date().toLocaleDateString('de-DE')} mit Shop-Cockpit.</p>
+    <script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
+// ---------- Preis-Assistent ----------
+let preisErg = null, preisLaedt = false;
+async function preiseLaden(neu) {
+  if (!preisLaedt) { preisLaedt = true; zeichnen(); }
+  try {
+    if (live()) preisErg = (await api('/api/preis-vergleich', { neu, artikel: S.daten.artikel.map(a => ({ id: a.id, titel: a.titel })) })).ergebnis;
+    else preisErg = S.daten.artikel.map(a => ({ id: a.id, anzahl: 12, median: Math.round(a.preis * (0.8 + Math.random() * 0.4) * 100) / 100, min: a.preis * 0.7 }));
+  } catch (e) { toast('Preisvergleich fehlgeschlagen: ' + e.message); }
+  preisLaedt = false; if (tab === 'preise') zeichnen();
+}
+function preisSeite() {
+  if (!preisErg && !preisLaedt) { preisLaedt = true; setTimeout(() => preiseLaden(false)); }
+  const zuArt = id_ => S.daten.artikel.find(a => a.id === id_);
+  const liste = (preisErg || []).map(e => ({ e, a: zuArt(e.id) })).filter(x => x.a);
+  const urteil = ({ e, a }) => {
+    if (e.fehler || e.anzahl < 3 || !e.median) return { stufe: 0, text: 'zu wenig Vergleich', klasse: '' };
+    const q = a.preis / e.median;
+    if (q > 1.15) return { stufe: 3, text: `${Math.round((q - 1) * 100)} % teurer als üblich`, klasse: 'rot-text' };
+    if (q < 0.85) return { stufe: 2, text: `${Math.round((1 - q) * 100)} % günstiger – evtl. erhöhen`, klasse: 'gelb-text' };
+    return { stufe: 1, text: 'Preis passt', klasse: 'gruen-text' };
+  };
+  liste.forEach(x => x.u = urteil(x));
+  liste.sort((a, b) => b.u.stufe - a.u.stufe);
+  $inhalt.innerHTML = `${mehrKopf('Preis-Assistent')}
+    ${preisLaedt ? '<div class="karte"><span class="hinweis">Vergleiche deine Preise mit anderen Angeboten bei eBay …</span></div>' : ''}
+    ${liste.length ? `<div class="karte"><table>${liste.map(({ e, a, u }) => `<tr><td>${titelZelle(a.titel, a.bild, `<span class="${u.klasse}">${u.text}</span>`)}</td>
+      <td class="zahl"><b>${euro(a.preis)}</b><div class="hinweis">${e.median ? 'üblich ' + euro(e.median) : '–'}${e.anzahl ? ` · ${e.anzahl} Angeb.` : ''}</div></td></tr>`).join('')}</table></div>` : ''}
+    <p class="hinweis">Vergleich mit ähnlichen Sofort-Kaufen-Angeboten in Deutschland (ohne Versand). Kann ungenau sein, wenn andere Produkte mitgezählt werden.</p>
+    ${preisLaedt ? '' : '<button class="btn ghost" id="pr-neu">Neu vergleichen</button>'}`;
+  mehrKopfVerbinden();
+  const nb = document.getElementById('pr-neu'); if (nb) nb.onclick = () => preiseLaden(true);
+}
+
+// ---------- Schwache Artikel ----------
+function schwachSeite() {
+  const grenze = Date.now() - 30 * 864e5;
+  const verkauftSku = new Set(S.daten.verkaeufe.filter(v => new Date(v.datum) >= grenze).map(v => v.sku));
+  const tageOnline = a => a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null;
+  const l = S.daten.artikel.filter(a => !verkauftSku.has(a.sku) && a.bestand > 0 && (tageOnline(a) === null || tageOnline(a) > 30))
+    .sort((a, b) => (a.aufrufe ?? 1e9) - (b.aufrufe ?? 1e9));
+  $inhalt.innerHTML = `${mehrKopf('Schwache Artikel')}
+    <p class="hinweis">Seit 30 Tagen nicht verkauft. Ein besserer Titel hilft oft, gefunden zu werden.</p>
+    ${l.length ? `<div class="karte"><table>${l.map(a => {
+      const t = tageOnline(a);
+      const info = [typeof a.aufrufe === 'number' ? `👁 ${a.aufrufe}` : '', a.beobachter ? `★ ${a.beobachter}` : '', t !== null ? `${t} Tage online` : '', euro(a.preis)].filter(Boolean).join(' · ');
+      return `<tr><td>${titelZelle(a.titel, a.bild, info)}</td><td class="zahl"><button class="btn klein ki-knopf" data-ktitel="${esc(a.id)}">✨ Titel</button></td></tr>`;
+    }).join('')}</table></div>` : '<div class="karte"><div class="leer">Alle Artikel haben sich in den letzten 30 Tagen verkauft ✓</div></div>'}`;
+  mehrKopfVerbinden();
+  $inhalt.querySelectorAll('[data-ktitel]').forEach(b => b.onclick = () => titelVorschlag(b.dataset.ktitel, b));
+}
+async function titelVorschlag(aid, knopf) {
+  const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
+  knopf.disabled = true; knopf.textContent = '✨ …';
+  let e;
+  try {
+    e = live() ? await api('/api/titel', { titel: a.titel, preis: a.preis, aufrufe: a.aufrufe, beobachter: a.beobachter, tage: a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null })
+      : { titel: a.titel + ' neu OVP schnell lieferbar', tipp: 'Demo: Im Live-Modus schlägt die KI hier einen besseren Titel vor.' };
+  } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); knopf.disabled = false; knopf.textContent = '✨ Titel'; return; }
+  knopf.disabled = false; knopf.textContent = '✨ Titel';
+  dialog(`<h3>Neuer Titel</h3><p class="hinweis" style="margin-top:0">Bisher: ${esc(a.titel)}</p>
+    <textarea name="titel" maxlength="80" style="min-height:70px">${esc(e.titel)}</textarea>
+    <p class="hinweis">${esc(e.tipp)}</p>
+    <div class="zeile rechts" style="margin-top:14px;gap:8px"><button class="btn ghost" value="nein" formnovalidate>Schließen</button><button class="btn ghost" type="button" id="kt-kopie">Kopieren</button>${live() ? '<button class="btn" value="ja">Bei eBay ändern …</button>' : ''}</div>`,
+  f => {
+    const neu = String(f.titel || '').trim().slice(0, 80);
+    if (neu.length < 5) return toast('Titel zu kurz');
+    bestaetigen('Titel bei eBay ändern auf:', neu, async () => {
+      try { await api('/api/titel-aendern', { itemId: a.id, titel: neu }); a.titel = neu; speichern(); toast('Titel bei eBay geändert ✓'); zeichnen(); }
+      catch (err) { toast('Ändern fehlgeschlagen: ' + err.message); }
+    });
+  });
+  document.getElementById('kt-kopie').onclick = () => {
+    navigator.clipboard?.writeText(document.querySelector('#dialog textarea[name=titel]').value).then(() => toast('Kopiert'), () => toast('Kopieren nicht möglich'));
+  };
+}
+
+// ---------- Nachbestell-Liste ----------
+function nachbestellMenge(a) {
+  const grenze = Date.now() - 30 * 864e5;
+  const verkauft = S.daten.verkaeufe.filter(v => v.sku === a.sku && new Date(v.datum) >= grenze).reduce((s, v) => s + v.menge, 0);
+  return Math.max(a.mindest * 2 - a.bestand, verkauft - a.bestand, 1);
+}
+function nachbestellSeite() {
+  const k = kosten();
+  const l = niedrig();
+  const gruppen = {};
+  l.forEach(a => { const n = (k.lief[a.sku] || '').trim() || 'Ohne Lieferant'; (gruppen[n] = gruppen[n] || []).push(a); });
+  const namen = [...new Set(Object.values(k.lief).map(s => String(s).trim()).filter(Boolean))];
+  $inhalt.innerHTML = `${mehrKopf('Nachbestell-Liste')}
+    ${l.length ? Object.entries(gruppen).sort(([a], [b]) => a === 'Ohne Lieferant' ? 1 : b === 'Ohne Lieferant' ? -1 : a.localeCompare(b)).map(([name, arts]) => `
+      <div class="karte"><h3>🚚 ${esc(name)}</h3><table>${arts.map(a => `<tr><td>${titelZelle(a.titel, a.bild, `Bestand ${a.bestand} · Mindest ${a.mindest}`)}
+        <input class="lief-feld" data-lief="${esc(a.sku)}" list="lief-namen" placeholder="Lieferant eintragen" value="${esc(k.lief[a.sku] || '')}" style="margin-top:6px"></td>
+        <td class="zahl"><b>${nachbestellMenge(a)} Stk.</b></td></tr>`).join('')}</table></div>`).join('')
+      : '<div class="karte"><div class="leer">Nichts nachzubestellen ✓</div></div>'}
+    <datalist id="lief-namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    ${l.length ? '<button class="btn" id="nb-teilen">📤 Liste teilen / kopieren</button>' : ''}
+    <p class="hinweis">Menge = Vorschlag für ca. 30 Tage. Lieferant gilt für alle Geräte.</p>`;
+  mehrKopfVerbinden();
+  $inhalt.querySelectorAll('[data-lief]').forEach(i => i.onchange = () => { kosten().lief[i.dataset.lief] = i.value.trim(); kostenGeaendert('lief:' + i.dataset.lief); zeichnen(); });
+  const t = document.getElementById('nb-teilen');
+  if (t) t.onclick = async () => {
+    const text = 'Nachbestellen (' + new Date().toLocaleDateString('de-DE') + ')\n' + Object.entries(gruppen).map(([name, arts]) =>
+      `\n${name}:\n` + arts.map(a => `- ${nachbestellMenge(a)}× ${a.titel}${a.sku && a.sku !== a.id ? ' (' + a.sku + ')' : ''}`).join('\n')).join('\n');
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    navigator.clipboard?.writeText(text).then(() => toast('Liste kopiert'), () => toast('Kopieren nicht möglich'));
+  };
+}

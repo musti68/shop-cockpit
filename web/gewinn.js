@@ -1,0 +1,158 @@
+// Shop-Cockpit – Gewinn nach allen Abzügen (eBay-Gebühren, Versand, Verpackung, Einkauf, Fixkosten, ggf. Umsatzsteuer).
+'use strict';
+
+let gewinnTage = 30;
+
+function kosten() {
+  const k = S.kosten || (S.kosten = {});
+  const std = { versandProPaket: 4.50, verpackung: 0.30, gebuehrProzent: 11, gebuehrFix: 0.35, fixMonat: 0, ust: false, ek: {}, verp: {}, lief: {} };
+  for (const [n, w] of Object.entries(std)) if (k[n] === undefined) k[n] = w;
+  return k;
+}
+function ekVon(sku) {
+  const k = kosten();
+  if (k.ek[sku] !== undefined && k.ek[sku] !== '') return Number(k.ek[sku]);
+  const a = S.daten.artikel.find(x => x.sku === sku);
+  return a && a.ek !== undefined ? a.ek : null;
+}
+
+// Verkäufe seit 1. Januar (Jahresgewinn) – vom Server geladen, 1 Std. gemerkt
+let jahrDaten = null, jahrLaedt = false;
+async function jahrLaden() {
+  if (jahrLaedt) return;
+  jahrLaedt = true;
+  try { const j = await api('/api/jahr'); jahrDaten = { ...j, zeit: Date.now() }; }
+  catch (e) { toast('Jahresdaten nicht geladen: ' + e.message); }
+  jahrLaedt = false;
+  if (tab === 'uebersicht') zeichnen();
+}
+
+// tage: Zahl (letzte X Tage) oder 'jahr' (seit 1. Januar)
+function gewinnRechnung(tage) {
+  const k = kosten();
+  const grenze = heute(); grenze.setHours(0, 0, 0, 0);
+  if (tage === 'jahr') grenze.setMonth(0, 1); else grenze.setDate(grenze.getDate() - tage + 1);
+  const quelle = tage === 'jahr' && live() ? (jahrDaten?.verkaeufe || []) : S.daten.verkaeufe;
+  const l = quelle.filter(v => new Date(v.datum) >= grenze);
+  const tageAnzahl = Math.max(1, Math.round((heute() - grenze) / 864e5));
+  const r = { anzahl: l.length, umsatz: 0, versandEin: 0, gebuehren: 0, geschaetzt: false, einkauf: 0, verpackung: 0, ekFehlt: new Set(), proArtikel: {} };
+  // Sonstige eBay-Gebühren (Anzeige-, Werbegebühren …) im Zeitraum
+  const sonst = ((tage === 'jahr' && live() ? jahrDaten?.sonstigeGebuehren : S.daten.sonstigeGebuehren) || []).filter(g => new Date(g.datum) >= grenze);
+  r.sonstige = sonst.reduce((s, g) => s + g.betrag, 0);
+  r.sonstigeArten = {};
+  sonst.forEach(g => { r.sonstigeArten[g.art] = (r.sonstigeArten[g.art] || 0) + g.betrag; });
+  const pakete = {}; // Bestellung → echte Etikett-Kosten von eBay (oder null = geschätzt)
+  l.forEach(v => {
+    const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
+    const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (r.geschaetzt = true, (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix);
+    const ek = ekVon(v.sku);
+    const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
+    const echt = typeof v.etikett === 'number';
+    if (ek === null) r.ekFehlt.add(v.titel);
+    r.umsatz += wert; r.versandEin += vEin; r.gebuehren += geb; r.einkauf += (ek || 0) * v.menge; r.verpackung += verp;
+    const b = v.bestellnr || v.id;
+    if (!(b in pakete)) pakete[b] = null;
+    if (echt) pakete[b] = (pakete[b] || 0) + v.etikett;
+    const p = r.proArtikel[v.sku] || (r.proArtikel[v.sku] = { sku: v.sku, titel: v.titel, menge: 0, umsatz: 0, gewinn: 0, ekFehlt: ek === null,
+      verkauf: 0, versandEin: 0, geb: 0, gebGeschaetzt: false, etikett: 0, etikettGeschaetzt: false, verp: 0, ek: 0, ust: 0, verkaeufe: [] });
+    const etik = echt ? v.etikett : k.versandProPaket;
+    p.menge += v.menge; p.umsatz += wert + vEin;
+    p.verkauf += wert; p.versandEin += vEin; p.geb += geb; p.etikett += etik; p.verp += verp; p.ek += (ek || 0) * v.menge;
+    if (typeof v.gebuehr !== 'number') p.gebGeschaetzt = true;
+    if (!echt) p.etikettGeschaetzt = true;
+    p.verkaeufe.push(v);
+    // Echter Etikett-Preis von eBay (anteilig); fehlt er, grob 1 Paket pro Verkauf zum Standardpreis
+    p.gewinn += wert + vEin - geb - (ek || 0) * v.menge - etik - verp;
+  });
+  // Werbe-/Anzeigengebühren dem passenden Artikel zuordnen (über die eBay-Artikelnummer)
+  const nrZuSku = {};
+  (S.daten.artikel || []).forEach(a => { if (a.id) nrZuSku[a.id] = a.sku; });
+  l.forEach(v => { if (v.artikelNr) nrZuSku[v.artikelNr] = v.sku; });
+  sonst.forEach(g => {
+    const p = r.proArtikel[nrZuSku[g.itemId]]; if (!p) return;
+    p.werbung = (p.werbung || 0) + g.betrag; p.werbArten = p.werbArten || {};
+    p.werbArten[g.art] = (p.werbArten[g.art] || 0) + g.betrag; p.gewinn -= g.betrag;
+  });
+  const werte = Object.values(pakete);
+  r.pakete = werte.length;
+  r.etikettEcht = werte.filter(x => x !== null).length;
+  r.versand = werte.reduce((s, x) => s + (x === null ? k.versandProPaket : x), 0);
+  r.fix = k.fixMonat * tageAnzahl / 30;
+  r.ust = k.ust ? (r.umsatz + r.versandEin) * 19 / 119 : 0;
+  if (k.ust) Object.values(r.proArtikel).forEach(p => { p.ust = p.umsatz * 19 / 119; p.gewinn -= p.ust; });
+  r.gewinn = r.umsatz + r.versandEin - r.gebuehren - r.sonstige - r.versand - r.verpackung - r.einkauf - r.fix - r.ust;
+  r.ekFehlt = [...r.ekFehlt];
+  return r;
+}
+
+const GEBUEHR_NAMEN = { INSERTION_FEE: 'Anzeigegebühren (Einstellen)', AD_FEE: 'Werbegebühren (Anzeigen hervorheben)', PROMOTED_LISTING_FEE: 'Werbegebühren (Anzeigen hervorheben)',
+  SUBSCRIPTION_FEE: 'Shop-Abo', FINAL_VALUE_FEE: 'Verkaufsprovision', FINAL_VALUE_FEE_FIXED_PER_ORDER: 'Verkaufsprovision (fest)', INTERNATIONAL_FEE: 'Auslandsgebühr',
+  OTHER_FEES: 'Sonstige Gebühren', REGULATORY_OPERATING_FEE: 'Regulierungsgebühr', BELOW_STANDARD_FEE: 'Aufschlag (unter Standard)' };
+const gebuehrName = a => GEBUEHR_NAMEN[a] || String(a).replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+
+// Antippen einer Zeile in „Gewinn pro Artikel“: alles im Detail
+function artikelGewinnDetail(sku) {
+  const p = gewinnRechnung(gewinnTage).proArtikel[sku]; if (!p) return;
+  const z = (name, betrag, hinweis = '', stark = false) => `<tr${stark ? ' style="font-weight:700"' : ''}><td>${name}${hinweis ? `<div class="hinweis">${hinweis}</div>` : ''}</td><td class="zahl"${betrag < 0 ? ' style="color:var(--rot)"' : ''}>${betrag < 0 ? '− ' + euro(-betrag) : euro(betrag)}</td></tr>`;
+  dialog(`<h3>${esc(p.titel)}</h3>
+    <p class="hinweis" style="margin-top:0">${p.menge} Stück verkauft · Ø ${euro(p.verkauf / p.menge)} pro Stück</p>
+    <table>
+      ${z('Verkauft für', p.verkauf)}
+      ${p.versandEin ? z('Versand, vom Käufer bezahlt', p.versandEin) : ''}
+      ${z('eBay-Gebühren', -p.geb, p.gebGeschaetzt ? 'teils geschätzt' : 'laut eBay')}
+      ${Object.entries(p.werbArten || {}).filter(([, b]) => Math.abs(b) >= 0.005).map(([a, b]) => z(gebuehrName(a), -b, 'laut eBay')).join('')}
+      ${z('Versandetikett', -p.etikett, p.etikettGeschaetzt ? 'teils geschätzt' : 'laut eBay')}
+      ${z('Verpackung & Sonstiges', -p.verp)}
+      ${z('Einkauf', -p.ek, p.ekFehlt ? '⚠️ EK fehlt' : `${p.menge} × ${euro(p.ek / p.menge)}`)}
+      ${p.ust ? z('Umsatzsteuer (19 %)', -p.ust) : ''}
+      ${z('Gewinn', p.gewinn, `${euro(p.gewinn / p.menge)} pro Stück`, true)}
+    </table>
+    <h3 style="margin-top:14px">Einzelne Verkäufe</h3>
+    <table>${p.verkaeufe.sort((a, b) => b.datum.localeCompare(a.datum)).map(v => `<tr><td>${datum(v.datum)} · ${esc(v.kaeufer)}${v.menge > 1 ? ` · ${v.menge} Stück` : ''}
+      <div class="hinweis">Gebühr ${typeof v.gebuehr === 'number' ? euro(v.gebuehr) : '?'} · Etikett ${typeof v.etikett === 'number' ? euro(v.etikett) : '?'}</div></td>
+      <td class="zahl">${euro(v.preis * v.menge)}</td></tr>`).join('')}</table>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
+}
+
+function gewinnDetail() {
+  if (gewinnTage === 'jahr' && live() && (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5)) jahrLaden();
+  const r = gewinnRechnung(gewinnTage), k = kosten();
+  const einnahmen = r.umsatz + r.versandEin;
+  const marge = einnahmen ? Math.round(100 * r.gewinn / einnahmen) : 0;
+  const zeile = (name, betrag, hinweis = '', stark = false) => `<tr${stark ? ' style="font-weight:700"' : ''}><td>${name}${hinweis ? `<div class="hinweis">${hinweis}</div>` : ''}</td><td class="zahl"${betrag < 0 ? ' style="color:var(--rot)"' : ''}>${betrag < 0 ? '− ' + euro(-betrag) : euro(betrag)}</td></tr>`;
+  const artikel = Object.values(r.proArtikel).sort((a, b) => b.gewinn - a.gewinn);
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Gewinn</h2>
+    <div class="segment">${[[1, 'Heute'], [7, '7 Tage'], [30, '30 Tage'], ['jahr', String(heute().getFullYear())]].map(([t, n]) => `<button data-tage="${t}" class="${gewinnTage === t ? 'aktiv' : ''}">${n}</button>`).join('')}</div>
+    ${gewinnTage === 'jahr' && live() && !jahrDaten ? '<div class="karte"><span class="hinweis">Lade alle Verkäufe seit 1. Januar von eBay …</span></div>' : ''}
+    <div class="kacheln">
+      <div class="kachel"><div class="lbl">Gewinn nach allen Abzügen</div><div class="wert" style="color:${r.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(r.gewinn)}</div><div class="lbl">${marge} % vom Umsatz</div></div>
+      <div class="kachel"><div class="lbl">Ø Gewinn pro Verkauf</div><div class="wert">${euro(r.anzahl ? r.gewinn / r.anzahl : 0)}</div><div class="lbl">${r.anzahl} Verkäufe</div></div>
+    </div>
+    ${r.ekFehlt.length ? `<div class="karte" style="background:rgba(255,149,0,.1)"><b>⚠️ Einkaufspreis fehlt</b> bei: ${r.ekFehlt.map(esc).join(', ')}.<br><span class="hinweis">Gewinn dadurch zu hoch – EK im Bestand eintragen.</span></div>` : ''}
+    ${live() && S.daten.etikettFehler === 'zugriff' ? '<div class="karte"><b>🏷️ Echte Etikett-Preise</b><p class="hinweis">Einmal eBay neu verbinden, dann sieht die App die Etikett-Preise.</p><button class="btn" id="g-neu-verbinden">eBay neu verbinden</button></div>' : ''}
+    <div class="karte"><h3>So setzt sich der Gewinn zusammen</h3><table>
+      ${zeile('Verkaufspreise', r.umsatz)}
+      ${zeile('Versand, vom Käufer bezahlt', r.versandEin)}
+      ${zeile('eBay-Gebühren für Verkäufe', -r.gebuehren, r.geschaetzt ? `teils geschätzt (${k.gebuehrProzent} % + ${euro(k.gebuehrFix)})` : 'laut eBay')}
+      ${Object.entries(r.sonstigeArten).filter(([, b]) => Math.abs(b) >= 0.005).map(([a, b]) => zeile(gebuehrName(a), -b, 'laut eBay')).join('')}
+      ${zeile('Versandetiketten', -r.versand, r.etikettEcht === r.pakete ? `${r.pakete} Pakete, Preise laut eBay` : r.etikettEcht ? `${r.etikettEcht} von ${r.pakete} laut eBay, Rest je ${euro(k.versandProPaket)}` : `${r.pakete} Pakete × ${euro(k.versandProPaket)} (geschätzt)`)}
+      ${zeile('Verpackung & Sonstiges', -r.verpackung)}
+      ${zeile('Einkauf der Ware', -r.einkauf)}
+      ${k.fixMonat ? zeile('Fixkosten (anteilig)', -r.fix, `${euro(k.fixMonat)} pro Monat`) : ''}
+      ${k.ust ? zeile('Umsatzsteuer (19 %)', -r.ust) : ''}
+      ${zeile('Gewinn', r.gewinn, '', true)}
+    </table>
+    <p class="hinweis" style="margin-bottom:0">Ohne Einkommensteuer</p></div>
+    <div class="karte"><h3>Gewinn pro Artikel</h3>
+      ${artikel.length ? `<table>
+      ${artikel.map(p => `<tr data-artikel-gewinn="${esc(p.sku)}" style="cursor:pointer"><td>${titelZelle(p.titel, bildVon({ sku: p.sku, titel: p.titel }), `${p.menge} Stück · ${euro(p.gewinn / p.menge)} pro Stück${p.ekFehlt ? ' · <span class="gelb-text">EK fehlt</span>' : ''}`)}</td>
+        <td class="zahl"><b style="color:${p.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(p.gewinn)}</b> <span class="hinweis">›</span></td></tr>`).join('')}</table>`
+      : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
+    </div>`;
+  zurueckVerbinden();
+  const gn = document.getElementById('g-neu-verbinden'); if (gn) gn.onclick = aufrufeOeffnen;
+  $inhalt.querySelectorAll('[data-tage]').forEach(b => b.onclick = () => { gewinnTage = b.dataset.tage === 'jahr' ? 'jahr' : Number(b.dataset.tage); gewinnDetail(); });
+  $inhalt.querySelectorAll('[data-artikel-gewinn]').forEach(z => z.onclick = () => artikelGewinnDetail(z.dataset.artikelGewinn));
+}
+

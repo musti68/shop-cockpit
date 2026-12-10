@@ -1,0 +1,1389 @@
+// Shop-Cockpit – eBay-Verkäufe, Bestand und Nachrichten im Blick.
+// Demo-Modus: Testdaten im Browser. Live-Modus: Daten kommen vom eigenen Cloudflare-Worker (worker/worker.js).
+'use strict';
+
+const SPEICHER = 'shopcockpit-v1';
+const heute = () => new Date();
+const tageZurueck = (n, h = 10) => { const d = heute(); d.setDate(d.getDate() - n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+const euro = n => (Number(n) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const datum = iso => new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+const zeit = iso => new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const id = () => Math.random().toString(36).slice(2, 10);
+
+// ---------- Testdaten ----------
+function demoDaten() {
+  const artikel = [
+    { id: 'a1', sku: 'TS-001', titel: 'Bluetooth-Kopfhörer Pro', bestand: 14, mindest: 5, preis: 39.90, ek: 16.50 },
+    { id: 'a2', sku: 'TS-002', titel: 'USB-C Ladekabel 2 m (3er-Pack)', bestand: 3, mindest: 10, preis: 12.99, ek: 3.20 },
+    { id: 'a3', sku: 'TS-003', titel: 'Handyhülle Leder schwarz', bestand: 22, mindest: 6, preis: 17.50, ek: 4.80 },
+    { id: 'a4', sku: 'TS-004', titel: 'Powerbank 20.000 mAh', bestand: 2, mindest: 4, preis: 29.95, ek: 12.90 },
+    { id: 'a5', sku: 'TS-005', titel: 'Displayschutzfolie (2 Stück)', bestand: 48, mindest: 15, preis: 7.99, ek: 1.10 },
+  ];
+  const namen = ['max_m84', 'sabine.k', 'tom-handel', 'lisa2020', 'kunde_4711', 'j.weber', 'anna_shop'];
+  const verkaeufe = [];
+  for (let t = 0; t < 30; t++) {
+    const anzahl = Math.floor(Math.random() * 3) + (t < 7 ? 1 : 0);
+    for (let i = 0; i < anzahl; i++) {
+      const a = artikel[Math.floor(Math.random() * artikel.length)];
+      verkaeufe.push({ id: 'v' + id(), datum: tageZurueck(t, 8 + i * 3), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, versandEin: a.preis < 15 ? 1.95 : 0,
+        kaeufer: namen[Math.floor(Math.random() * namen.length)], status: t > 2 ? 'versendet' : 'bezahlt' });
+    }
+  }
+  const nachrichten = [
+    { id: 'n1', datum: tageZurueck(0, 9), kaeufer: 'sabine.k', betreff: 'Frage zu Powerbank 20.000 mAh', sku: 'TS-004', status: 'neu',
+      verlauf: [{ von: 'kunde', text: 'Hallo, kann man mit der Powerbank auch ein Laptop laden? Und wie schnell ist der Versand?', datum: tageZurueck(0, 9) }] },
+    { id: 'n2', datum: tageZurueck(0, 7), kaeufer: 'tom-handel', betreff: 'Wo bleibt meine Bestellung?', sku: 'TS-001', status: 'neu',
+      verlauf: [{ von: 'kunde', text: 'Guten Tag, ich habe vor 3 Tagen bestellt und noch keine Sendungsnummer bekommen. Können Sie nachsehen?', datum: tageZurueck(0, 7) }] },
+    { id: 'n3', datum: tageZurueck(2, 15), kaeufer: 'lisa2020', betreff: 'Preisvorschlag Handyhülle', sku: 'TS-003', status: 'beantwortet',
+      verlauf: [{ von: 'kunde', text: 'Würden Sie 2 Stück für 30 € abgeben?', datum: tageZurueck(2, 15) },
+                { von: 'ich', text: 'Hallo, gerne mache ich Ihnen 2 Stück für 32 € inkl. Versand. Viele Grüße', datum: tageZurueck(2, 17) }] },
+  ];
+  return { artikel, verkaeufe, nachrichten };
+}
+
+// ---------- Zustand ----------
+// Platzhalter in Vorlagen: {kaeufer} {artikel} {preis} {bestand} {gruss}
+function standardVorlagen() {
+  return [
+    { id: 'v1', name: 'Danke / kümmere mich', text: 'Hallo {kaeufer},\n\nvielen Dank für Ihre Nachricht zu „{artikel}“. Ich kümmere mich darum und melde mich schnellstmöglich.\n\n{gruss}' },
+    { id: 'v2', name: 'Artikel verfügbar', text: 'Hallo {kaeufer},\n\nja, „{artikel}“ ist verfügbar (aktuell {bestand} Stück auf Lager) und kann sofort bestellt werden.\n\n{gruss}' },
+    { id: 'v3', name: 'Versand / Sendungsnummer', text: 'Hallo {kaeufer},\n\nIhre Bestellung wurde versendet. Die Sendungsnummer finden Sie in Ihrem eBay-Konto unter „Käufe“. Bei Fragen melden Sie sich gerne.\n\n{gruss}' },
+    { id: 'v4', name: 'Versand dauert noch', text: 'Hallo {kaeufer},\n\nentschuldigen Sie die Verzögerung. Ihre Bestellung geht in den nächsten 1–2 Werktagen raus. Sie erhalten die Sendungsnummer automatisch über eBay.\n\n{gruss}' },
+    { id: 'v5', name: 'Preisvorschlag ablehnen', text: 'Hallo {kaeufer},\n\nvielen Dank für Ihr Interesse. Der Preis von {preis} ist leider bereits knapp kalkuliert, daher kann ich ihn nicht weiter senken.\n\n{gruss}' },
+    { id: 'v6', name: 'Versand ins Ausland', text: 'Hallo {kaeufer},\n\nder Versand ins Ausland ist möglich. Die Kosten werden Ihnen beim Kauf von eBay automatisch angezeigt.\n\n{gruss}' },
+  ];
+}
+
+let S = laden();
+function laden() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(SPEICHER)); } catch (e) {}
+  if (!s || !s.daten) s = { einst: { modus: 'demo', workerUrl: '', appSchluessel: '', ton: 'freundlich', signatur: 'Viele Grüße', benachrichtigen: true, mindestStandard: 3 },
+           daten: demoDaten(), mindestLive: {}, gemeldet: {} };
+  if (!s.vorlagen) s.vorlagen = standardVorlagen();
+  if (!s.gesehen) s.gesehen = s.daten.verkaeufe.map(v => v.id); // alte Bestellungen nicht als neu melden
+  if (!s.neu) s.neu = [];
+  return s;
+}
+function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); }
+
+// ---------- Verbindung zum Worker (Live-Modus) ----------
+async function api(pfad, body) {
+  const url = workerAdresse() + pfad;
+  const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-App-Key': S.einst.appSchluessel }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.fehler || ('Fehler ' + r.status));
+  return j;
+}
+const live = () => S.einst.modus === 'live';
+// Läuft die App selbst auf dem Worker (online), ist die eigene Adresse auch die Worker-Adresse.
+const aufWorker = () => location.hostname.endsWith('.workers.dev');
+function workerAdresse() { return (S.einst.workerUrl || (aufWorker() ? location.origin : '')).replace(/\/$/, ''); }
+
+async function synchronisieren() {
+  if (!live()) { pruefeBestand(); zeichnen(); toast('Demo-Daten geladen'); return; }
+  try {
+    toast('Lade Daten von eBay …');
+    const d = await api('/api/daten');
+    geraeteAbgleich(d);
+    d.artikel.forEach(a => { a.mindest = S.mindestLive[a.sku] ?? S.einst.mindestStandard; });
+    // Gelesen-Status mit dem Server abgleichen (gilt für alle Geräte)
+    const server = d.gelesen || [], lokal = S.gelesen || [];
+    S.gelesen = [...new Set([...lokal, ...server])].slice(-1000);
+    const fehlt = lokal.filter(id => !server.includes(id));
+    if (fehlt.length) api('/api/gelesen', { ids: fehlt.slice(-500) }).catch(() => {});
+    delete d.gelesen;
+    S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen(); toast('Daten aktualisiert');
+    if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
+  } catch (e) { toast('Verbindung fehlgeschlagen: ' + e.message); }
+}
+
+// ---------- Bestand prüfen + Benachrichtigung ----------
+function niedrig() { return S.daten.artikel.filter(a => a.bestand <= a.mindest); }
+// Warnung „Wenig Bestand“ nur auf der Übersicht zeigen
+function leisteZeigen() {
+  document.getElementById('warnleiste').classList.toggle('hidden', !(niedrig().length && tab === 'uebersicht' && !offenesDetail));
+}
+function pruefeBestand() {
+  const liste = niedrig();
+  const leiste = document.getElementById('warnleiste');
+  if (liste.length) {
+    leiste.textContent = `⚠️ ${liste.length} Artikel mit wenig Bestand ›`;
+  }
+  leisteZeigen();
+  if (!S.einst.benachrichtigen || !('Notification' in window) || Notification.permission !== 'granted') return;
+  liste.forEach(a => {
+    const schluessel = a.sku + ':' + a.bestand;
+    if (S.gemeldet[a.sku] === schluessel) return; // gleiche Meldung nicht doppelt
+    new Notification('Wenig Bestand', { body: `${a.titel}: nur noch ${a.bestand} Stück (Mindestbestand ${a.mindest})` });
+    S.gemeldet[a.sku] = schluessel;
+  });
+  speichern();
+}
+
+// ---------- Neue Bestellungen melden ----------
+function pruefeBestellungen() {
+  // Nach einem Moduswechsel: vorhandene Bestellungen still übernehmen, nur danach neue melden.
+  if (!S.gesehen) { S.gesehen = S.daten.verkaeufe.map(v => v.id); speichern(); return; }
+  const gesehen = new Set(S.gesehen);
+  const neu = S.daten.verkaeufe.filter(v => !gesehen.has(v.id));
+  if (!neu.length) return;
+  neu.forEach(v => {
+    S.gesehen.push(v.id);
+    if (v.status !== 'bezahlt') return;
+    S.neu.push(v.id);
+    const text = `${v.titel}${v.menge > 1 ? ' ×' + v.menge : ''} an ${v.kaeufer} (${euro(v.preis * v.menge)})`;
+    if (S.einst.benachrichtigen && 'Notification' in window && Notification.permission === 'granted')
+      new Notification('🛒 Neue Bestellung', { body: text + ' – Etikett erstellen' });
+    toast('🛒 Neue Bestellung: ' + text);
+  });
+  if (S.gesehen.length > 2000) S.gesehen = S.gesehen.slice(-1000);
+  speichern();
+}
+
+// Öffnet die eBay-Bestellseite, dort gibt es „Versandetikett erstellen“.
+// Balkendiagramm mit Euro-Beträgen an der Y-Achse (oben runder Höchstwert, Mitte, 0)
+function balkenMitAchse(werte, tipp) {
+  const roh = Math.max(1, ...werte.map(t => t.u));
+  const stufe = 10 ** Math.floor(Math.log10(roh));
+  const max = [1, 2, 2.5, 5, 10].map(f => f * stufe).find(x => x >= roh);
+  const zahl = x => Math.round(x).toLocaleString('de-DE') + ' €';
+  return `<div class="diagramm">
+    <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
+    <div class="balken">${werte.map(t => `<div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}" data-tag="${t.d.toISOString()}"></div>`).join('')}</div></div>`;
+}
+// Antippen eines Balkens: Verkäufe dieses Tages anzeigen
+function tagDetails(iso) {
+  const d = new Date(iso);
+  const l = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === d.toDateString()).sort((a, b) => new Date(a.datum) - new Date(b.datum));
+  const summe = l.reduce((s, v) => s + v.preis * v.menge, 0);
+  const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  dialog(`<h3>${esc(tag)}</h3>
+    <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b></p>
+    ${l.length ? `<table>${l.map(v => `<tr><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.status === 'versendet' ? 'versendet' : 'offen'}`)}</td>
+      <td class="zahl" style="white-space:nowrap">${v.menge > 1 ? v.menge + '× ' : ''}<b>${euro(v.preis * v.menge)}</b></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('.balken [data-tag]'); if (b) tagDetails(b.dataset.tag); });
+function etikettOeffnen(vid) {
+  const v = S.daten.verkaeufe.find(x => x.id === vid);
+  if (!v) return;
+  S.neu = S.neu.filter(x => x !== vid); speichern();
+  if (!live() || !v.bestellnr) { toast('Demo: Im Live-Modus öffnet sich hier die eBay-Seite zum Etikett-Kauf'); zeichnen(); return; }
+  // Direkt die eBay-Seite „Versandetikett erstellen“ für diese Bestellung (die eBay-App hat dafür keinen Direktlink)
+  window.open('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr), '_blank');
+  zeichnen();
+}
+const etikettKnopf = v => `<div class="versand-knoepfe"><button class="btn klein" data-etikett="${v.id}">🏷️ Etikett</button><button class="btn klein ghost" data-versand="${v.id}">✓ Verschickt</button></div>`;
+// Bestellung als verschickt markieren – wird auch bei eBay übernommen (optional mit Sendungsnummer)
+function versendetMarkieren(vid) {
+  const v = S.daten.verkaeufe.find(x => x.id === vid);
+  if (!v) return;
+  const alle = S.daten.verkaeufe.filter(x => v.bestellnr ? x.bestellnr === v.bestellnr : x.id === v.id);
+  dialog(`<h3>Als verschickt markieren</h3>
+    <p class="hinweis" style="margin-top:0">${alle.map(x => esc(x.titel) + (x.menge > 1 ? ' ×' + x.menge : '')).join('<br>')}<br>an <b>${esc(v.kaeufer)}</b></p>
+    <label>Sendungsnummer (freiwillig)</label><input name="nr" autocomplete="off" placeholder="z. B. 00340434…">
+    <label>Versand mit</label><select name="firma">${['DHL', 'Deutsche Post', 'Hermes', 'DPD', 'GLS', 'UPS', 'Sonstige'].map(f => `<option>${f}</option>`).join('')}</select>
+    <p class="hinweis">Mit Etikett über eBay gekauft? Dann ist die Nummer schon bei eBay – einfach leer lassen.</p>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">${live() ? 'Bei eBay melden' : 'Verschickt'}</button></div>`,
+  async f => {
+    try {
+      if (live()) {
+        if (!v.bestellnr) throw new Error('Bestellnummer fehlt');
+        await api('/api/versendet', { bestellnr: v.bestellnr, nr: f.nr.trim(), firma: f.firma });
+      }
+      alle.forEach(x => { x.status = 'versendet'; });
+      S.neu = S.neu.filter(x => !alle.some(a => a.id === x)); speichern(); zeichnen();
+      toast(live() ? 'Bei eBay als verschickt gemeldet ✓' : 'Als verschickt markiert');
+    } catch (e) { toast('Fehlgeschlagen: ' + e.message); }
+  });
+}
+// Kompakte Artikel-Zelle: kleines Produktbild + Titel (max. 2 Zeilen) + Zusatzzeile
+function bildVon(x) {
+  const a = S.daten.artikel.find(a => (x.sku && a.sku === x.sku) || (x.artikelNr && a.id === x.artikelNr) || (x.itemId && a.id === x.itemId) || (x.titel && a.titel === x.titel));
+  return a?.bild || '';
+}
+function titelZelle(titel, bild, unter = '') {
+  return `<div class="tz">${bild ? `<img class="tz-bild" src="${esc(bild)}" alt="" loading="lazy">` : '<div class="tz-bild">📦</div>'}<div class="tz-text"><div class="tz-titel">${esc(titel)}</div>${unter ? `<div class="hinweis">${unter}</div>` : ''}</div></div>`;
+}
+function etikettKnoepfeVerbinden() {
+  $inhalt.querySelectorAll('[data-etikett]').forEach(b => b.onclick = () => etikettOeffnen(b.dataset.etikett));
+  $inhalt.querySelectorAll('[data-versand]').forEach(b => b.onclick = () => versendetMarkieren(b.dataset.versand));
+}
+
+// ---------- Ansichten ----------
+let tab = 'uebersicht';
+let offeneNachricht = null;
+const $inhalt = document.getElementById('inhalt');
+
+// Ungelesen = noch nicht beantwortet UND noch nie geöffnet (gemerkt in S.gelesen, bleibt auch nach dem Aktualisieren)
+function ungelesen(n) { return n.status === 'neu' && !n.gelesenEbay && !(S.gelesen || []).includes(n.id); }
+// Farbe in der Nachrichtenliste: Preisvorschlag gelb, Rückgabe/Fall rot, sonst normal
+function kategorie(n) {
+  if (n.angebot) return 'kat-angebot';
+  if (/r(ü|ue)ckgabe|r(ü|ue)cksendung|r(ü|ue)ckerstattung|fall nr|nicht erhalten|widerruf/i.test(n.betreff || '')) return 'kat-rueckgabe';
+  return '';
+}
+function alsGelesen(ids) {
+  ids = ids.filter(id => !(S.gelesen || []).includes(id));
+  if (!ids.length) return;
+  S.gelesen = [...(S.gelesen || []), ...ids].slice(-1000); speichern(); zaehlerSetzen();
+  // eBay-Nachrichtennummern mitschicken → dort ebenfalls als gelesen markieren
+  const mids = S.daten.nachrichten.filter(n => ids.includes(n.id) && n.mid).map(n => n.mid);
+  if (live()) api('/api/gelesen', { ids, mids }).catch(() => {});
+}
+function zaehlerSetzen() {
+  const neu = S.daten.nachrichten.filter(ungelesen).length;
+  const z = document.getElementById('nachr-zahl'); z.textContent = neu; z.classList.toggle('hidden', !neu);
+}
+// Animation beim Seitenwechsel: neuer Reiter = einblenden, Detail öffnen = von rechts, zurück = von links.
+// Läuft nur, wenn sich die Ansicht wirklich ändert (nicht beim automatischen Aktualisieren).
+let letzteAnsicht = null;
+const scrollMerk = {}; // Scroll-Position je Ansicht, damit „Zurück“ wieder an derselben Stelle landet
+const ansichtSchluessel = () => tab + '|' + (offenesDetail || '') + '|' + (offeneNachricht || '');
+// Vor dem Neuzeichnen aufrufen: merkt, wo man in der alten Ansicht war
+function scrollMerken() {
+  if (letzteAnsicht && letzteAnsicht.schluessel !== ansichtSchluessel()) scrollMerk[letzteAnsicht.schluessel] = window.scrollY;
+}
+function ansichtAnimieren() {
+  const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0);
+  const ansicht = { tab, schluessel: ansichtSchluessel(), tiefe };
+  const alt = letzteAnsicht; letzteAnsicht = ansicht;
+  if (!alt || alt.schluessel === ansicht.schluessel) return;
+  const art = alt.tab !== tab ? 'anim-tab' : tiefe > alt.tiefe ? 'anim-vor' : 'anim-zurueck';
+  // Zurück: an die gemerkte Stelle springen, sonst nach oben
+  if (art === 'anim-zurueck') window.scrollTo(0, scrollMerk[ansicht.schluessel] || 0);
+  $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck');
+  void $inhalt.offsetWidth; // Animation neu starten
+  $inhalt.classList.add(art);
+  // Danach wieder entfernen, sonst würden Kacheln beim automatischen Aktualisieren erneut einfliegen
+  clearTimeout(ansichtAnimieren.t);
+  ansichtAnimieren.t = setTimeout(() => $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'), 1400);
+}
+$inhalt.addEventListener('animationend', ev => { if (ev.target === $inhalt) $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'); });
+function zeichnen() {
+  document.getElementById('modus-badge').textContent = live() ? 'Live' : 'Demo';
+  document.getElementById('modus-badge').className = 'badge' + (live() ? ' live' : '');
+  scrollMerken();
+  zaehlerSetzen(); leisteZeigen();
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab))));
+  ({ uebersicht, bestand, anbieten, markt, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
+  ansichtAnimieren();
+  if (MEHR.some(m => m[0] === tab)) {
+    $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
+    document.getElementById('zurueck-mehr').onclick = () => { tab = 'mehr'; zeichnen(); window.scrollTo(0, 0); };
+  }
+}
+
+// Reiter, die unter „Mehr“ liegen: [tab, Name, Beschreibung, Farbe, Symbol]
+const MEHR = [
+  ['markt', 'Marktanalyse', 'Bestseller, Konkurrenz und Preise', '#34c759', '<path d="M4 19h16M6 15l4-4 3 3 5-6"/>'],
+  ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
+  ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
+  ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
+  ['schwach', 'Schwache Artikel', 'Lange ohne Verkauf – mit KI-Titel-Vorschlag', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
+  ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
+  ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
+];
+function mehr() {
+  $inhalt.innerHTML = `<h2>Mehr</h2>
+    <div class="liste">${MEHR.map(([t, name, text, farbe, svg]) => `
+      <button class="liste-zeile" data-ziel="${t}">
+        <span class="liste-symbol" style="background:${farbe}"><svg viewBox="0 0 24 24">${svg}</svg></span>
+        <span class="liste-text"><b>${name}</b><small>${text}</small></span><span class="liste-pfeil">›</span>
+      </button>`).join('')}</div>`;
+  $inhalt.querySelectorAll('[data-ziel]').forEach(b => b.onclick = () => { tab = b.dataset.ziel; zeichnen(); window.scrollTo(0, 0); });
+}
+
+function summe(tage) {
+  const grenze = heute(); grenze.setDate(grenze.getDate() - tage + 1); grenze.setHours(0, 0, 0, 0);
+  const l = S.daten.verkaeufe.filter(v => new Date(v.datum) >= grenze);
+  return { anzahl: l.length, umsatz: l.reduce((s, v) => s + v.preis * v.menge, 0) };
+}
+
+function uebersicht() {
+  if (offenesDetail) return uebersichtDetail(offenesDetail);
+  const h = summe(1), w = summe(7), m = summe(30), g = gewinnRechnung(30);
+  const zuVersenden = S.daten.verkaeufe.filter(v => v.status === 'bezahlt').sort((a, b) => (S.neu.includes(b.id) - S.neu.includes(a.id)) || a.datum.localeCompare(b.datum)); // neue oben, sonst älteste zuerst
+  const offen = zuVersenden.length;
+  const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
+  const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
+  const tage = [];
+  for (let t = 13; t >= 0; t--) {
+    const d = heute(); d.setDate(d.getDate() - t);
+    const k = d.toDateString();
+    const u = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === k).reduce((s, v) => s + v.preis * v.menge, 0);
+    tage.push({ d, u });
+  }
+  const max = Math.max(1, ...tage.map(t => t.u));
+  const top = {};
+  S.daten.verkaeufe.forEach(v => { top[v.titel] = (top[v.titel] || 0) + v.menge; });
+  const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  $inhalt.innerHTML = `
+    <h2>Übersicht</h2>
+    <div class="kacheln">
+      <button class="kachel" data-detail="1"><div class="lbl">Umsatz heute</div><div class="wert">${euro(h.umsatz)}</div><div class="lbl">${h.anzahl} Verkäufe</div></button>
+      <button class="kachel" data-detail="7"><div class="lbl">Letzte 7 Tage</div><div class="wert">${euro(w.umsatz)}</div><div class="lbl">${w.anzahl} Verkäufe</div></button>
+      <button class="kachel" data-detail="30"><div class="lbl">Letzte 30 Tage</div><div class="wert">${euro(m.umsatz)}</div><div class="lbl">${m.anzahl} Verkäufe</div></button>
+      <button class="kachel" data-detail="gewinn"><div class="lbl">Gewinn 30 Tage</div><div class="wert" style="color:${g.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(g.gewinn)}</div><div class="lbl">nach allen Abzügen${g.ekFehlt.length ? ' ⚠️' : ''}</div></button>
+      <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
+      <button class="kachel ${neu ? 'warn' : ''}" data-detail="nachrichten"><div class="lbl">Neue Nachrichten</div><div class="wert">${neu}</div></button>
+      <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
+      <button class="kachel ${niedrig().length ? 'warn' : ''}" data-detail="bestand"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div></button>
+      ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
+      <button class="kachel" data-detail="versendet"><div class="lbl">Versendet</div><div class="wert">${S.daten.verkaeufe.filter(v => v.status === 'versendet').length}</div><div class="lbl">letzte 30 Tage</div></button>
+    </div>
+    ${zuVersenden.length ? `<div class="karte"><h3>📦 Zu versenden (${zuVersenden.length})</h3><table>
+      ${zuVersenden.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
+    </table></div>` : ''}
+    ${angebote.length ? `<div class="karte"><h3>💶 Preisvorschläge (${angebote.length})</h3><table>
+      ${angebote.map(n => `<tr class="angebot-zeile" data-angebot="${esc(n.id)}" style="cursor:pointer"><td>${titelZelle(n.angebot.titel || n.betreff, bildVon({ itemId: n.angebot.itemId, titel: n.angebot.titel }), `${esc(n.kaeufer)}${n.angebot.ablauf ? ' · bis ' + zeit(n.angebot.ablauf) : ''}`)}</td>
+        <td class="zahl"><b>${euro(n.angebot.preis)}${n.angebot.menge > 1 ? ' ×' + n.angebot.menge : ''}</b>${n.angebot.sofort ? `<div class="hinweis">statt ${euro(n.angebot.sofort)}</div>` : ''}</td></tr>`).join('')}
+    </table></div>` : ''}
+    ${(() => { const ia = S.daten.artikel.filter(a => a.interessenten); return ia.length ? `<div class="karte"><h3>💌 Interessenten (${ia.length})</h3><table>
+      ${ia.map(a => `<tr><td>${titelZelle(a.titel, a.bild, `${euro(a.preis)}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}`)}</td>
+        <td class="zahl"><button class="btn klein" data-interessenten="${a.id}">💌 Angebot</button></td></tr>`).join('')}</table></div>` : ''; })()}
+    <div class="karte"><h3>Umsatz der letzten 14 Tage <span style="float:right">${euro(tage.reduce((s, t) => s + t.u, 0))}</span></h3>
+      ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
+      <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>heute</span></div>
+    </div>
+    <div class="karte"><h3>Meistverkauft</h3>
+      ${topListe.length ? `<table>${topListe.map(([t, n]) => `<tr><td>${titelZelle(t, bildVon({ titel: t }))}</td><td class="zahl"><b>${n}×</b></td></tr>`).join('')}</table>` : '<div class="leer">Noch keine Verkäufe</div>'}
+    </div>
+    ${!live() ? `<div class="karte"><h3>Ausprobieren</h3><p class="hinweis">Verkauf oder Nachricht simulieren.</p>
+      <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
+  const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
+  const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
+  $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => {
+    if (b.dataset.detail === 'gewinn') gewinnTage = b.dataset.jahr ? 'jahr' : 30;
+    offenesDetail = b.dataset.detail; zeichnen(); window.scrollTo(0, 0);
+  });
+  $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
+  $inhalt.querySelectorAll('[data-angebot]').forEach(z => z.onclick = () => { offenesDetail = null; tab = 'nachrichten'; offeneNachricht = z.dataset.angebot; zeichnen(); window.scrollTo(0, 0); });
+  etikettKnoepfeVerbinden();
+}
+
+// ---------- Detailansichten der Übersichts-Kacheln ----------
+let offenesDetail = null;
+function zurueckKnopf() { return '<button class="btn ghost klein" id="zurueck">← Zurück zur Übersicht</button>'; }
+function zurueckVerbinden() { document.getElementById('zurueck').onclick = () => { offenesDetail = null; zeichnen(); }; }
+
+function uebersichtDetail(art) {
+  if (art === 'versand') return versandDetail();
+  if (art === 'nachrichten') return nachrichtenDetail();
+  if (art === 'bestand') return bestandDetail();
+  if (art === 'gewinn') return gewinnDetail();
+  if (art === 'versendet') return versendetDetail();
+  if (art === 'angebote') return angeboteDetail();
+  const tage = Number(art);
+  const grenze = heute(); grenze.setDate(grenze.getDate() - tage + 1); grenze.setHours(0, 0, 0, 0);
+  const l = S.daten.verkaeufe.filter(v => new Date(v.datum) >= grenze).sort((a, b) => b.datum.localeCompare(a.datum));
+  const umsatz = l.reduce((s, v) => s + v.preis * v.menge, 0);
+  const stueck = l.reduce((s, v) => s + v.menge, 0);
+  const kaeufer = new Set(l.map(v => v.kaeufer)).size;
+  const titel = tage === 1 ? 'Umsatz heute' : `Umsatz der letzten ${tage} Tage`;
+  // nach Artikel
+  const proArtikel = {};
+  l.forEach(v => { const p = proArtikel[v.titel] || (proArtikel[v.titel] = { n: 0, u: 0 }); p.n += v.menge; p.u += v.preis * v.menge; });
+  const artikelListe = Object.entries(proArtikel).sort((a, b) => b[1].u - a[1].u);
+  // nach Tag
+  const proTag = [];
+  if (tage > 1) for (let t = tage - 1; t >= 0; t--) {
+    const d = heute(); d.setDate(d.getDate() - t);
+    const tl = l.filter(v => new Date(v.datum).toDateString() === d.toDateString());
+    proTag.push({ d, n: tl.length, u: tl.reduce((s, v) => s + v.preis * v.menge, 0) });
+  }
+  const max = Math.max(1, ...proTag.map(t => t.u));
+  const bester = proTag.reduce((b, t) => (t.u > (b ? b.u : -1) ? t : b), null);
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">${titel}</h2>
+    <div class="kacheln">
+      <div class="kachel"><div class="lbl">Umsatz</div><div class="wert">${euro(umsatz)}</div></div>
+      <div class="kachel"><div class="lbl">Verkäufe</div><div class="wert">${l.length}</div><div class="lbl">${stueck} Stück</div></div>
+      <div class="kachel"><div class="lbl">Ø pro Verkauf</div><div class="wert">${euro(l.length ? umsatz / l.length : 0)}</div></div>
+      <div class="kachel"><div class="lbl">Käufer</div><div class="wert">${kaeufer}</div></div>
+      ${tage > 1 ? `<div class="kachel"><div class="lbl">Ø pro Tag</div><div class="wert">${euro(umsatz / tage)}</div></div>
+      <div class="kachel"><div class="lbl">Bester Tag</div><div class="wert">${bester && bester.u ? euro(bester.u) : '–'}</div><div class="lbl">${bester && bester.u ? datum(bester.d.toISOString()) : ''}</div></div>` : ''}
+    </div>
+    ${tage > 1 ? `<div class="karte"><h3>Umsatz pro Tag</h3>
+      ${balkenMitAchse(proTag, t => `${datum(t.d.toISOString())}: ${euro(t.u)} (${t.n})`)}
+      <div class="achse"><span>${datum(proTag[0].d.toISOString())}</span><span>heute</span></div></div>` : ''}
+    <div class="karte"><h3>Nach Artikel</h3>
+      ${artikelListe.length ? `<table>
+      ${artikelListe.map(([t, p]) => `<tr><td>${titelZelle(t, bildVon({ titel: t }), `${p.n} Stück · ${Math.round(p.u / umsatz * 100)} %`)}</td><td class="zahl"><b>${euro(p.u)}</b></td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
+    </div>
+    <div class="karte"><h3>Alle Verkäufe (${l.length})</h3>
+      ${l.length ? `<table>
+      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
+        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : '<span class="tag gruen">versendet</span>'}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
+    </div>`;
+  zurueckVerbinden(); etikettKnoepfeVerbinden();
+}
+
+function versandDetail() {
+  const l = S.daten.verkaeufe.filter(v => v.status === 'bezahlt').sort((a, b) => a.datum.localeCompare(b.datum));
+  const wert = l.reduce((s, v) => s + v.preis * v.menge, 0);
+  const alt = l.length ? Math.floor((heute() - new Date(l[0].datum)) / 86400000) : 0;
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Noch zu versenden</h2>
+    <div class="kacheln">
+      <div class="kachel ${l.length ? 'warn' : ''}"><div class="lbl">Offene Pakete</div><div class="wert">${l.length}</div></div>
+      <div class="kachel"><div class="lbl">Warenwert</div><div class="wert">${euro(wert)}</div></div>
+      <div class="kachel ${alt >= 2 ? 'warn' : ''}"><div class="lbl">Älteste wartet seit</div><div class="wert">${l.length ? (alt ? alt + ' Tag' + (alt > 1 ? 'en' : '') : 'heute') : '–'}</div></div>
+    </div>
+    <div class="karte">${l.length ? `<table>
+      ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}`)}</td>
+        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${etikettKnopf(v)}</td></tr>`; }).join('')}</table>` : '<div class="leer">Alles versendet 🎉</div>'}
+    </div>
+    <p class="hinweis">Älteste oben · rot = wartet ab 2 Tagen</p>`;
+  zurueckVerbinden(); etikettKnoepfeVerbinden();
+}
+
+// Bereits versendete Bestellungen (neueste oben)
+function versendetDetail() {
+  const l = S.daten.verkaeufe.filter(v => v.status === 'versendet').sort((a, b) => b.datum.localeCompare(a.datum));
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Versendet (${l.length})</h2>
+    <div class="karte">${l.length ? `<table>
+      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${typeof v.etikett === 'number' ? ' · 🏷️ ' + euro(v.etikett) : ''}`)}</td>
+        <td class="zahl">${euro(v.preis * v.menge)}${v.bestellnr && live() ? `<div><a class="hinweis" href="https://www.ebay.de/sh/ord/details?orderid=${encodeURIComponent(v.bestellnr)}" target="_blank" rel="noopener">bei eBay ›</a></div>` : ''}</td></tr>`).join('')}</table>`
+      : '<div class="leer">In den letzten 30 Tagen nichts versendet</div>'}</div>`;
+  zurueckVerbinden();
+}
+
+// Alle Preisvorschläge: offene oben, erledigte (angenommen, abgelehnt, Gegenangebot …) darunter
+function angeboteDetail() {
+  const alle = S.daten.nachrichten.filter(n => n.angebot).sort((a, b) => b.datum.localeCompare(a.datum));
+  const offen = alle.filter(n => n.status === 'neu'), fertig = alle.filter(n => n.status !== 'neu');
+  const zeile = n => { const e = n.erledigt || n.angebot.erledigt; return `<tr data-angebot="${esc(n.id)}" style="cursor:pointer"><td>${titelZelle(n.angebot.titel || n.betreff, bildVon({ itemId: n.angebot.itemId, titel: n.angebot.titel }), `${esc(n.kaeufer)} · ${zeit(n.datum)}${e ? ` · <span class="${/abgelehnt|abgelaufen|zurück/i.test(e) ? '' : 'gruen-text'}">${esc(e)}</span>` : ''}`)}</td>
+    <td class="zahl"><b>${euro(n.angebot.preis)}${n.angebot.menge > 1 ? ' ×' + n.angebot.menge : ''}</b>${n.angebot.sofort ? `<div class="hinweis">statt ${euro(n.angebot.sofort)}</div>` : ''}</td></tr>`; };
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Preisvorschläge</h2>
+    <div class="karte"><h3>Offen (${offen.length})</h3>${offen.length ? `<table>${offen.map(zeile).join('')}</table>` : '<div class="leer">Keine offenen Preisvorschläge</div>'}</div>
+    <div class="karte"><h3>Erledigt (${fertig.length})</h3>${fertig.length ? `<table>${fertig.map(zeile).join('')}</table>` : '<div class="leer">Noch keine</div>'}</div>
+    <p class="hinweis">Erledigte bleiben 30 Tage sichtbar</p>`;
+  zurueckVerbinden();
+  $inhalt.querySelectorAll('[data-angebot]').forEach(z => z.onclick = () => { offenesDetail = null; tab = 'nachrichten'; offeneNachricht = z.dataset.angebot; zeichnen(); window.scrollTo(0, 0); });
+}
+
+function nachrichtenDetail() {
+  const l = kundenChats(S.daten.nachrichten).filter(c => c.ungelesen);
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Neue Nachrichten (${l.length})</h2>
+    ${l.length ? l.map(chatKnopf).join('') : '<div class="karte"><div class="leer">Keine neuen Nachrichten – alles beantwortet ✓</div></div>'}`;
+  zurueckVerbinden();
+  $inhalt.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offenesDetail = null; tab = 'nachrichten'; offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
+}
+
+function bestandDetail() {
+  const l = niedrig().sort((a, b) => (a.bestand - a.mindest) - (b.bestand - b.mindest));
+  const grenze = heute(); grenze.setDate(grenze.getDate() - 29); grenze.setHours(0, 0, 0, 0);
+  $inhalt.innerHTML = `${zurueckKnopf()}
+    <h2 style="margin-top:12px">Wenig Bestand (${l.length})</h2>
+    ${l.length ? `<div class="artikel-liste">${l.map(a => {
+        const verkauft = S.daten.verkaeufe.filter(v => v.sku === a.sku && new Date(v.datum) >= grenze).reduce((s, v) => s + v.menge, 0);
+        const proTag = verkauft / 30;
+        const tage = proTag ? Math.floor(a.bestand / proTag) : null;
+        const reicht = a.bestand === 0 ? 'ausverkauft' : tage !== null ? `reicht ~${tage} Tage` : 'kein Verkauf';
+        const menge = Math.max(a.mindest * 2 - a.bestand, Math.ceil(proTag * 30) - a.bestand, 1);
+        return `<div class="art knapp">
+          <div class="art-oben">
+            ${a.bild ? `<img class="art-bild" src="${esc(a.bild)}" alt="" loading="lazy">` : '<div class="art-bild leer-bild">📦</div>'}
+            <div class="art-text"><div class="art-titel">${esc(a.titel)}</div>
+              <div class="art-meta"><b>${euro(a.preis)}</b> · <span class="${a.bestand === 0 || (tage !== null && tage < 7) ? 'rot-text' : 'gelb-text'}">${reicht}</span></div></div>
+            <div class="art-bestand">${live() ? `<button data-nach="${a.id}">${a.bestand}<small>Stück ✎</small></button>` : `<button disabled>${a.bestand}<small>Stück</small></button>`}</div>
+          </div>
+          <div class="art-werte">
+            <div><small>Mindest</small><b>${a.mindest}</b></div>
+            <div><small>Verkauft 30 T.</small><b>${verkauft}</b></div>
+            <div class="nachbestellen"><small>Nachbestellen</small><b>${menge} Stk.</b></div>
+          </div></div>`; }).join('')}</div>` : '<div class="karte"><div class="leer">Alle Artikel ausreichend auf Lager ✓</div></div>'}
+    <p class="hinweis">Nachbestell-Menge = Vorschlag für ca. 30 Tage</p>
+    <button class="btn ghost" id="zum-bestand">Ganzen Bestand anzeigen</button>`;
+  zurueckVerbinden();
+  $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
+  document.getElementById('zum-bestand').onclick = () => { offenesDetail = null; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
+}
+
+// Nach Nachbestellung: Bestand bei eBay ändern (Zugang dazuzählen oder neuen Wert setzen)
+function bestandAendern(aid) {
+  const a = S.daten.artikel.find(x => x.id === aid);
+  if (!a) return;
+  dialog(`<h3>Bestand ändern</h3><p class="hinweis">${esc(a.titel)}<br>Aktuell bei eBay: <b>${a.bestand} Stück</b></p>
+    <label>Neu eingetroffen (Stück dazu)</label><input name="dazu" type="number" min="0" placeholder="z. B. 20">
+    <label>oder: neuer Bestand insgesamt</label><input name="neu" type="number" min="0" placeholder="${a.bestand}">
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
+  async f => {
+    const menge = f.neu !== '' ? parseInt(f.neu, 10) : a.bestand + (parseInt(f.dazu, 10) || 0);
+    if (!(menge >= 0) || menge === a.bestand) return toast('Keine Änderung');
+    try {
+      toast('Ändere Bestand bei eBay …');
+      await api('/api/bestand', { itemId: a.id, menge });
+      a.bestand = menge; speichern(); pruefeBestand(); bestand();
+      toast(`✓ Bestand bei eBay jetzt ${menge} Stück`);
+    } catch (e) { toast('Nicht geändert: ' + e.message); }
+  });
+}
+
+// Sortierung im Bestand: Spaltenkopf antippen (nochmal = umgekehrt). Standard: dringendste zuerst.
+let bestandSort = { feld: 'dringend', auf: true };
+const SORT_WERT = {
+  dringend: a => a.bestand - a.mindest,
+  titel: a => a.titel.toLowerCase(),
+  sku: a => String(a.sku).toLowerCase(),
+  bestand: a => a.bestand,
+  mindest: a => a.mindest,
+  ek: a => ekVon(a.sku),
+  preis: a => a.preis,
+  aufrufe: a => a.aufrufe ?? null,
+  beobachter: a => a.beobachter ?? null,
+};
+// Schwaches Angebot: seit mind. 7 Tagen online und unter 10 Aufrufe in 30 Tagen
+function schwach(a) {
+  return typeof a.aufrufe === 'number' && a.aufrufe < 10 && (!a.seit || Date.now() - new Date(a.seit) > 7 * 864e5);
+}
+function aufrufeZeile(a) {
+  if (typeof a.aufrufe !== 'number' && !a.beobachter && !a.interessenten) return '';
+  const teile = [typeof a.aufrufe === 'number' ? `👁 ${a.aufrufe.toLocaleString('de-DE')} Aufrufe` : '', a.beobachter ? `★ ${a.beobachter} beobachten` : ''].filter(Boolean).join(' · ');
+  return `<div class="hinweis" style="margin-top:3px">${teile}${schwach(a) ? ' <span class="tag gelb">kaum angeschaut</span>' : ''}</div>`
+    + (a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}" style="margin-top:6px">💌 Angebot an Interessenten</button>` : '');
+}
+// Sonderangebot an alle, die den Artikel beobachten oder im Warenkorb haben (Rabatt selbst wählen)
+function interessentenAngebot(aid) {
+  const a = S.daten.artikel.find(x => x.id === aid);
+  if (!a) return;
+  dialog(`<h3>💌 Angebot an Interessenten</h3>
+    <p class="hinweis">${esc(a.titel)}<br>Geht an alle, die den Artikel <b>beobachten oder im Warenkorb</b> haben. Gilt 2 Tage.</p>
+    <label>Rabatt in % (5–80)</label><input name="prozent" id="ia-prozent" type="number" min="5" max="80" step="1" value="10" required>
+    <p class="hinweis" id="ia-preis" style="margin:6px 0 0"></p>
+    <label>Nachricht (freiwillig)</label><textarea name="text" placeholder="z. B. Nur für kurze Zeit günstiger!"></textarea>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">Weiter …</button></div>`,
+  f => {
+    const p = Math.round(Number(f.prozent));
+    if (!(p >= 5 && p <= 80)) return toast('Rabatt muss zwischen 5 und 80 % liegen');
+    bestaetigen(`Angebot mit <b>${p} % Rabatt</b> (${euro(a.preis * (1 - p / 100))} statt ${euro(a.preis)}) an alle Interessenten von „${esc(a.titel)}“ senden?`, f.text || '', async () => {
+      try {
+        if (live()) { const r = await api('/api/interessenten-angebot', { itemId: a.id, prozent: p, text: f.text }); toast(`✓ Angebot an ${r.anzahl || 'die'} Interessenten gesendet`); }
+        else toast('Demo: Im Live-Modus geht das Angebot jetzt an die Interessenten');
+        a.interessenten = false; speichern(); zeichnen();
+      } catch (e) { toast('Nicht gesendet: ' + e.message); }
+    });
+  });
+  const inp = document.getElementById('ia-prozent'), vor = document.getElementById('ia-preis');
+  const zeige = () => { const p = Number(inp.value); vor.textContent = p >= 5 && p <= 80 ? `Neuer Preis: ${euro(a.preis * (1 - p / 100))} statt ${euro(a.preis)}` : 'Bitte 5 bis 80 % eingeben'; };
+  inp.oninput = zeige; zeige();
+}
+function aufrufeOeffnen() {
+  if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
+  window.open(workerAdresse() + '/auth/login?key=' + encodeURIComponent(S.einst.appSchluessel), '_blank');
+}
+function bestandSortiert() {
+  const f = SORT_WERT[bestandSort.feld] || SORT_WERT.dringend, r = bestandSort.auf ? 1 : -1;
+  return [...S.daten.artikel].sort((a, b) => {
+    const x = f(a), y = f(b);
+    if (x === null || x === '') return 1; // ohne Wert (z. B. EK fehlt) immer ans Ende
+    if (y === null || y === '') return -1;
+    return (typeof x === 'string' ? x.localeCompare(y, 'de', { numeric: true }) : x - y) * r;
+  });
+}
+function sortKopf(feld, name, cls = '') {
+  const aktiv = bestandSort.feld === feld;
+  return `<th class="${cls} sortierbar${aktiv ? ' aktiv' : ''}" data-sort="${feld}">${name}<span class="pfeil">${aktiv ? (bestandSort.auf ? '▲' : '▼') : '↕'}</span></th>`;
+}
+
+// Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
+let bestandFilter = 'alle';
+function bestand() {
+  const alleArtikel = bestandSortiert();
+  const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
+  const aktiv = f => bestandFilter === f ? ' gewaehlt' : '';
+  $inhalt.innerHTML = `
+    <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
+    <div class="kacheln">
+      <button class="kachel${aktiv('alle')}" data-bfilter="alle"><div class="lbl">Artikel im Verkauf</div><div class="wert">${alleArtikel.length}</div><div class="lbl">verschiedene Angebote</div></button>
+      <div class="kachel"><div class="lbl">Stück auf Lager</div><div class="wert">${alleArtikel.reduce((s, a) => s + a.bestand, 0).toLocaleString('de-DE')}</div><div class="lbl">insgesamt</div></div>
+      <button class="kachel ${niedrig().length ? 'warn' : ''}${aktiv('wenig')}" data-bfilter="wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
+      <div class="kachel"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></div>
+      ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}${aktiv('schwach')}" data-bfilter="schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
+    </div>
+    ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${bestandFilter === 'wenig' ? 'Wenig Bestand' : 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
+    ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
+    <div class="suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="b-suche" type="search" placeholder="Artikel suchen (Name oder Art.-Nr.)" value="${esc(bestandSuche)}" autocomplete="off">
+      <button id="b-suche-weg" class="${bestandSuche ? '' : 'hidden'}" title="Suche löschen">✕</button></div>
+    <div class="zeile" style="justify-content:space-between;margin-bottom:8px">
+      <p class="hinweis" id="b-treffer" style="margin:0"></p>
+      <label style="margin:0;display:flex;align-items:center;gap:6px">Sortieren:
+        <select id="b-sort" style="width:auto;padding:6px 30px 6px 10px;font-size:14px">
+          ${[['dringend:1', 'Dringend zuerst'], ['titel:1', 'Name A–Z'], ['titel:0', 'Name Z–A'], ['bestand:1', 'Bestand ↑'], ['bestand:0', 'Bestand ↓'], ['ek:1', 'EK-Preis ↑'], ['ek:0', 'EK-Preis ↓'], ['preis:1', 'Verkaufspreis ↑'], ['preis:0', 'Verkaufspreis ↓'], ['mindest:1', 'Mindest ↑'], ['sku:1', 'Art.-Nr.'], ['aufrufe:1', 'Aufrufe ↑ (schwache zuerst)'], ['aufrufe:0', 'Aufrufe ↓'], ['beobachter:0', 'Beobachter ↓']]
+            .map(([w, t]) => `<option value="${w}"${w === bestandSort.feld + ':' + (bestandSort.auf ? 1 : 0) ? ' selected' : ''}>${t}</option>`).join('')}
+        </select></label>
+    </div>
+    <div class="artikel-liste">
+      ${l.map(a => { const knapp = a.bestand <= a.mindest; return `<div class="art${knapp ? ' knapp' : ''}" data-suche="${esc((a.titel + ' ' + a.sku + ' ' + a.id).toLowerCase())}">
+        <div class="art-oben">
+          ${a.bild ? `<img class="art-bild" src="${esc(a.bild)}" alt="" loading="lazy">` : '<div class="art-bild leer-bild">📦</div>'}
+          <div class="art-text">
+            <div class="art-titel">${esc(a.titel)}</div>
+            <div class="art-meta"><b>${euro(a.preis)}</b>${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}</div>
+          </div>
+          <div class="art-bestand">${live() ? `<button data-nach="${a.id}" title="Bestand ändern">${a.bestand}<small>Stück ✎</small></button>` : `<input class="mini" type="number" min="0" data-feld="bestand" data-id="${a.id}" value="${a.bestand}"><small>Stück</small>`}</div>
+        </div>
+        <div class="art-felder">
+          <label>Mindest<input type="number" min="0" inputmode="numeric" data-feld="mindest" data-id="${a.id}" value="${a.mindest}"></label>
+          <label>EK €<input type="number" min="0" step="0.01" inputmode="decimal" data-ek="${esc(a.sku)}" placeholder="?" value="${ekVon(a.sku) ?? ''}"></label>
+          <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
+        </div>
+        ${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}" style="margin-top:8px">💌 Angebot an Interessenten</button>` : ''}
+      </div>`; }).join('')}
+    </div>
+    <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
+  $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
+  $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
+  $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
+    bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;
+    if (bestandFilter === 'schwach') bestandSort = { feld: 'aufrufe', auf: true };
+    bestand();
+  });
+  const bfw = document.getElementById('b-filter-weg'); if (bfw) bfw.onclick = () => { bestandFilter = 'alle'; bestand(); };
+  const bn = document.getElementById('b-neu-verbinden'); if (bn) bn.onclick = aufrufeOeffnen;
+  $inhalt.querySelectorAll('input[data-feld]').forEach(inp => inp.onchange = () => {
+    const a = S.daten.artikel.find(x => x.id === inp.dataset.id);
+    a[inp.dataset.feld] = Math.max(0, parseInt(inp.value, 10) || 0);
+    if (inp.dataset.feld === 'mindest') { S.mindestLive[a.sku] = a.mindest; einstGeaendert('mindest:' + a.sku); }
+    speichern(); pruefeBestand(); bestand();
+  });
+  $inhalt.querySelectorAll('input[data-ek]').forEach(inp => inp.onchange = () => {
+    const w = String(inp.value).trim().replace(',', '.');
+    kosten().ek[inp.dataset.ek] = w === '' ? '' : Math.max(0, parseFloat(w) || 0);
+    kostenGeaendert('ek:' + inp.dataset.ek);
+  });
+  $inhalt.querySelectorAll('input[data-verp]').forEach(inp => inp.onchange = () => {
+    const w = String(inp.value).trim().replace(',', '.'), k = kosten();
+    if (w === '') delete k.verp[inp.dataset.verp]; else k.verp[inp.dataset.verp] = Math.max(0, parseFloat(w) || 0);
+    kostenGeaendert('verp:' + inp.dataset.verp);
+  });
+  const n = document.getElementById('neu-artikel'); if (n) n.onclick = neuerArtikel;
+  const such = document.getElementById('b-suche'), weg = document.getElementById('b-suche-weg');
+  such.oninput = () => { bestandSuche = such.value; bestandFiltern(); };
+  weg.onclick = () => { such.value = ''; bestandSuche = ''; bestandFiltern(); such.focus(); };
+  $inhalt.querySelectorAll('th[data-sort]').forEach(th => th.onclick = () => {
+    const f = th.dataset.sort;
+    bestandSort = bestandSort.feld === f ? { feld: f, auf: !bestandSort.auf } : { feld: f, auf: true };
+    bestand();
+  });
+  document.getElementById('b-sort').onchange = ev => { const [f, a] = ev.target.value.split(':'); bestandSort = { feld: f, auf: a === '1' }; bestand(); };
+  bestandFiltern();
+}
+
+// Suche im Bestand: Zeilen nur ein-/ausblenden, damit das Suchfeld beim Tippen den Fokus behält.
+let bestandSuche = '';
+function bestandFiltern() {
+  const woerter = bestandSuche.toLowerCase().split(/\s+/).filter(Boolean);
+  let treffer = 0;
+  $inhalt.querySelectorAll('[data-suche]').forEach(tr => {
+    const passt = woerter.every(w => tr.dataset.suche.includes(w));
+    tr.classList.toggle('hidden', !passt); if (passt) treffer++;
+  });
+  const t = document.getElementById('b-treffer');
+  t.textContent = !woerter.length ? '' : treffer ? `${treffer} Treffer` : 'Kein Artikel gefunden';
+  document.getElementById('b-suche-weg').classList.toggle('hidden', !bestandSuche);
+}
+
+// ---------- Anbieten: neuen Artikel bei eBay einstellen ----------
+const ZUSTAENDE = [['1000', 'Neu'], ['1500', 'Neu: Sonstige'], ['3000', 'Gebraucht'], ['7000', 'Als Ersatzteil / defekt']];
+let angebotBilder = []; // { b64, typ, vorschau, ebayUrl } – nur im Speicher, zu groß für den Browser-Speicher
+let richtlinien = null;
+function leeresAngebot() {
+  return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
+    kategorie: '', kategorien: [], merkmale: [], kiMerkmale: [], versand: '', ruecknahme: '', zahlung: '', geprueft: null };
+}
+
+// Nur harmlose Formatierung in der Beschreibung zulassen
+function htmlSauber(html) {
+  const doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
+  const erlaubt = new Set(['P', 'UL', 'OL', 'LI', 'B', 'STRONG', 'I', 'EM', 'BR', 'H3', 'H4']);
+  const reinigen = el => [...el.childNodes].forEach(k => {
+    if (k.nodeType === 3) return;
+    if (k.nodeType !== 1 || ['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'TEMPLATE'].includes(k.tagName)) return k.remove();
+    reinigen(k);
+    if (!erlaubt.has(k.tagName)) { k.replaceWith(...k.childNodes); return; }
+    [...k.attributes].forEach(a => k.removeAttribute(a.name));
+  });
+  const wurzel = doc.body.firstChild; reinigen(wurzel);
+  return wurzel.innerHTML;
+}
+
+// Foto verkleinern (max. 1600 px) und als JPEG vorbereiten
+function fotoLaden(datei) {
+  return new Promise((ok, fehler) => {
+    const img = new Image(), u = URL.createObjectURL(datei);
+    img.onload = () => {
+      const f = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * f); c.height = Math.round(img.height * f);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u);
+      const d = c.toDataURL('image/jpeg', 0.85);
+      ok({ b64: d.split(',')[1], typ: 'image/jpeg', vorschau: d, ebayUrl: null });
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); fehler(new Error('Foto konnte nicht gelesen werden')); };
+    img.src = u;
+  });
+}
+
+async function richtlinienLaden() {
+  if (richtlinien) return richtlinien;
+  if (!live()) richtlinien = {
+    versand: [{ id: 'd1', name: 'DHL Paket (Demo)', standard: true }, { id: 'd2', name: 'Warensendung (Demo)', standard: false }],
+    ruecknahme: [{ id: 'd3', name: '30 Tage Rücknahme (Demo)', standard: true }],
+    zahlung: [{ id: 'd4', name: 'eBay-Zahlungsabwicklung (Demo)', standard: true }] };
+  else richtlinien = await api('/api/richtlinien');
+  return richtlinien;
+}
+
+function anbieten() {
+  if (!S.angebot) S.angebot = leeresAngebot();
+  const A = S.angebot;
+  const R = richtlinien;
+  const opt = (liste, gewaehlt) => liste.map(p => `<option value="${esc(p.id)}" ${p.id === gewaehlt ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  $inhalt.innerHTML = `
+    <div class="zeile" style="justify-content:space-between"><h2>Artikel anbieten</h2><button class="btn ghost klein" id="a-neu">Neu anfangen</button></div>
+    <p class="hinweis">Fotos + Stichworte → Claude schreibt den Text. Online geht's erst nach deiner Bestätigung.</p>
+
+    <div class="karte"><h3>1. Fotos</h3>
+      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">🎨 erstellt</div>' : ''}</div>`).join('')}
+        ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
+      <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
+      ${angebotBilder.some(b => !b.serie) && !(S.serie && S.serie.offen) ? '<button class="btn ghost" id="a-serie">🎨 Bilderserie erstellen (weißer Hintergrund, Aufkleber, Maße …)</button>' : ''}
+    </div>
+    ${S.serie && S.serie.offen ? serieKarte() : ''}
+
+    <div class="karte"><h3>2. Was verkaufst du?</h3>
+      <label for="a-angaben">Stichworte (Marke, Modell, Besonderheiten, Mängel …)</label>
+      <textarea id="a-angaben" style="min-height:80px" placeholder="z. B. Bluetooth-Kopfhörer Sony WH-1000XM4, schwarz, kaum benutzt, mit Etui und Kabel">${esc(A.angaben)}</textarea>
+      <div class="raster2">
+        <div><label for="a-zustand">Zustand</label><select id="a-zustand">${ZUSTAENDE.map(([v, n]) => `<option value="${v}" ${v === A.zustand ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div><label for="a-preis">Preis (€, Sofort-Kaufen)</label><input id="a-preis" type="number" min="0" step="0.01" value="${esc(A.preis)}"></div>
+        <div><label for="a-menge">Stückzahl</label><input id="a-menge" type="number" min="1" value="${esc(A.menge)}"></div>
+        <div><label for="a-sku">Eigene Artikelnummer (optional)</label><input id="a-sku" value="${esc(A.sku)}"></div>
+      </div>
+      <div class="zeile" style="margin-top:12px"><button class="btn" id="a-ki">✨ Vorschlag erstellen</button><span class="hinweis" id="a-ki-status"></span></div>
+    </div>
+
+    <div class="karte"><h3>3. Angebot</h3>
+      <label for="a-titel">Titel <span class="zaehlt" id="a-titel-z">${A.titel.length}/80</span></label>
+      <input id="a-titel" maxlength="80" value="${esc(A.titel)}">
+      <label for="a-kat">Kategorie</label>
+      <select id="a-kat"><option value="">– Kategorie wählen –</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
+      <div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Andere Kategorie suchen …" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>
+      <div id="a-merkmale">${A.merkmale.length ? `<label>Artikelmerkmale <span class="hinweis">(* = Pflicht bei eBay)</span></label><div class="raster2">${A.merkmale.map((m, i) => `<div>
+        <label for="a-m${i}">${esc(m.name)}${m.pflicht ? ' *' : ''}</label>
+        ${m.nurAuswahl ? `<select id="a-m${i}" data-merkmal="${i}"><option value=""></option>${m.werte.map(w => `<option ${w === m.wert ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>`
+          : `<input id="a-m${i}" data-merkmal="${i}" value="${esc(m.wert || '')}" list="a-ml${i}"><datalist id="a-ml${i}">${m.werte.map(w => `<option value="${esc(w)}">`).join('')}</datalist>`}</div>`).join('')}</div>` : ''}</div>
+      <label for="a-beschr">Beschreibung</label>
+      <textarea id="a-beschr" style="min-height:160px">${esc(A.beschreibung)}</textarea>
+      <p class="hinweis">Lücken in [eckigen Klammern] bitte ausfüllen. Erlaubt: einfache Formatierung (&lt;b&gt;, &lt;ul&gt;, &lt;li&gt;, &lt;p&gt;).</p>
+      <div id="a-vorschau-box" class="${A.beschreibung ? '' : 'hidden'}"><label>So sieht es aus</label><div class="vorschau-html" id="a-vorschau">${htmlSauber(A.beschreibung)}</div></div>
+    </div>
+
+    <div class="karte"><h3>4. Versand & Standort</h3>
+      ${R ? (R.versand.length && R.ruecknahme.length && R.zahlung.length ? `<div class="raster2">
+        <div><label for="a-versand">Versand</label><select id="a-versand">${opt(R.versand, A.versand)}</select></div>
+        <div><label for="a-rueck">Rücknahme</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div>
+        <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div>
+        <div><label for="a-plz">PLZ Artikelstandort</label><input id="a-plz" inputmode="numeric" maxlength="5" value="${esc(A.plz)}"></div></div>`
+        : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und hier neu laden.</p>')
+        : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
+    </div>
+
+    <div class="karte" id="a-pruef">${A.geprueft ? `<h3>✅ Geprüft – eBay hat nichts zu beanstanden</h3>
+      <p>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b> <span class="hinweis">(Verkaufsprovision fällt erst beim Verkauf an)</span></p>
+      ${A.geprueft.hinweise.length ? `<p class="hinweis">Hinweise von eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</p>` : ''}` : '<h3>5. Prüfen & einstellen</h3><p class="hinweis">Prüfen zeigt die Gebühren – noch nichts wird eingestellt.</p>'}
+      <p id="a-fehler" class="hidden" style="color:var(--rot);font-size:14px"></p>
+      <div class="zeile rechts"><button class="btn ghost" id="a-pruefen">Prüfen</button><button class="btn gruen" id="a-einstellen" ${A.geprueft ? '' : 'disabled'}>Bei eBay einstellen …</button></div>
+    </div>`;
+  anbietenVerbinden();
+  if (!R) richtlinienLaden().then(r => {
+    if (!A.versand) A.versand = (r.versand.find(p => p.standard) || r.versand[0] || {}).id || '';
+    if (!A.ruecknahme) A.ruecknahme = (r.ruecknahme.find(p => p.standard) || r.ruecknahme[0] || {}).id || '';
+    if (!A.zahlung) A.zahlung = (r.zahlung.find(p => p.standard) || r.zahlung[0] || {}).id || '';
+    speichern(); if (tab === 'anbieten') anbieten();
+  }).catch(e => { const s = document.getElementById('a-r-status'); if (s) s.textContent = 'Konnte nicht geladen werden: ' + e.message; });
+}
+
+function anbietenVerbinden() {
+  const A = S.angebot;
+  const feld = (id, k, nachher) => { const el = document.getElementById(id); if (el) el.onchange = el.oninput = () => { A[k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); if (nachher) nachher(el); }; };
+  feld('a-angaben', 'angaben'); feld('a-zustand', 'zustand'); feld('a-preis', 'preis'); feld('a-menge', 'menge'); feld('a-sku', 'sku');
+  feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
+  feld('a-beschr', 'beschreibung', el => {
+    document.getElementById('a-vorschau').innerHTML = htmlSauber(el.value);
+    document.getElementById('a-vorschau-box').classList.toggle('hidden', !el.value.trim());
+  });
+  feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz');
+  $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); });
+  const kat = document.getElementById('a-kat');
+  kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
+  document.getElementById('a-kat-los').onclick = async () => {
+    const q = document.getElementById('a-kat-suche').value.trim() || A.titel;
+    if (!q) return toast('Bitte einen Suchbegriff eingeben');
+    try { A.kategorien = await kategorienSuchen(q); A.kategorie = A.kategorien[0]?.id || ''; speichern(); await merkmaleLaden(); if (!A.kategorien.length) toast('Keine Kategorie gefunden'); }
+    catch (e) { toast('Suche fehlgeschlagen: ' + e.message); }
+  };
+  const fi = document.getElementById('a-fotos');
+  if (fi) fi.onchange = async () => {
+    for (const d of [...fi.files].slice(0, 12 - angebotBilder.length)) { try { angebotBilder.push(await fotoLaden(d)); } catch (e) { toast(e.message); } }
+    A.geprueft = null; anbieten();
+  };
+  $inhalt.querySelectorAll('[data-foto-weg]').forEach(b => b.onclick = () => { angebotBilder.splice(+b.dataset.fotoWeg, 1); A.geprueft = null; anbieten(); });
+  document.getElementById('a-neu').onclick = () => bestaetigen('Alle Eingaben und Fotos verwerfen und neu anfangen?', '', () => { angebotBilder = []; S.angebot = leeresAngebot(); S.serie = null; speichern(); anbieten(); });
+  const se = document.getElementById('a-serie');
+  if (se) se.onclick = () => {
+    if (!S.serie) S.serie = serieStandard();
+    S.serie.offen = true;
+    if (!S.serie.funktionen.some(f => f.text) && (A.eigenschaften || []).length) S.serie.funktionen = A.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
+    speichern(); anbieten();
+    document.getElementById('serie').scrollIntoView({ behavior: 'smooth' });
+  };
+  serieVerbinden();
+  document.getElementById('a-ki').onclick = kiVorschlag;
+  document.getElementById('a-pruefen').onclick = () => angebotAbschicken(false);
+  document.getElementById('a-einstellen').onclick = () => {
+    const k = A.kategorien.find(x => x.id === A.kategorie);
+    bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
+      `${A.titel}\n${euro(A.preis)} · ${A.menge} Stück · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)`,
+      () => angebotAbschicken(true));
+    document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
+  };
+}
+function pruefKnopf() {
+  const b = document.getElementById('a-einstellen'); if (b) b.disabled = !S.angebot.geprueft;
+}
+
+async function kategorienSuchen(q) {
+  if (!live()) return [{ id: '112529', name: 'Kopfhörer (Demo)', pfad: 'Handys & Kommunikation › Zubehör' }, { id: '80077', name: 'Ladekabel (Demo)', pfad: 'Handys & Kommunikation › Zubehör' }];
+  return (await api('/api/kategorien', { suche: q })).kategorien;
+}
+
+async function merkmaleLaden() {
+  const A = S.angebot;
+  let liste = [];
+  try {
+    if (A.kategorie) liste = !live()
+      ? [{ name: 'Marke', pflicht: true, nurAuswahl: false, werte: ['Sony', 'Bose', 'JBL', 'Markenlos'] }, { name: 'Farbe', pflicht: false, nurAuswahl: false, werte: ['Schwarz', 'Weiß', 'Blau'] }, { name: 'Formfaktor', pflicht: false, nurAuswahl: true, werte: ['Ohraufliegend', 'Ohrumschließend', 'In-Ear'] }]
+      : (await api('/api/merkmale', { kategorie: A.kategorie })).merkmale;
+  } catch (e) { toast('Merkmale konnten nicht geladen werden: ' + e.message); }
+  // bisherige Eingaben und KI-Werte übernehmen
+  const alt = Object.fromEntries([...(A.kiMerkmale || []), ...A.merkmale].map(m => [m.name.toLowerCase(), m.wert]));
+  A.merkmale = liste.map(m => ({ ...m, wert: alt[m.name.toLowerCase()] || '' }));
+  // KI-Merkmale, die eBay nicht vorgibt, trotzdem mitnehmen
+  (A.kiMerkmale || []).forEach(m => { if (m.wert && !A.merkmale.some(x => x.name.toLowerCase() === m.name.toLowerCase())) A.merkmale.push({ name: m.name, pflicht: false, nurAuswahl: false, werte: [], wert: m.wert }); });
+  A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
+}
+
+async function kiVorschlag() {
+  const A = S.angebot;
+  if (!angebotBilder.length && !A.angaben.trim()) return toast('Bitte zuerst Fotos hinzufügen oder Stichworte eingeben');
+  const knopf = document.getElementById('a-ki'), status = document.getElementById('a-ki-status');
+  if (A.titel || A.beschreibung) { if (!confirm('Titel und Beschreibung durch einen neuen Vorschlag ersetzen?')) return; }
+  knopf.disabled = true; status.textContent = 'Claude schaut sich deine Fotos an … (dauert etwa 10–30 Sekunden)';
+  try {
+    let e;
+    if (!live()) {
+      await new Promise(r => setTimeout(r, 800));
+      const t = A.angaben.trim() || 'Artikel';
+      e = { titel: t.split(/[,\n]/)[0].slice(0, 80), suchbegriff: t.split(/[,\n]/)[0],
+        beschreibung: `<p>Zum Verkauf steht: <b>${esc(t.split(/[,\n]/)[0])}</b>.</p><ul><li>Zustand: ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}</li><li>[Weitere Eigenschaften eintragen]</li></ul><p>Lieferumfang: [Lieferumfang eintragen]</p>`,
+        merkmale: [{ name: 'Marke', wert: 'Markenlos' }], eigenschaften: ['USB-C-Anschluss', 'LED-Anzeige', '2 Kabel integriert'], kategorien: await kategorienSuchen(t) };
+    } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
+    if (S.serie && !S.serie.funktionen.some(f => f.text) && (e.eigenschaften || []).length) S.serie.funktionen = e.eigenschaften.slice(0, 6).map(t => ({ text: t, x: null, y: null }));
+    Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null });
+    speichern(); toast('Vorschlag erstellt – bitte prüfen');
+    await merkmaleLaden();
+  } catch (err) { toast('Kein Vorschlag: ' + err.message); knopf.disabled = false; status.textContent = ''; }
+}
+
+async function angebotAbschicken(wirklich) {
+  const A = S.angebot;
+  const fehlt = [];
+  if (!A.titel.trim()) fehlt.push('Titel'); if (!A.kategorie) fehlt.push('Kategorie'); if (!(+A.preis > 0)) fehlt.push('Preis');
+  if (!(+A.menge > 0)) fehlt.push('Stückzahl'); if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ');
+  const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
+  if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
+  if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
+  const fehlerZeigen = t => { const f = document.getElementById('a-fehler'); if (f) { f.textContent = t; f.classList.toggle('hidden', !t); } };
+  fehlerZeigen('');
+  if (fehlt.length) return fehlerZeigen('Bitte noch ausfüllen: ' + fehlt.join(', '));
+  const kn = [document.getElementById('a-pruefen'), document.getElementById('a-einstellen')]; kn.forEach(b => b.disabled = true);
+  try {
+    let r;
+    if (!live()) {
+      await new Promise(res => setTimeout(res, 600));
+      r = { einstellgebuehr: 0, hinweise: [], itemId: wirklich ? 'demo' + id() : null };
+      if (wirklich) S.daten.artikel.push({ id: 'a' + id(), sku: A.sku || r.itemId, titel: A.titel, bestand: +A.menge, mindest: S.einst.mindestStandard, preis: +A.preis });
+    } else {
+      for (let i = 0; i < angebotBilder.length; i++) {
+        const b = angebotBilder[i];
+        if (!b.ebayUrl) { toast(`Lade Foto ${i + 1} von ${angebotBilder.length} zu eBay …`); b.ebayUrl = (await api('/api/bild', { b64: b.b64, typ: b.typ })).url; }
+      }
+      toast(wirklich ? 'Stelle bei eBay ein …' : 'eBay prüft das Angebot …');
+      r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: htmlSauber(A.beschreibung), kategorie: A.kategorie,
+        preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
+        merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl) });
+    }
+    if (wirklich) {
+      angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();
+      dialog(`<h3>🎉 Eingestellt!</h3><p>„${esc(A.titel)}“ ist jetzt bei eBay online.</p>
+        ${r.link ? `<p><a href="${esc(r.link)}" target="_blank" rel="noopener">Angebot bei eBay ansehen</a></p>` : '<p class="hinweis">Demo: Der Artikel steht jetzt im Bestand.</p>'}
+        <div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
+      if (live()) synchronisieren(); anbieten();
+    } else { A.geprueft = { einstellgebuehr: r.einstellgebuehr || 0, hinweise: r.hinweise || [] }; speichern(); anbieten(); toast('Geprüft ✓'); }
+  } catch (e) {
+    fehlerZeigen((wirklich ? 'Einstellen' : 'Prüfen') + ' fehlgeschlagen: ' + e.message);
+    kn.forEach(b => b && (b.disabled = false)); pruefKnopf();
+  }
+}
+
+function verkaeufe() {
+  const l = [...S.daten.verkaeufe].sort((a, b) => b.datum.localeCompare(a.datum));
+  $inhalt.innerHTML = `<h2>Verkäufe</h2>
+    <div class="karte" style="padding:6px 12px">${l.length ? `<table>
+      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}`)}</td>
+        <td class="zahl"><div style="margin-bottom:6px;white-space:nowrap">${euro(v.preis * v.menge)}</div>
+        ${v.status === 'bezahlt' ? etikettKnopf(v) : '<span class="tag gruen">versendet</span>'}</td></tr>`).join('')}
+    </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>`;
+  etikettKnoepfeVerbinden();
+}
+
+// Alle Unterhaltungen eines Kunden zu einem Chat zusammenfassen
+const kundeSchl = n => String(n.kaeufer || '').trim().toLowerCase();
+function kundenChats(liste) {
+  const m = new Map();
+  for (const n of liste) { const k = kundeSchl(n); if (!m.has(k)) m.set(k, []); m.get(k).push(n); }
+  return [...m.values()].map(g => {
+    g.sort((a, b) => b.datum.localeCompare(a.datum));
+    const offen = g.find(n => n.angebot && n.status === 'neu');
+    const ungel = g.find(ungelesen);
+    return { liste: g, neueste: g[0], start: offen || ungel || g[0], ungelesen: !!ungel, offen };
+  }).sort((a, b) => b.neueste.datum.localeCompare(a.neueste.datum));
+}
+function chatKnopf(c) {
+  const n = c.neueste, s = c.offen || n;
+  const letzte = c.liste.flatMap(x => x.verlauf).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0];
+  return `<button class="nachr ${c.ungelesen ? 'neu' : ''} ${kategorie(s)}" data-id="${c.start.id}">
+      <div class="kopf"><b>${esc(n.kaeufer)}</b><span class="hinweis">${zeit(n.datum)}</span></div>
+      <div>${esc(s.betreff)}${c.liste.length > 1 ? ` <span class="hinweis">+${c.liste.length - 1}</span>` : ''} ${c.offen ? '<span class="tag">Preisvorschlag</span>' : c.ungelesen ? '<span class="tag">neu</span>' : s.status === 'neu' ? '<span class="tag grau">gelesen</span>' : `<span class="tag gruen">${esc(s.erledigt || s.angebot?.erledigt || 'beantwortet')}</span>`}</div>
+      <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${esc(letzte?.text || '')}</div></button>`;
+}
+
+function nachrichten() {
+  if (offeneNachricht) return nachrichtDetail(offeneNachricht);
+  const l = S.daten.nachrichten;
+  const chats = kundenChats(l);
+  $inhalt.innerHTML = `<h2>Nachrichten</h2>
+    ${l.some(ungelesen) ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
+    ${chats.length ? chats.map(chatKnopf).join('') : '<div class="leer">Keine Nachrichten</div>'}`;
+  $inhalt.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
+  const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
+}
+
+function nachrichtDetail(nid) {
+  const offen = S.daten.nachrichten.find(x => x.id === nid);
+  if (!offen) { offeneNachricht = null; return nachrichten(); }
+  // ganzer Chat mit diesem Kunden; geantwortet wird in der neuesten Unterhaltung
+  const gruppe = S.daten.nachrichten.filter(x => kundeSchl(x) === kundeSchl(offen)).sort((x, y) => x.datum.localeCompare(y.datum));
+  const n = offen.angebot ? offen : ([...gruppe].reverse().find(x => !x.angebot && (x.artikelId || !live())) || [...gruppe].reverse().find(x => !x.angebot) || offen);
+  const a = S.daten.artikel.find(x => x.sku === n.sku);
+  const alle = gruppe.flatMap(g => g.verlauf.map(m => ({ ...m, thema: g.betreff }))).sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
+  let thema = '';
+  const blasen = alle.map(m => {
+    const trenner = gruppe.length > 1 && m.thema !== thema ? `<div class="chat-thema">${esc(thema = m.thema)}</div>` : '';
+    return trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : ''}"><div class="hinweis">${m.von === 'ich' ? 'Du' : esc(offen.kaeufer)} · ${zeit(m.datum)}</div>${esc(m.text)}</div>`;
+  }).join('');
+  $inhalt.innerHTML = `
+    <button class="btn ghost klein" id="zurueck">← Zurück</button>
+    <h2 style="margin-top:12px">${esc(offen.kaeufer)}</h2>
+    <p class="hinweis">${gruppe.length > 1 ? `${gruppe.length} Unterhaltungen` : esc(n.betreff)}${a ? ` · Artikel: ${esc(a.titel)} (${euro(a.preis)}, ${a.bestand} auf Lager)` : ''}</p>
+    <div class="karte chat">${blasen}</div>
+    ${n.angebot ? angebotKarte(n) : ''}
+    <div class="karte"${n.angebot ? ' hidden' : ''}>
+      <h3>Deine Antwort</h3>
+      <label for="vorlage">Vorlage einfügen</label>
+      <select id="vorlage"><option value="">– Vorlage wählen –</option>${S.vorlagen.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select>
+      <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div>
+      <textarea id="antwort" placeholder="Antwort schreiben oder Vorlage wählen …">${esc(n.entwurf || n.kiEntwurf || '')}</textarea>
+      ${!n.entwurf && n.kiEntwurf ? '<p class="hinweis" style="margin:4px 0 0">✨ Von der KI vorbereitet – bitte prüfen, dann senden.</p>' : ''}
+      <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
+      ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
+    </div>`;
+  const ta = document.getElementById('antwort');
+  ta.oninput = () => { n.entwurf = ta.value; speichern(); };
+  document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
+  document.getElementById('vorlage').onchange = e => {
+    const v = S.vorlagen.find(x => x.id === e.target.value);
+    if (!v) return;
+    if (ta.value.trim() && !confirm('Deinen bisherigen Text ersetzen?')) { e.target.value = ''; return; }
+    ta.value = n.entwurf = fuellen(v.text, n, a); speichern(); ta.focus();
+  };
+  // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – gesendet wird nur nach deiner Bestätigung
+  document.getElementById('ki-vorschlag').onclick = async ev => {
+    const k = ev.currentTarget;
+    if (ta.value.trim() && !confirm('Deinen bisherigen Text durch den KI-Vorschlag ersetzen?')) return;
+    k.disabled = true; k.textContent = '✨ Schreibt …'; ta.classList.add('ki-laedt');
+    try {
+      const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
+        .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
+      const text = live()
+        ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
+        : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! [Demo: Hier steht im Live-Modus der KI-Vorschlag.]\n\n${S.einst.signatur || 'Viele Grüße'}`;
+      ta.value = n.entwurf = text; speichern(); ta.focus();
+      toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
+    } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
+    k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
+  };
+  const sendenKnopf = document.getElementById('senden');
+  if (sendenKnopf) sendenKnopf.onclick = () => {
+    const text = ta.value.trim();
+    if (!text) return toast('Bitte zuerst einen Text eingeben');
+    bestaetigen(`Diese Antwort wirklich an <b>${esc(n.kaeufer)}</b> senden?`, text, async () => {
+      try {
+        if (live()) await api('/api/senden', { nachrichtId: n.id, artikelId: n.artikelId, kaeufer: n.kaeufer, text });
+        n.verlauf.push({ von: 'ich', text, datum: new Date().toISOString() });
+        n.status = 'beantwortet'; n.entwurf = ''; speichern();
+        toast(live() ? 'Antwort an eBay gesendet' : 'Gesendet (Demo – nichts verlässt den Browser)');
+        nachrichtDetail(nid); zeichnenKopf();
+      } catch (err) { toast('Senden fehlgeschlagen: ' + err.message); }
+    });
+  };
+  if (n.angebot) angebotVerbinden(n, nid);
+  const neu = gruppe.filter(ungelesen).map(x => x.id);
+  if (neu.length) alsGelesen(neu);
+}
+
+// Preisvorschlag: annehmen, ablehnen oder Gegenangebot – immer erst nach Bestätigung
+// Ergebnis eines Preisvorschlags: Hat der Käufer danach gekauft (Vorschlag oder Gegenangebot angenommen)?
+function angebotErgebnis(n) {
+  const o = n.angebot, ab = new Date(n.datum).getTime() - 864e5;
+  const kauf = S.daten.verkaeufe.find(v => (v.artikelNr === o.itemId || v.sku === o.itemId) && (v.kaeufer || '').toLowerCase() === (n.kaeufer || '').toLowerCase() && new Date(v.datum).getTime() >= ab);
+  const st = n.erledigt || o.erledigt || '';
+  if (kauf) return { text: /gegen/i.test(st) || o.gegen ? `✅ Dein Gegenangebot wurde angenommen – verkauft für ${euro(kauf.preis)}` : `✅ Angenommen – verkauft für ${euro(kauf.preis)}`, klasse: 'gruen' };
+  if (o.gegen && o.gegen.status === 'Declined') return { text: '❌ Käufer hat dein Gegenangebot abgelehnt', klasse: 'grau' };
+  if (o.gegen && o.gegen.status === 'Expired') return { text: '⌛ Dein Gegenangebot ist abgelaufen', klasse: 'grau' };
+  if (/gegen/i.test(st) || o.gegen) {
+    const seit = o.gegen?.datum ? new Date(o.gegen.datum).getTime() : new Date(n.datum).getTime();
+    return Date.now() - seit < 48 * 36e5 ? { text: '⏳ Gegenangebot gesendet – Käufer hat noch nicht geantwortet', klasse: 'gelb' }
+      : { text: '⌛ Käufer hat auf dein Gegenangebot nicht reagiert', klasse: 'grau' };
+  }
+  return { text: st || 'erledigt', klasse: /abgelehnt|abgelaufen|zurück/i.test(st) ? 'grau' : 'gruen' };
+}
+function angebotKarte(n) {
+  const o = n.angebot, erledigt = n.status !== 'neu';
+  const erg = erledigt ? angebotErgebnis(n) : null;
+  return `<div class="karte"><h3>💶 Preisvorschlag</h3>
+    <p style="font-size:22px;font-weight:700;margin:4px 0">${euro(o.preis)}${o.menge > 1 ? ` × ${o.menge}` : ''}</p>
+    <p class="hinweis">${o.sofort ? `Dein Preis: ${euro(o.sofort)}` : ''}${o.ablauf && !erledigt ? ` · läuft ab ${zeit(o.ablauf)}` : ''}</p>
+    ${o.gegen ? `<p style="margin:6px 0">↩️ Dein Gegenangebot: <b>${euro(o.gegen.preis)}</b>${o.gegen.datum ? ` <span class="hinweis">(${zeit(o.gegen.datum)})</span>` : ''}</p>` : ''}
+    ${erledigt ? `<p class="angebot-erg ${erg.klasse}">${esc(erg.text)}</p>` : `
+    <div class="zeile" style="gap:8px;flex-wrap:wrap">
+      <button class="btn gruen" id="bo-an">Annehmen</button>
+      <button class="btn ghost" id="bo-ab">Ablehnen</button>
+    </div>
+    <label for="bo-preis" style="margin-top:12px">Gegenangebot (€)</label>
+    <div class="zeile" style="gap:8px"><input id="bo-preis" type="number" min="0" step="0.01" value="${o.sofort ? Math.round((o.preis + o.sofort) / 2 * 100) / 100 : ''}" style="flex:1"><button class="btn" id="bo-gegen">Gegenangebot …</button></div>`}
+  </div>`;
+}
+function angebotVerbinden(n, nid) {
+  const o = n.angebot;
+  const ausfuehren = (aktion, frage, preis, fertig) => bestaetigen(frage, '', async () => {
+    try {
+      if (live()) await api('/api/preisvorschlag', { aktion, itemId: o.itemId, bestOfferId: o.bestOfferId, preis, menge: o.menge });
+      n.status = 'beantwortet'; n.erledigt = fertig;
+      if (aktion === 'gegen') { o.gegen = { preis, datum: new Date().toISOString() }; n.verlauf.push({ von: 'ich', gegen: true, datum: o.gegen.datum, text: 'Gegenangebot: ' + euro(preis) }); }
+      speichern();
+      toast(live() ? fertig + ' – an eBay gesendet' : fertig + ' (Demo)');
+      nachrichtDetail(nid); zeichnenKopf();
+    } catch (err) { toast('Fehlgeschlagen: ' + err.message); }
+  });
+  const an = document.getElementById('bo-an'); if (!an) return;
+  an.onclick = () => ausfuehren('annehmen', `Preisvorschlag von <b>${esc(n.kaeufer)}</b> über <b>${euro(o.preis)}</b> annehmen? Der Artikel ist dann verkauft.`, null, 'Angenommen');
+  document.getElementById('bo-ab').onclick = () => ausfuehren('ablehnen', `Preisvorschlag von <b>${esc(n.kaeufer)}</b> ablehnen?`, null, 'Abgelehnt');
+  document.getElementById('bo-gegen').onclick = () => {
+    const p = parseFloat(String(document.getElementById('bo-preis').value).replace(',', '.'));
+    if (!(p > 0)) return toast('Bitte einen Preis eingeben');
+    ausfuehren('gegen', `Gegenangebot über <b>${euro(p)}</b> an <b>${esc(n.kaeufer)}</b> senden?`, p, 'Gegenangebot ' + euro(p) + ' gesendet');
+  };
+}
+
+// Platzhalter in einer Vorlage mit echten Angaben füllen.
+function fuellen(text, n, a) {
+  const werte = { kaeufer: n.kaeufer, artikel: a ? a.titel : 'Ihren Artikel', preis: a ? euro(a.preis) : '', bestand: a ? a.bestand : '', gruss: S.einst.signatur };
+  return text.replace(/\{(\w+)\}/g, (m, k) => (k in werte ? werte[k] : m));
+}
+
+// Hell / Dunkel / Automatisch (folgt der iPhone-Einstellung)
+const dunkelAbfrage = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+function designAnwenden() {
+  const m = S.einst.design || 'auto';
+  const dunkel = m === 'dunkel' || (m === 'auto' && !!dunkelAbfrage?.matches);
+  document.documentElement.classList.toggle('dunkel', dunkel);
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = dunkel ? '#2a3a9a' : '#3f66ff';
+}
+dunkelAbfrage?.addEventListener?.('change', () => designAnwenden());
+
+function einstellungen() {
+  const e = S.einst;
+  const perm = 'Notification' in window ? Notification.permission : 'nicht unterstützt';
+  const dm = e.design || 'auto';
+  $inhalt.innerHTML = `<h2>Einstellungen</h2>
+    <div class="karte"><h3>🎨 Design</h3>
+      <div class="design-wahl">${[['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Automatisch']].map(([w, t]) => `<button data-design="${w}" class="${dm === w ? 'aktiv' : ''}"><i class="vs-${w}"></i>${t}</button>`).join('')}</div>
+      <p class="hinweis" style="margin-bottom:0">Automatisch = wie am iPhone eingestellt</p>
+    </div>
+    <div class="karte"><h3>Modus</h3>
+      <select id="e-modus"><option value="demo">Demo (Testdaten)</option><option value="live">Live (echtes eBay-Konto)</option></select>
+      <div id="live-felder">
+        <label>Adresse deines Workers</label><input id="e-url" placeholder="https://shop-cockpit.DEINNAME.workers.dev" value="${esc(e.workerUrl || (aufWorker() ? location.origin : ''))}">
+        <label>App-Schlüssel</label><input id="e-key" type="password" value="${esc(e.appSchluessel)}">
+        <div class="zeile" style="margin-top:10px"><button class="btn ghost" id="e-ebay">eBay-Konto verbinden</button><button class="btn ghost" id="e-test">Verbindung testen</button></div>
+      </div>
+    </div>
+    <div class="karte"><h3>✍️ Antworten</h3>
+      <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach dem Versand automatisch um Bewertung bitten</label>
+      <p class="hinweis" style="margin-bottom:0">5 Tage nach Versand geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung.</p>
+    </div>
+    <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
+      <p class="hinweis">Verkauf, Nachricht, Preisvorschlag, wenig Bestand – auch wenn die App zu ist.
+      ${istIOS() && !istHomeApp() ? '<br><b>iPhone:</b> App erst über das Home-Bildschirm-Symbol öffnen.' : ''}</p>
+      <div class="zeile"><button class="btn" id="p-an" ${pushMoeglich() ? '' : 'disabled'}>Meldungen aktivieren</button>
+      <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
+      ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
+    </div>
+    <div class="karte"><h3>Bestands-Meldungen</h3>
+      <label><input type="checkbox" id="e-ben" style="width:auto" ${e.benachrichtigen ? 'checked' : ''}> Browser-Meldung bei wenig Bestand</label>
+      <p class="hinweis">Erlaubnis im Browser: <b>${perm === 'granted' ? 'erteilt' : perm === 'denied' ? 'blockiert' : perm === 'default' ? 'noch nicht gefragt' : perm}</b></p>
+      ${perm === 'default' ? '<button class="btn ghost klein" id="e-perm">Meldungen erlauben</button>' : ''}
+      <label>Standard-Mindestbestand</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
+    </div>
+    <div class="karte"><h3>Daten</h3><button class="btn ghost klein" id="e-reset">Demo-Daten zurücksetzen</button></div>`;
+  const m = document.getElementById('e-modus'); m.value = e.modus;
+  const lf = document.getElementById('live-felder'); lf.classList.toggle('hidden', e.modus !== 'live');
+  const sp = (k, v) => { e[k] = v; speichern(); };
+  $inhalt.querySelectorAll('[data-design]').forEach(b => b.onclick = () => {
+    sp('design', b.dataset.design); designAnwenden();
+    $inhalt.querySelectorAll('[data-design]').forEach(x => x.classList.toggle('aktiv', x === b));
+  });
+  m.onchange = () => { sp('modus', m.value); richtlinien = null; lf.classList.toggle('hidden', m.value !== 'live'); S.gesehen = null; S.neu = []; if (m.value === 'demo') { S.daten = demoDaten(); pruefeBestellungen(); } speichern(); zeichnenKopf(); };
+  document.getElementById('e-url').onchange = ev => sp('workerUrl', ev.target.value.trim());
+  document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
+  document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
+  document.getElementById('e-bewertung').onchange = async ev => {
+    const an = ev.target.checked;
+    if (an && !confirm('Ab jetzt bekommt jeder Käufer 5 Tage nach dem Versand automatisch eine Bitte um Bewertung. Einverstanden?')) { ev.target.checked = false; return; }
+    sp('bewertungBitte', an);
+    try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
+    catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
+  };
+  document.getElementById('e-ben').onchange = ev => sp('benachrichtigen', ev.target.checked);
+  document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
+  document.getElementById('e-ebay').onclick = () => {
+    if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
+    window.open(workerAdresse() + '/auth/login?key=' + encodeURIComponent(e.appSchluessel), '_blank');
+  };
+  document.getElementById('e-test').onclick = async () => {
+    try { const r = await api('/api/status'); toast(r.ebayVerbunden ? 'Verbunden ✓ eBay ist verknüpft' : 'Worker erreichbar, eBay noch nicht verknüpft'); }
+    catch (err) { toast('Keine Verbindung: ' + err.message); }
+  };
+  document.getElementById('p-an').onclick = async ev => {
+    ev.target.disabled = true;
+    try { const n = await pushAktivieren(); toast(`Meldungen aktiviert ✓ (${n} Gerät${n > 1 ? 'e' : ''})`); }
+    catch (err) { toast('Nicht geklappt: ' + err.message); }
+    ev.target.disabled = false;
+  };
+  document.getElementById('p-test').onclick = async () => {
+    try { const r = await api('/api/push-test', {}); toast(r.gesendet ? 'Test-Meldung gesendet' : 'Noch kein Gerät angemeldet – zuerst „Meldungen aktivieren“'); }
+    catch (err) { toast('Fehler: ' + err.message); }
+  };
+  const p = document.getElementById('e-perm');
+  if (p) p.onclick = async () => { await Notification.requestPermission(); pruefeBestand(); einstellungen(); };
+  document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
+}
+
+function vorlageBearbeiten(vid) {
+  const v = S.vorlagen.find(x => x.id === vid) || { name: '', text: 'Hallo {kaeufer},\n\n\n\n{gruss}' };
+  dialog(`<h3>${vid ? 'Vorlage ändern' : 'Neue Vorlage'}</h3>
+    <label>Name</label><input name="name" required value="${esc(v.name)}">
+    <label>Text</label><textarea name="text" required style="min-height:200px">${esc(v.text)}</textarea>
+    <p class="hinweis">Platzhalter: {kaeufer} {artikel} {preis} {bestand} {gruss}</p>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Speichern</button></div>`,
+  f => {
+    if (vid) Object.assign(v, { name: f.name, text: f.text });
+    else S.vorlagen.push({ id: 'v' + id(), name: f.name, text: f.text });
+    speichern(); einstellungen(); toast('Vorlage gespeichert');
+  });
+}
+
+// ---------- Push-Meldungen ----------
+const istIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const istHomeApp = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushMoeglich = () => 'serviceWorker' in navigator && 'PushManager' in window && aufWorker() && !!S.einst.appSchluessel;
+
+async function pushAktivieren() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Meldungen wurden nicht erlaubt (iPhone: Einstellungen → Mitteilungen → Shop-Cockpit)');
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const { schluessel } = await api('/api/push-schluessel');
+  const roh = Uint8Array.from(atob(schluessel.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((schluessel.length + 3) % 4)), c => c.charCodeAt(0));
+  let abo = await reg.pushManager.getSubscription();
+  if (!abo) abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: roh });
+  const r = await api('/api/push-abo', { abo: abo.toJSON() });
+  await einstellungenSenden();
+  return r.geraete;
+}
+// Der Worker braucht die Mindestbestände, um selbst warnen zu können.
+async function einstellungenSenden() {
+  if (!live() || !workerAdresse() || !S.einst.appSchluessel) return;
+  try {
+    const j = await api('/api/einstellungen', einstStand());
+    if (j.einst) einstUebernehmen(j.einst);
+  } catch (e) {}
+}
+
+// ---------- Abgleich zwischen Geräten: jeder Wert einzeln, die neueste Änderung gewinnt ----------
+function mischen(a, b) {
+  const r = a ? JSON.parse(JSON.stringify(a)) : {};
+  r.zeiten = r.zeiten || {};
+  for (const [s, t] of Object.entries(b?.zeiten || {})) {
+    if (!(t > (r.zeiten[s] || 0))) continue;
+    r.zeiten[s] = t;
+    const i = s.indexOf(':');
+    if (i > 0) {
+      const art = s.slice(0, i), sku = s.slice(i + 1), v = b[art]?.[sku];
+      r[art] = r[art] || {};
+      if (v === undefined) delete r[art][sku]; else r[art][sku] = v;
+    } else r[s] = b[s];
+  }
+  return r;
+}
+const hatNeueres = (lokal, server) => Object.entries(lokal?.zeiten || {}).some(([s, t]) => t > (server?.zeiten?.[s] || 0));
+// Alte Einträge ohne Zeitstempel bekommen Zeit 1: werden geteilt, überschreiben aber nie eine echte Änderung
+function zeitenAnlegen() {
+  const k = kosten();
+  if (!k.zeiten) {
+    k.zeiten = {};
+    for (const [s, v] of Object.entries(k.ek || {})) if (v !== '') k.zeiten['ek:' + s] = 1;
+    for (const s of Object.keys(k.verp || {})) k.zeiten['verp:' + s] = 1;
+    if (S.kostenZeit > 1) for (const n of ['versandProPaket', 'verpackung', 'gebuehrProzent', 'gebuehrFix', 'fixMonat', 'ust']) k.zeiten[n] = S.kostenZeit;
+  }
+  if (!S.einstZeiten) {
+    S.einstZeiten = {};
+    for (const s of Object.keys(S.mindestLive || {})) S.einstZeiten['mindest:' + s] = 1;
+    if (S.einstZeit > 1) S.einstZeiten.standard = S.einstZeit;
+  }
+}
+const einstStand = () => ({ mindest: S.mindestLive, standard: S.einst.mindestStandard, zeiten: S.einstZeiten || {} });
+function einstUebernehmen(e) {
+  S.mindestLive = e.mindest || {}; if (e.standard !== undefined) S.einst.mindestStandard = e.standard; S.einstZeiten = e.zeiten || {};
+}
+// Ein Wert wurde geändert: Zeit merken und (gebündelt) an den Server schicken
+let kostenTimer = null;
+function kostenGeaendert(schluessel) {
+  zeitenAnlegen();
+  kosten().zeiten[schluessel] = Date.now(); speichern();
+  clearTimeout(kostenTimer);
+  kostenTimer = setTimeout(kostenSenden, 600);
+}
+function einstGeaendert(schluessel) {
+  zeitenAnlegen();
+  S.einstZeiten[schluessel] = Date.now(); speichern(); einstellungenSenden();
+}
+async function kostenSenden() {
+  if (!live() || !workerAdresse() || !S.einst.appSchluessel || !S.kosten) return;
+  try { const j = await api('/api/kosten', { kosten: S.kosten }); if (j.kosten) { S.kosten = mischen(S.kosten, j.kosten); speichern(); } } catch (e) {}
+}
+// Beim Laden: neuere Werte vom Server übernehmen, eigene neuere Werte hochschicken
+function geraeteAbgleich(d) {
+  zeitenAnlegen();
+  const sk = d.kosten?.kosten;
+  const kPush = hatNeueres(S.kosten, sk);
+  if (sk) S.kosten = mischen(S.kosten, sk);
+  if (kPush) kostenSenden();
+  const lokalE = einstStand(), ePush = hatNeueres(lokalE, d.einst);
+  if (d.einst?.zeiten) einstUebernehmen(mischen(lokalE, d.einst));
+  if (ePush) einstellungenSenden();
+  delete d.kosten; delete d.einst;
+}
+
+// ---------- Demo-Simulation ----------
+function simVerkauf() {
+  const vorrat = S.daten.artikel.filter(a => a.bestand > 0);
+  if (!vorrat.length) return toast('Kein Artikel mehr auf Lager');
+  const a = vorrat[Math.floor(Math.random() * vorrat.length)];
+  a.bestand -= 1;
+  S.daten.verkaeufe.push({ id: 'v' + id(), datum: new Date().toISOString(), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, kaeufer: 'testkunde_' + id().slice(0, 3), status: 'bezahlt' });
+  speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen();
+}
+function simNachricht() {
+  const a = S.daten.artikel[Math.floor(Math.random() * S.daten.artikel.length)];
+  const fragen = ['Ist der Artikel noch verfügbar?', 'Versenden Sie auch nach Österreich?', 'Kann ich zwei Stück zusammen bestellen und Versand sparen?', 'Gibt es eine Rechnung mit ausgewiesener MwSt.?'];
+  const t = fragen[Math.floor(Math.random() * fragen.length)];
+  S.daten.nachrichten.push({ id: 'n' + id(), datum: new Date().toISOString(), kaeufer: 'testkunde_' + id().slice(0, 3), betreff: 'Frage zu ' + a.titel, sku: a.sku, status: 'neu',
+    verlauf: [{ von: 'kunde', text: t, datum: new Date().toISOString() }] });
+  speichern(); zeichnen(); toast('Neue Nachricht eingegangen');
+}
+function neuerArtikel() {
+  dialog(`<h3>Neuer Artikel</h3>
+    <label>Titel</label><input name="titel" required><label>Artikelnummer</label><input name="sku" required>
+    <div class="zeile"><div style="flex:1"><label>Bestand</label><input name="bestand" type="number" min="0" value="0"></div>
+    <div style="flex:1"><label>Mindest</label><input name="mindest" type="number" min="0" value="${S.einst.mindestStandard}"></div>
+    <div style="flex:1"><label>Preis €</label><input name="preis" type="number" min="0" step="0.01" value="0"></div></div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Speichern</button></div>`,
+  f => { S.daten.artikel.push({ id: 'a' + id(), titel: f.titel, sku: f.sku, bestand: +f.bestand || 0, mindest: +f.mindest || 0, preis: +f.preis || 0 }); speichern(); pruefeBestand(); bestand(); });
+}
+
+// ---------- Hilfen ----------
+function dialog(html, beiJa) {
+  const d = document.getElementById('dialog'), f = document.getElementById('dialog-inhalt');
+  f.innerHTML = html; d.returnValue = ''; d.showModal();
+  // Seite dahinter festhalten, solange das Fenster offen ist (auch am iPhone)
+  const y = window.scrollY, b = document.body.style;
+  Object.assign(b, { position: 'fixed', top: -y + 'px', left: '0', right: '0' });
+  d.onclose = () => {
+    Object.assign(b, { position: '', top: '', left: '', right: '' }); window.scrollTo(0, y);
+    if (d.returnValue === 'ja' && beiJa) beiJa(Object.fromEntries(new FormData(f)));
+  };
+}
+function bestaetigen(frage, text, beiJa) {
+  dialog(`<h3>Bitte bestätigen</h3><p>${frage}</p>${text ? `<div class="blase ich">${esc(text)}</div>` : ''}
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein">Abbrechen</button><button class="btn gruen" value="ja">Ja, senden</button></div>`, beiJa);
+  if (!text) document.querySelector('#dialog .btn.gruen').textContent = 'Ja';
+}
+let toastTimer;
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3000); }
+function zeichnenKopf() { const t = tab; zeichnen(); tab = t; }
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0); });
+document.getElementById('btn-sync').onclick = synchronisieren;
+document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offenesDetail = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
+
+// Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
+function hashOeffnen() {
+  const h = location.hash.slice(1);
+  if (['uebersicht', 'bestand', 'anbieten', 'markt', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }
+  else return false;
+  return true;
+}
+hashOeffnen();
+window.addEventListener('hashchange', () => { if (hashOeffnen()) { zeichnen(); window.scrollTo(0, 0); } });
+if ('serviceWorker' in navigator && aufWorker()) navigator.serviceWorker.register('/sw.js').catch(() => {});
+pruefeBestand();
+designAnwenden();
+zeichnen();
+if (live()) synchronisieren();
+setInterval(() => { if (live()) synchronisieren(); }, 10 * 60 * 1000); // alle 10 Minuten
+
+// Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben
+const kopfHoeheSetzen = () => { const k = document.querySelector('header.top'); if (k) document.documentElement.style.setProperty('--kopf-h', k.offsetHeight + 'px'); };
+kopfHoeheSetzen(); window.addEventListener('resize', kopfHoeheSetzen);
