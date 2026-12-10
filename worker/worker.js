@@ -91,7 +91,7 @@ export default {
       // --- Ab hier nur mit App-Schlüssel ---
       if (!gleich(req.headers.get('X-App-Key'), env.APP_SCHLUESSEL)) return json({ fehler: 'Falscher App-Schlüssel' }, 401);
 
-      if (url.pathname === '/api/status') return json({ ok: true, ebayVerbunden: !!(await env.SPEICHER.get('refresh_token')), mengenrabattRecht: String(await env.SPEICHER.get('scopes') || '').includes('sell.marketing') });
+      if (url.pathname === '/api/status') return json({ ok: true, ebayVerbunden: !!(await env.SPEICHER.get('refresh_token')), mengenrabattRecht: String(await env.SPEICHER.get('scopes') || '').includes('sell.marketing'), kiBilder: !!env.GEMINI_API_KEY });
 
       if (url.pathname === '/api/daten') {
         const token = await zugang(env);
@@ -254,6 +254,9 @@ export default {
       if (url.pathname === '/api/kategorien' && req.method === 'POST') {
         const b = await req.json();
         return json({ kategorien: await kategorieVorschlaege(await zugang(env), String(b.suche || '')) });
+      }
+      if (url.pathname === '/api/ki-szene' && req.method === 'POST') {
+        return json(await kiSzene(env, await req.json()));
       }
       if (url.pathname === '/api/merkmale-ki' && req.method === 'POST') {
         return json(await kiMerkmale(env, await req.json()));
@@ -1144,6 +1147,45 @@ async function mengenRabattAnlegen(token, itemId, stufen) {
   if (f && /end ?date/i.test(f.text)) f = await senden({ ...basis, endDate: new Date(Date.now() + 364 * 864e5).toISOString() });
   if (f && (f.status === 403 || /scope|insufficient|access/i.test(f.text))) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.');
   if (f) throw new Error(f.text);
+}
+
+// ---------- KI-Szenen (Google Gemini „Nano Banana“): Produktfoto in neue Szene/Perspektive setzen ----------
+const SZENEN = {
+  benutzung: 'Show the product being used by a person in a realistic everyday situation (only hands/arms visible, no face), natural soft daylight, authentic lifestyle photo.',
+  wohnraum: 'Place the product in a stylish, modern living room setting (e.g. on a wooden coffee table), warm natural light, shallow depth of field, premium lifestyle photo.',
+  perspektive: 'Show the same product from a different camera angle (three-quarter view from the side, slightly from above) on a clean light-grey studio background with soft shadow, professional e-commerce product photo.',
+  detail: 'Close-up macro shot of the most important feature of the product (e.g. display, button or connector), studio lighting, sharp focus, blurred background.',
+  studio: 'Premium hero studio shot of the product on a dark matte surface with a subtle rim light and soft reflections, high-end advertising look.',
+};
+let bildModell = null;
+async function kiSzene(env, b) {
+  if (!env.GEMINI_API_KEY) throw new Error('Für KI-Szenen fehlt der Google-Schlüssel GEMINI_API_KEY im Worker (Cloudflare → Einstellungen → Variablen).');
+  const szene = SZENEN[b.szene] || '';
+  const eigen = String(b.eigen || '').slice(0, 300);
+  if (!szene && !eigen) throw new Error('Bitte eine Szene wählen');
+  if (!b.bild?.b64) throw new Error('Kein Foto');
+  const prompt = `This photo shows a product for sale on eBay${b.titel ? ` ("${String(b.titel).slice(0, 80)}")` : ''}. Create a new photorealistic square image of exactly this product.
+${szene}${eigen ? `\nScene idea from the seller (may be German): ${eigen}` : ''}
+Strict rules: the product must look identical to the photo – same shape, proportions, colors, materials, buttons, ports, labels and logos. Do not add, remove or change any product parts. Do not add any text, captions, watermarks or extra logos. No other branded products. Realistic, not a 3D render.`;
+  const kandidaten = [env.GEMINI_BILD_MODELL, bildModell, 'gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-2.5-flash-image'].filter((m, i, a) => m && a.indexOf(m) === i);
+  let letzter = '';
+  for (const m of kandidaten) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: 'POST', headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: b.bild.typ || 'image/jpeg', data: b.bild.b64 } }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '1:1' } } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 404 || (r.status === 400 && /model/i.test(j.error?.message || '') && /not found|unsupported|not supported/i.test(j.error?.message || ''))) { letzter = j.error?.message || '404'; continue; }
+    if (!r.ok) throw new Error('Google: ' + (j.error?.message || r.status));
+    const teile = j.candidates?.[0]?.content?.parts || [];
+    const bild = teile.find(p => (p.inlineData || p.inline_data)?.data);
+    if (!bild) throw new Error(j.candidates?.[0]?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason ? 'Google hat dieses Bild abgelehnt – andere Szene versuchen.' : 'Google hat kein Bild geliefert – bitte nochmal versuchen.');
+    bildModell = m;
+    const d = bild.inlineData || bild.inline_data;
+    return { b64: d.data, typ: d.mimeType || d.mime_type || 'image/png', modell: m };
+  }
+  throw new Error('Kein passendes Google-Bildmodell gefunden (' + letzter + ')');
 }
 
 // KI füllt Artikelmerkmale aus (nur was aus Titel/Beschreibung/Angaben hervorgeht)

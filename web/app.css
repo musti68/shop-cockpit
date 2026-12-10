@@ -390,3 +390,8 @@ dialog[open]::backdrop{animation:blendeEin .4s ease-out}
 .mit-einheit input { flex: 1; min-width: 0; }
 .mit-einheit span { color: var(--grau, #888); font-weight: 600; }
 .m-zaehler { font-size: 13px; font-weight: 700; white-space: nowrap; }
+/* KI-Szenen */
+.ki-box { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(124, 58, 237, .07); border: 1px solid rgba(124, 58, 237, .25); }
+.ki-wahl { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.ki-wahl label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 14px; }
+.ki-wahl input { width: auto; }

@@ -209,6 +209,56 @@ ${W.slogan || m ? `<div style="margin-top:26px;background:linear-gradient(135deg
 </div>`;
 }
 
+// ---------- KI-Szenen: Google erzeugt aus deinem Foto neue Bilder (Benutzung, andere Perspektive …) ----------
+var kiLaeuft = false;
+const KI_SZENEN = [['benutzung', '🤲 In Benutzung'], ['wohnraum', '🛋️ Im Wohnraum'], ['perspektive', '🔄 Andere Perspektive'], ['detail', '🔍 Nahaufnahme'], ['studio', '✨ Studio-Look']];
+function kiSzenenBox(A) {
+  if (!A.ki) A.ki = { wahl: ['benutzung', 'perspektive', 'detail'], eigen: '', laeuft: false };
+  const K = A.ki;
+  if (live() && kiBilderOk === false) return `<div class="ki-box"><b>🤖 KI-Szenen</b><p class="hinweis" style="margin:6px 0 0">Noch nicht eingerichtet: Es fehlt der Google-Schlüssel (GEMINI_API_KEY) bei Cloudflare.</p></div>`;
+  return `<div class="ki-box"><b>🤖 KI-Szenen aus deinem Foto</b>
+    <p class="hinweis" style="margin:4px 0 8px">Google erstellt aus Foto 1 neue Bilder – z. B. wie das Produkt benutzt wird. Sie landen bei deinen Fotos und werden für die Werbebilder genutzt.</p>
+    <div class="ki-wahl">${KI_SZENEN.map(([k, t]) => `<label><input type="checkbox" data-ki="${k}" ${K.wahl.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+    <input id="ki-eigen" maxlength="200" placeholder="Eigene Idee (optional), z. B. Controller liegt neben PS5 auf dem Schreibtisch" value="${esc(K.eigen)}" style="margin-top:8px">
+    <div class="zeile" style="margin-top:8px"><button class="btn" id="ki-los" ${kiLaeuft ? 'disabled' : ''}>🤖 KI-Bilder erstellen</button><span class="hinweis" id="ki-status">ca. 4–15 Cent je Bild</span></div>
+    <p class="hinweis" style="margin:6px 0 0">⚠️ Die KI kann Details falsch darstellen. Bitte jedes Bild prüfen und unpassende mit ✕ löschen – Käufer müssen genau das bekommen, was zu sehen ist.</p></div>`;
+}
+function kiSzenenVerbinden(A) {
+  const K = A.ki; if (!K) return;
+  document.querySelectorAll('[data-ki]').forEach(el => el.onchange = () => { K.wahl = [...document.querySelectorAll('[data-ki]:checked')].map(x => x.dataset.ki); speichern(); });
+  const e = document.getElementById('ki-eigen'); if (e) e.oninput = () => { K.eigen = e.value; speichern(); };
+  const k = document.getElementById('ki-los'); if (k) k.onclick = () => kiSzenenErstellen(A);
+}
+// KI-Bild auf 1600 × 1600 JPEG bringen (kleiner fürs Hochladen)
+function alsJpeg(b64, typ) {
+  return new Promise((ok, f) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'), s = Math.min(1600, Math.max(i.width, i.height)); c.width = c.height = s;
+    const x = c.getContext('2d'), q = Math.max(s / i.width, s / i.height); x.drawImage(i, (s - i.width * q) / 2, (s - i.height * q) / 2, i.width * q, i.height * q);
+    const d = c.toDataURL('image/jpeg', 0.9); ok({ b64: d.split(',')[1], typ: 'image/jpeg', vorschau: d, ebayUrl: null, ki: true }); }; i.onerror = () => f(new Error('KI-Bild nicht lesbar')); i.src = `data:${typ};base64,${b64}`; });
+}
+async function kiSzenenErstellen(A) {
+  const K = A.ki, quelle = angebotBilder.find(b => !b.serie && !b.ki);
+  if (!quelle) return toast('Bitte zuerst ein eigenes Produktfoto hinzufügen');
+  const auftraege = [...K.wahl.map(s => ({ szene: s })), ...(K.eigen.trim() ? [{ eigen: K.eigen.trim() }] : [])];
+  if (!auftraege.length) return toast('Bitte mindestens eine Szene wählen');
+  if (angebotBilder.filter(b => !b.serie).length + auftraege.length > 12) return toast('Höchstens 12 eigene Fotos – bitte erst welche löschen');
+  kiLaeuft = true;
+  const st = () => document.getElementById('ki-status'), kn = document.getElementById('ki-los'); if (kn) kn.disabled = true;
+  let fertig = 0, fehler = '';
+  await Promise.all(auftraege.map(async a => {
+    try {
+      let r;
+      if (!live()) { await new Promise(res => setTimeout(res, 700)); const c = document.createElement('canvas'); c.width = c.height = 800; const x = c.getContext('2d'); const i = await bildAusB64(quelle);
+        x.fillStyle = '#8a6a4f'; x.fillRect(0, 0, 800, 800); x.drawImage(i, 120, 160, 560, 560); x.fillStyle = 'rgba(255,255,255,.85)'; x.font = 'bold 40px Arial'; x.fillText('Demo: ' + (a.szene || 'eigene Idee'), 30, 70);
+        r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' }; }
+      else r = await api('/api/ki-szene', { bild: { b64: quelle.b64, typ: quelle.typ }, szene: a.szene, eigen: a.eigen, titel: A.titel });
+      angebotBilder.push(await alsJpeg(r.b64, r.typ)); fertig++;
+      if (st()) st().textContent = `${fertig} von ${auftraege.length} fertig …`;
+    } catch (e) { fehler = e.message; }
+  }));
+  kiLaeuft = false; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
+  toast(fertig ? `${fertig} KI-Bild${fertig === 1 ? '' : 'er'} erstellt – bitte prüfen${fehler ? ' (' + fehler + ')' : ''}` : 'Keine KI-Bilder: ' + fehler);
+}
+
 // ---------- Karte im Anbieten-Ablauf ----------
 function werbungKarte(A) {
   if (!A.werbung) A.werbung = leereWerbung();
@@ -219,6 +269,7 @@ function werbungKarte(A) {
     ${an ? `<p class="hinweis"><b>Tipp für Profi-Bilder:</b> mehrere Fotos aus verschiedenen Blickwinkeln machen. Foto 1 → Titelbild, 2 → Vorteile, 3 → Technische Daten, 4 → Lieferumfang, ab Foto 5 (z. B. <b>Produkt in Benutzung</b>, Details) → randlose Szenenbilder mit Text. Texte füllt „✨ Vorschlag erstellen“ automatisch.</p>
     <div class="raster2"><div><label for="w-marke">Shop-Name (oben auf jedem Bild)</label><input id="w-marke" maxlength="24" value="${esc(S.einst.marke || '')}" placeholder="z. B. MK Store"></div>
       <div><label>Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
+    ${kiSzenenBox(A)}
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
     <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
       <label>Überschrift</label>${inp('headline', 'z. B. Powerbank für PS5 Controller', 40)}
@@ -248,6 +299,7 @@ function werbungVerbinden(A) {
   document.querySelectorAll('[data-wv]').forEach(el => el.oninput = () => { W.vorteile[+el.dataset.wv][el.dataset.k] = el.value; neu(); });
   $('w-daten').oninput = e => { W.daten = e.target.value.split('\n').map(z => { const i = z.indexOf(':'); return i > 0 ? { name: z.slice(0, i).trim(), wert: z.slice(i + 1).trim() } : null; }).filter(d => d && d.name && d.wert).slice(0, 7); neu(); };
   $('w-umfang').oninput = e => { W.lieferumfang = e.target.value.split('\n').map(z => z.trim()).filter(Boolean).slice(0, 6); neu(); };
+  kiSzenenVerbinden(A);
   $('w-los').onclick = async () => { const k = $('w-los'); k.disabled = true; k.textContent = 'Erstelle Bilder …'; try { await werbungUebernehmen(); } catch (e) { toast('Fehlgeschlagen: ' + e.message); k.disabled = false; k.textContent = '✅ Werbebilder übernehmen'; } };
   werbungVorschau();
 }

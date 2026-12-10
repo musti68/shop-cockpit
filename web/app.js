@@ -759,7 +759,7 @@ function anbieten() {
     <p class="hinweis">Fotos + Stichworte → Claude schreibt den Text. Online geht's erst nach deiner Bestätigung.</p>
 
     <div class="karte"><h3>1. Fotos</h3>
-      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">🎨 erstellt</div>' : ''}</div>`).join('')}
+      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? '<div class="erstes" style="background:rgba(124,58,237,.85)">🤖 KI</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">🎨 erstellt</div>' : ''}</div>`).join('')}
         ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
       <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
       ${angebotBilder.some(b => !b.serie) && !(S.serie && S.serie.offen) ? '<button class="btn ghost" id="a-serie">🎨 Bilderserie erstellen (weißer Hintergrund, Aufkleber, Maße …)</button>' : ''}
@@ -830,11 +830,11 @@ function extrasStand(A) {
   if (!A.bo) A.bo = { an: true, annehmen: '', ablehnen: '' };
   if (!A.mr) A.mr = { an: true, stufen: [5, 8, 10] };
 }
-var mrRecht = null;
+var mrRecht = null, kiBilderOk = null;
 function extrasKarte(A) {
   extrasStand(A);
   const vari = variAn(A), p = +A.preis || 0;
-  if (live() && mrRecht === null) { mrRecht = 'laedt'; api('/api/status').then(r => { mrRecht = !!r.mengenrabattRecht; if (tab === 'anbieten' && !mrRecht) anbieten(); }).catch(() => { mrRecht = true; }); }
+  if (live() && mrRecht === null) { mrRecht = 'laedt'; api('/api/status').then(r => { mrRecht = !!r.mengenrabattRecht; kiBilderOk = !!r.kiBilder; if (tab === 'anbieten' && (!mrRecht || !kiBilderOk)) anbieten(); }).catch(() => { mrRecht = true; }); }
   const vorschlag = f => p ? (Math.floor(p * f * 2) / 2).toFixed(2).replace('.', ',') : '';
   return `<div class="karte" id="extras"><h3>💡 Mehr verkaufen</h3>
     <label class="vari-schalter" style="margin-top:4px"><input type="checkbox" id="x-bo" ${A.bo.an && !vari ? 'checked' : ''} ${vari ? 'disabled' : ''}> Preisvorschläge erlauben</label>
