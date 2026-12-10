@@ -202,6 +202,16 @@ export default {
         await env.SPEICHER.put('automatik', JSON.stringify(a));
         return json({ ok: true, automatik: a });
       }
+      // VORÜBERGEHEND: Test, welche Zustell-Angaben eBay liefert
+      if (url.pathname === '/api/test-zustellung' && req.method === 'POST') {
+        const token = await zugang(env);
+        const xml = await trading(token, 'GetOrders', `<CreateTimeFrom>${new Date(Date.now() - 20 * 864e5).toISOString()}</CreateTimeFrom><CreateTimeTo>${new Date().toISOString()}</CreateTimeTo><OrderRole>Seller</OrderRole><DetailLevel>ReturnAll</DetailLevel><Pagination><EntriesPerPage>30</EntriesPerPage><PageNumber>1</PageNumber></Pagination>`);
+        const tags = [...new Set([...xml.matchAll(/<(\w*(?:Deliver|Track|Shipped|Ship\w*Status|Carrier|Scan)\w*)[ >]/g)].map(m => m[1]))];
+        const proben = alle(xml, 'Order').slice(0, 6).map(o => ({ id: wert(o, 'OrderID'), shipped: wert(o, 'ShippedTime'),
+          teile: [...o.matchAll(/<(\w*(?:Deliver|Track|Scan)\w*)(?:\s[^>]*)?>([^<]{0,60})</g)].map(m => m[1] + '=' + m[2]).slice(0, 12) }));
+        const ful = await fetch(`${EBAY}/sell/fulfillment/v1/order/${proben.find(p => p.shipped)?.id}/shipping_fulfillment`, { headers: { Authorization: 'Bearer ' + token } }).then(r => r.json()).catch(e => ({ fehler: e.message }));
+        return json({ tags, proben, ful });
+      }
       // Preis-Assistent: eigene Preise mit ähnlichen Angeboten anderer Verkäufer vergleichen
       if (url.pathname === '/api/preis-vergleich' && req.method === 'POST') {
         const b = await req.json();
