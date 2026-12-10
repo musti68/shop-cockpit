@@ -395,3 +395,41 @@ dialog[open]::backdrop{animation:blendeEin .4s ease-out}
 .ki-wahl { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .ki-wahl label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); font-size: 14px; }
 .ki-wahl input { width: auto; }
+/* eBay-Vorschau (immer hell, wie eBay) */
+.ev-hinter { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .6); display: flex; justify-content: center; align-items: stretch; padding: 12px; }
+.ev { background: #fff; color: #191919; width: 100%; max-width: 480px; border-radius: 16px; overflow-y: auto; font-family: "Market Sans", Arial, Helvetica, sans-serif; -webkit-overflow-scrolling: touch; }
+.ev-leiste { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; background: #fff; border-bottom: 1px solid #e5e5e5; }
+.ev-zu { border: 0; background: #f2f2f2; color: #191919; width: 34px; height: 34px; border-radius: 50%; font-size: 16px; cursor: pointer; }
+.ev-tabs { display: flex; gap: 6px; padding: 10px 14px 0; }
+.ev-tabs button { flex: 1; padding: 9px; border-radius: 20px; border: 1px solid #c7c7c7; background: #fff; color: #191919; font-weight: 600; cursor: pointer; }
+.ev-tabs button.aktiv { background: #191919; color: #fff; border-color: #191919; }
+.ev-hint { font-size: 12.5px; color: #707070; padding: 0 14px; }
+.ev-teil { padding-bottom: 14px; }
+.ev-such { display: flex; gap: 12px; margin: 10px 14px; padding: 12px 0; border-top: 1px solid #e5e5e5; border-bottom: 1px solid #e5e5e5; }
+.ev-such-bild { width: 128px; height: 128px; flex: 0 0 auto; border-radius: 10px; overflow: hidden; background: #f7f7f7; display: flex; align-items: center; justify-content: center; color: #999; font-size: 12px; }
+.ev-such-bild img { width: 100%; height: 100%; object-fit: cover; }
+.ev-such-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.ev-such-titel { font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 4px; }
+.ev-grau { color: #707070; font-size: 13px; }
+.ev-gruen { color: #05823f; font-size: 13px; font-weight: 600; }
+.ev-preis { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.ev-preis.gross { font-size: 24px; margin-top: 10px; }
+.ev-galerie { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; background: #f7f7f7; margin-top: 10px; }
+.ev-galerie img { flex: 0 0 100%; width: 100%; aspect-ratio: 1; object-fit: contain; scroll-snap-align: center; background: #fff; }
+.ev-leer { padding: 60px; color: #999; width: 100%; text-align: center; }
+.ev-punkte { text-align: center; font-size: 12px; color: #707070; padding: 6px; }
+.ev-block { padding: 12px 14px; border-bottom: 8px solid #f2f2f2; }
+.ev-block h2 { font-size: 17px; margin: 0 0 10px; color: #191919; }
+.ev-titel { font-size: 19px; line-height: 1.3; margin: 0 0 10px; color: #191919; font-weight: 700; }
+.ev-verk { display: flex; gap: 10px; align-items: center; padding: 8px 0; font-size: 14px; }
+.ev-logo { width: 38px; height: 38px; border-radius: 50%; background: #191919; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.ev-zeile { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 7px 0; font-size: 14px; }
+.ev-zeile select { width: auto; min-width: 140px; padding: 6px 8px; border: 1px solid #c7c7c7; border-radius: 8px; background: #fff; color: #191919; }
+.ev-mr { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+.ev-mr div { border: 1px solid #c7c7c7; border-radius: 10px; padding: 7px 9px; font-size: 13px; display: flex; flex-direction: column; }
+.ev-mr div:first-child { border: 2px solid #191919; }
+.ev-btn { display: block; width: 100%; margin-top: 8px; padding: 12px; border-radius: 24px; border: 1px solid #3665f3; background: #fff; color: #3665f3; font-weight: 700; font-size: 15px; }
+.ev-btn.blau { background: #3665f3; color: #fff; margin-top: 14px; }
+.ev-merk { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px 12px; font-size: 14px; }
+.ev-beschr { font-size: 14px; overflow-x: auto; }
+.ev-beschr img { max-width: 100%; }

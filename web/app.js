@@ -814,7 +814,7 @@ function anbieten() {
       <p>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b> <span class="hinweis">(Verkaufsprovision fällt erst beim Verkauf an)</span></p>
       ${A.geprueft.hinweise.length ? `<p class="hinweis">Hinweise von eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</p>` : ''}` : '<h3>5. Prüfen & einstellen</h3><p class="hinweis">Prüfen zeigt die Gebühren – noch nichts wird eingestellt.</p>'}
       <p id="a-fehler" class="hidden" style="color:var(--rot);font-size:14px"></p>
-      <div class="zeile rechts"><button class="btn ghost" id="a-pruefen">Prüfen</button><button class="btn gruen" id="a-einstellen" ${A.geprueft ? '' : 'disabled'}>Bei eBay einstellen …</button></div>
+      <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn ghost" id="a-pruefen">Prüfen</button><button class="btn gruen" id="a-einstellen" ${A.geprueft ? '' : 'disabled'}>Bei eBay einstellen …</button></div>
     </div>`;
   anbietenVerbinden();
   if (!R) richtlinienLaden().then(r => {
@@ -1016,6 +1016,7 @@ function anbietenVerbinden() {
   serieVerbinden();
   document.getElementById('a-ki').onclick = kiVorschlag;
   document.getElementById('a-pruefen').onclick = () => angebotAbschicken(false);
+  document.getElementById('a-ev').onclick = ebayVorschau;
   document.getElementById('a-einstellen').onclick = () => {
     const k = A.kategorien.find(x => x.id === A.kategorie);
     bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
