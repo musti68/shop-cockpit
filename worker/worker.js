@@ -356,15 +356,19 @@ async function pruefen(env, quelle = 'zeitplan') {
   const abos = await env.SPEICHER.get('push:abos', 'json');
   if (!abos?.length || !(await env.SPEICHER.get('refresh_token'))) return;
   // Nicht zweimal gleichzeitig prüfen (Minuten-Takt + Echtzeit-Meldung), sonst doppelte Meldungen
-  const lauf = Number(await env.SPEICHER.get('pruefen:lauf') || 0);
+  // Sperre im Cache statt im KV-Speicher (KV erlaubt im Gratis-Tarif nur 1000 Schreibvorgänge pro Tag)
+  const sperre = new Request('https://sperre.intern/pruefen');
+  const lauf = Number(await (await caches.default.match(sperre))?.text() || 0);
   if (Date.now() - lauf < 8000) return 'gesperrt';
-  await env.SPEICHER.put('pruefen:lauf', String(Date.now()));
+  await caches.default.put(sperre, new Response(String(Date.now()), { headers: { 'Cache-Control': 'max-age=60' } }));
   const eintrag = { zeit: new Date().toISOString(), quelle }, start = Date.now();
   try { await pruefenKern(env, eintrag); } catch (e) { eintrag.fehler = String(e.message || e).slice(0, 200); }
   eintrag.ms = Date.now() - start;
-  // Protokoll der letzten Läufe (zur Fehlersuche bei späten Meldungen)
+  // Protokoll der letzten Läufe (zur Fehlersuche) – nur bei Besonderem oder höchstens 1× pro Stunde speichern
   const log = await env.SPEICHER.get('pruefen:log', 'json') || [];
-  await env.SPEICHER.put('pruefen:log', JSON.stringify([eintrag, ...log].slice(0, 40)));
+  const wichtig = eintrag.fehler || eintrag.meldungen || eintrag.ki || eintrag.bewertung || quelle !== 'zeitplan';
+  if (wichtig || !log[0] || Date.now() - Date.parse(log[0].zeit) > 36e5)
+    await env.SPEICHER.put('pruefen:log', JSON.stringify([eintrag, ...log].slice(0, 40)));
 }
 
 async function pruefenKern(env, eintrag) {
@@ -390,8 +394,10 @@ async function pruefenKern(env, eintrag) {
   }
   for (const m of meldungen.splice(0, 10)) await anAlleSenden(env, m);
   eintrag.bestellungen = verkaeufe.length;
-  // Stand der Bestellungen sofort sichern, damit nichts doppelt gemeldet wird
-  await env.SPEICHER.put('push:stand', JSON.stringify(neu));
+  // Stand der Bestellungen sofort sichern, damit nichts doppelt gemeldet wird – aber nur, wenn sich etwas geändert hat
+  const standText = s => s ? JSON.stringify({ v: s.v, b: [...(s.bestellungen || [])].sort(), n: [...(s.nachrichten || [])].sort(), s: s.bestand }) : '';
+  let gespeichert = standText(alt);
+  if (standText(neu) !== gespeichert) { await env.SPEICHER.put('push:stand', JSON.stringify(neu)); gespeichert = standText(neu); }
 
   // Schritt 2 (langsamer): Nachrichten und Preisvorschläge
   const nachrichten = await holeNachrichten(token, env);
@@ -416,7 +422,7 @@ async function pruefenKern(env, eintrag) {
     await env.SPEICHER.put('authnauth:erinnert', '1', { expirationTtl: 7 * 86400 });
   }
   for (const m of meldungen.slice(0, 10)) await anAlleSenden(env, m);
-  await env.SPEICHER.put('push:stand', JSON.stringify(neu));
+  if (standText(neu) !== gespeichert) await env.SPEICHER.put('push:stand', JSON.stringify(neu));
 
   // Schritt 3: Tagesbericht morgens und Bewertungs-Bitten (nur im regelmäßigen Lauf)
   if ((eintrag.quelle || 'zeitplan') === 'zeitplan') {
@@ -570,7 +576,7 @@ async function holeArtikel(token) {
 // Angebote, bei denen es Interessenten gibt (beobachtet oder im Warenkorb) – Negotiation API, 30 Min. zwischengespeichert
 async function holeInteressenten(token, env) {
   const gemerkt = await env.SPEICHER.get('interessenten', 'json');
-  if (gemerkt && Date.now() - gemerkt.zeit < 30 * 6e4) return gemerkt.ids;
+  if (gemerkt && Date.now() - gemerkt.zeit < 60 * 6e4) return gemerkt.ids;
   const r = await fetch(`${EBAY}/sell/negotiation/v1/find_eligible_items?limit=200`, { headers: { Authorization: 'Bearer ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE' } });
   if (r.status === 204) { await env.SPEICHER.put('interessenten', JSON.stringify({ zeit: Date.now(), ids: [] })); return []; }
   const j = await r.json().catch(() => ({}));
@@ -670,7 +676,7 @@ async function signiert(env, url, kopf) {
 // Versandetiketten und Verkaufsgebühren je Bestellung sowie sonstige eBay-Gebühren (Anzeige-, Werbegebühren …).
 async function holeFinanzen(token, env) {
   const gemerkt = await env.SPEICHER.get('finanzen3', 'json');
-  if (gemerkt && Date.now() - gemerkt.zeit < 30 * 6e4) return gemerkt;
+  if (gemerkt && Date.now() - gemerkt.zeit < 60 * 6e4) return gemerkt;
   const jetzt = new Date(), ab = new Date(Math.min(Date.now() - 32 * 864e5, Date.UTC(jetzt.getUTCFullYear(), 0, 1))).toISOString();
   const etikett = {}, gebuehr = {}, sonstige = [];
   const plus = (o, k, v) => { o[k] = Math.round(((o[k] || 0) + v) * 100) / 100; };
