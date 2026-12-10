@@ -993,7 +993,7 @@ async function kiVorschlag() {
       await new Promise(r => setTimeout(r, 800));
       const t = A.angaben.trim() || 'Artikel';
       e = { titel: t.split(/[,\n]/)[0].slice(0, 80), suchbegriff: t.split(/[,\n]/)[0],
-        beschreibung: `<p>Zum Verkauf steht: <b>${esc(t.split(/[,\n]/)[0])}</b>.</p><ul><li>Zustand: ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}</li><li>[Weitere Eigenschaften eintragen]</li></ul><p>Lieferumfang: [Lieferumfang eintragen]</p>`,
+        beschreibung: `<p>Extra-Akku zum Aufstecken für längeres Spielen.</p><ul><li>Ladestand in Prozent</li><li>Laden per USB-C</li><li>Sitzt fest am Controller</li></ul>`,
         merkmale: [{ name: 'Marke', wert: 'Markenlos' }], eigenschaften: ['USB-C-Anschluss', 'LED-Anzeige', '2 Kabel integriert'], kategorien: await kategorienSuchen(t),
         werbung: { headline: t.split(/[,\n]/)[0].slice(0, 30), unterzeile: 'Mehr Power. Weniger Kabel.', badges: ['1.800 mAh', 'USB-C', 'LED-Anzeige'],
           vorteile: [{ titel: 'Digitale Akkuanzeige', text: 'Ladestand in Prozent jederzeit im Blick.' }, { titel: 'Einfach aufstecken', text: 'Sitzt fest, ohne Kabel quer durchs Zimmer.' }, { titel: 'Laden per USB-C', text: 'An jedem Netzteil oder USB-Port.' }],

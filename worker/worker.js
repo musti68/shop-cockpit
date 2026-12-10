@@ -1195,7 +1195,7 @@ async function kiAngebot(env, b) {
   const system = `Du erstellst Entwürfe für eBay.de-Angebote. Der Verkäufer prüft und ändert jeden Entwurf, bevor er ihn selbst einstellt.
 Regeln:
 - Deutsch. Titel höchstens 80 Zeichen, mit den Suchwörtern, nach denen Käufer suchen (Marke, Modell, Produktart, wichtige Eigenschaft). Keine Großbuchstaben-Wörter, keine Sonderzeichen-Deko, kein „TOP“ oder „L@@K“.
-- Beschreibung: einfaches HTML (nur <p>, <ul>, <li>, <b>, <br>), sachlich und übersichtlich: kurze Einleitung, Eigenschaften als Liste, Zustand, Lieferumfang.
+- Beschreibung: SO KURZ WIE MÖGLICH. Einfaches HTML (nur <p>, <ul>, <li>, <b>): 1 kurzer Satz (höchstens 12 Wörter), danach höchstens 4 Stichpunkte mit je höchstens 6 Wörtern. Kein Fließtext, keine Floskeln, keine Wiederholung von Titel, Lieferumfang, technischen Daten oder Hinweis (die stehen schon getrennt in werbung). Gebrauchte Ware: Zustand/Mängel als 1 Stichpunkt.
 - Nutze nur, was auf den Fotos zu sehen ist oder in den Angaben steht. Erfinde keine technischen Daten, Maße, Mengen oder Garantien. Fehlt etwas Wichtiges, schreibe eine Lücke in eckigen Klammern, z. B. [Maße eintragen].
 - Keine Aussagen zu Versand, Zahlung oder Rücknahme (das regelt eBay über die Richtlinien des Verkäufers).
 - suchbegriff: 2–5 Wörter, die die Produktart beschreiben, um die passende eBay-Kategorie zu finden.
@@ -1205,7 +1205,7 @@ Regeln:
   headline: 2–4 Wörter, Produktart (z. B. „Powerbank für PS5 Controller“), höchstens 30 Zeichen.
   unterzeile: kurzer Nutzen-Satz, höchstens 45 Zeichen (z. B. „Mehr Freiheit. Mehr Spielzeit.“).
   badges: 2–3 Kennzahlen/Stichworte, je höchstens 14 Zeichen (z. B. „1.800 mAh“, „USB-C“).
-  vorteile: 3–4 Einträge, titel höchstens 24 Zeichen, text 1 Satz höchstens 70 Zeichen.
+  vorteile: 3–4 Einträge, titel höchstens 24 Zeichen, text sehr kurz, höchstens 45 Zeichen.
   slogan: Abschluss-Zeile höchstens 28 Zeichen (z. B. „Einfach weiterspielen“).
   daten: technische Daten als Name/Wert, nur bekannte (höchstens 7).
   lieferumfang: Teile, die mitgeliefert werden, nur wenn bekannt (z. B. „1× Powerbank“).
