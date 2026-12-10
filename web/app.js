@@ -771,10 +771,12 @@ function anbieten() {
       <textarea id="a-angaben" style="min-height:80px" placeholder="z. B. Bluetooth-Kopfhörer Sony WH-1000XM4, schwarz, kaum benutzt, mit Etui und Kabel">${esc(A.angaben)}</textarea>
       <div class="raster2">
         <div><label for="a-zustand">Zustand</label><select id="a-zustand">${ZUSTAENDE.map(([v, n]) => `<option value="${v}" ${v === A.zustand ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-        <div><label for="a-preis">Preis (€, Sofort-Kaufen)</label><input id="a-preis" type="number" min="0" step="0.01" value="${esc(A.preis)}"></div>
+        ${variAn(A) ? '' : `<div><label for="a-preis">Preis (€, Sofort-Kaufen)</label><input id="a-preis" type="number" min="0" step="0.01" value="${esc(A.preis)}"></div>
         <div><label for="a-menge">Stückzahl</label><input id="a-menge" type="number" min="1" value="${esc(A.menge)}"></div>
-        <div><label for="a-sku">Eigene Artikelnummer (optional)</label><input id="a-sku" value="${esc(A.sku)}"></div>
+        <div><label for="a-sku">Eigene Artikelnummer (optional)</label><input id="a-sku" value="${esc(A.sku)}"></div>`}
       </div>
+      <label class="vari-schalter"><input type="checkbox" id="a-vari" ${variAn(A) ? 'checked' : ''}> Mehrere Varianten (z. B. Farben oder Größen)</label>
+      ${variAn(A) ? variantenKarte(A) : ''}
       <div class="zeile" style="margin-top:12px"><button class="btn" id="a-ki">✨ Vorschlag erstellen</button><span class="hinweis" id="a-ki-status"></span></div>
     </div>
 
@@ -819,8 +821,54 @@ function anbieten() {
   }).catch(e => { const s = document.getElementById('a-r-status'); if (s) s.textContent = 'Konnte nicht geladen werden: ' + e.message; });
 }
 
+// ---------- Varianten (mehrere Farben/Größen in einem Angebot) ----------
+const variAn = A => !!(A.varianten && A.varianten.an);
+function variantenKarte(A) {
+  const V = A.varianten, zwei = !!(V.namen[1] || '').trim();
+  const vorschlaege = [...new Set(['Farbe', 'Größe', 'Menge', 'Modell', 'Material', ...(A.merkmale || []).map(m => m.name)])];
+  return `<div class="vari-box">
+    <datalist id="vari-namen">${vorschlaege.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="raster2">
+      <div><label for="v-n0">Unterschied 1</label><input id="v-n0" list="vari-namen" placeholder="z. B. Farbe" value="${esc(V.namen[0])}"></div>
+      <div><label for="v-n1">Unterschied 2 (optional)</label><input id="v-n1" list="vari-namen" placeholder="z. B. Größe" value="${esc(V.namen[1])}"></div>
+    </div>
+    <div class="vari-liste">${V.liste.map((z, i) => `<div class="vari-zeile">
+      <div class="vari-kopf"><b>Variante ${i + 1}</b><button class="btn ghost klein" data-vweg="${i}" title="Entfernen">✕</button></div>
+      <div class="vari-felder${zwei ? ' zwei' : ''}">
+        <div><label>${esc(V.namen[0] || 'Unterschied 1')}</label><input data-v="${i}" data-k="w0" value="${esc(z.w0)}"></div>
+        ${zwei ? `<div><label>${esc(V.namen[1])}</label><input data-v="${i}" data-k="w1" value="${esc(z.w1)}"></div>` : ''}
+        <div><label>Preis €</label><input data-v="${i}" data-k="preis" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(z.preis)}"></div>
+        <div><label>Stück</label><input data-v="${i}" data-k="menge" type="number" min="0" inputmode="numeric" value="${esc(z.menge)}"></div>
+        <div><label>Art.-Nr.</label><input data-v="${i}" data-k="sku" placeholder="optional" value="${esc(z.sku)}"></div>
+        <div><label>Foto</label><select data-v="${i}" data-k="foto"><option value="-1">–</option>${angebotBilder.map((b, j) => `<option value="${j}" ${+z.foto === j ? 'selected' : ''}>Foto ${j + 1}</option>`).join('')}</select></div>
+      </div></div>`).join('')}</div>
+    <button class="btn ghost" id="v-neu">+ Variante</button>
+    <p class="hinweis" style="margin-bottom:0">Jede Variante hat eigenen Preis und Bestand. Das Foto gilt für „${esc(V.namen[0] || 'Unterschied 1')}“. Nicht jede eBay-Kategorie erlaubt Varianten – „Prüfen“ zeigt das.</p>
+  </div>`;
+}
+function variantenVerbinden(A) {
+  const s = document.getElementById('a-vari');
+  if (s) s.onchange = () => {
+    if (!A.varianten) A.varianten = { an: false, namen: ['Farbe', ''], liste: [] };
+    A.varianten.an = s.checked;
+    if (s.checked && !A.varianten.liste.length) A.varianten.liste = [0, 1].map(() => ({ w0: '', w1: '', preis: A.preis || '', menge: 1, sku: '', foto: -1 }));
+    A.geprueft = null; speichern(); anbieten();
+  };
+  if (!variAn(A)) return;
+  const V = A.varianten;
+  [0, 1].forEach(i => { const el = document.getElementById('v-n' + i); if (el) el.onchange = () => { V.namen[i] = el.value.trim(); A.geprueft = null; speichern(); anbieten(); }; });
+  $inhalt.querySelectorAll('[data-v]').forEach(el => el.onchange = el.oninput = () => { V.liste[el.dataset.v][el.dataset.k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); });
+  $inhalt.querySelectorAll('[data-vweg]').forEach(b => b.onclick = () => { V.liste.splice(+b.dataset.vweg, 1); A.geprueft = null; speichern(); anbieten(); });
+  document.getElementById('v-neu').onclick = () => {
+    const letzte = V.liste[V.liste.length - 1] || {};
+    V.liste.push({ w0: '', w1: '', preis: letzte.preis || A.preis || '', menge: letzte.menge || 1, sku: '', foto: -1 });
+    A.geprueft = null; speichern(); anbieten();
+  };
+}
+
 function anbietenVerbinden() {
   const A = S.angebot;
+  variantenVerbinden(A);
   const feld = (id, k, nachher) => { const el = document.getElementById(id); if (el) el.onchange = el.oninput = () => { A[k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); if (nachher) nachher(el); }; };
   feld('a-angaben', 'angaben'); feld('a-zustand', 'zustand'); feld('a-preis', 'preis'); feld('a-menge', 'menge'); feld('a-sku', 'sku');
   feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
@@ -859,7 +907,7 @@ function anbietenVerbinden() {
   document.getElementById('a-einstellen').onclick = () => {
     const k = A.kategorien.find(x => x.id === A.kategorie);
     bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
-      `${A.titel}\n${euro(A.preis)} · ${A.menge} Stück · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)`,
+      `${A.titel}\n${variAn(A) ? `${A.varianten.liste.length} Varianten: ${A.varianten.liste.map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
   };
@@ -914,8 +962,17 @@ async function kiVorschlag() {
 async function angebotAbschicken(wirklich) {
   const A = S.angebot;
   const fehlt = [];
-  if (!A.titel.trim()) fehlt.push('Titel'); if (!A.kategorie) fehlt.push('Kategorie'); if (!(+A.preis > 0)) fehlt.push('Preis');
-  if (!(+A.menge > 0)) fehlt.push('Stückzahl'); if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ');
+  const vari = variAn(A);
+  if (!A.titel.trim()) fehlt.push('Titel'); if (!A.kategorie) fehlt.push('Kategorie');
+  if (!vari && !(+A.preis > 0)) fehlt.push('Preis'); if (!vari && !(+A.menge > 0)) fehlt.push('Stückzahl');
+  if (vari) {
+    const V = A.varianten, zwei = !!(V.namen[1] || '').trim();
+    if (!(V.namen[0] || '').trim()) fehlt.push('Unterschied 1 (z. B. Farbe)');
+    if (V.liste.length < 2) fehlt.push('mind. 2 Varianten');
+    if (V.liste.some(z => !String(z.w0).trim() || (zwei && !String(z.w1).trim()))) fehlt.push('Werte bei allen Varianten');
+    if (V.liste.some(z => !(+z.preis > 0))) fehlt.push('Preis bei allen Varianten');
+  }
+  if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ');
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
   if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
   if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
@@ -928,7 +985,8 @@ async function angebotAbschicken(wirklich) {
     if (!live()) {
       await new Promise(res => setTimeout(res, 600));
       r = { einstellgebuehr: 0, hinweise: [], itemId: wirklich ? 'demo' + id() : null };
-      if (wirklich) S.daten.artikel.push({ id: 'a' + id(), sku: A.sku || r.itemId, titel: A.titel, bestand: +A.menge, mindest: S.einst.mindestStandard, preis: +A.preis });
+      if (wirklich) S.daten.artikel.push({ id: 'a' + id(), sku: A.sku || r.itemId, titel: A.titel, bestand: vari ? A.varianten.liste.reduce((s, z) => s + (+z.menge || 0), 0) : +A.menge,
+        mindest: S.einst.mindestStandard, preis: vari ? Math.min(...A.varianten.liste.map(z => +z.preis || 0)) : +A.preis });
     } else {
       for (let i = 0; i < angebotBilder.length; i++) {
         const b = angebotBilder[i];
@@ -937,7 +995,8 @@ async function angebotAbschicken(wirklich) {
       toast(wirklich ? 'Stelle bei eBay ein …' : 'eBay prüft das Angebot …');
       r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: htmlSauber(A.beschreibung), kategorie: A.kategorie,
         preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
-        merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl) });
+        merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl),
+        varianten: vari ? { namen: A.varianten.namen.filter(n => (n || '').trim()), liste: A.varianten.liste.map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[+z.foto]?.ebayUrl || '' })) } : null });
     }
     if (wirklich) {
       angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();

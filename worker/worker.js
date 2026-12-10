@@ -1035,23 +1035,52 @@ async function bildHochladen(token, b64, typ) {
 }
 
 // Angebot prüfen (VerifyAddFixedPriceItem, kostet nichts) oder wirklich einstellen (AddFixedPriceItem)
+// Varianten (z. B. Farbe/Größe) als eBay-„Variations“-Block: jede Variante mit eigenem Preis, Bestand und ggf. Foto
+function variantenXml(v) {
+  const namen = (v.namen || []).map(n => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 2);
+  const liste = (v.liste || []).slice(0, 60).map(z => ({ werte: (z.werte || []).slice(0, namen.length).map(w => String(w || '').trim().slice(0, 50)),
+    preis: Number(z.preis), menge: parseInt(z.menge, 10) || 0, sku: String(z.sku || '').trim().slice(0, 50), bild: z.bild || '' }));
+  if (!namen.length) throw new Error('Bitte angeben, wonach sich die Varianten unterscheiden (z. B. Farbe)');
+  if (liste.length < 2) throw new Error('Für Varianten bitte mindestens 2 Zeilen anlegen');
+  const schl = new Set();
+  for (const z of liste) {
+    if (z.werte.length < namen.length || z.werte.some(w => !w)) throw new Error('Bei jeder Variante bitte ' + namen.join(' und ') + ' ausfüllen');
+    if (!(z.preis > 0)) throw new Error('Bei jeder Variante bitte einen Preis angeben');
+    const k = z.werte.join('|').toLowerCase(); if (schl.has(k)) throw new Error('Variante doppelt: ' + z.werte.join(' / ')); schl.add(k);
+  }
+  if (!liste.some(z => z.menge > 0)) throw new Error('Mindestens eine Variante braucht Stückzahl über 0');
+  const set = namen.map((n, i) => `<NameValueList><Name>${x(n)}</Name>${[...new Set(liste.map(z => z.werte[i]))].map(w => `<Value>${x(w)}</Value>`).join('')}</NameValueList>`).join('');
+  const varianten = liste.map(z => `<Variation>${z.sku ? `<SKU>${x(z.sku)}</SKU>` : ''}<StartPrice currencyID="EUR">${z.preis.toFixed(2)}</StartPrice><Quantity>${z.menge}</Quantity>
+    <VariationSpecifics>${namen.map((n, i) => `<NameValueList><Name>${x(n)}</Name><Value>${x(z.werte[i])}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('');
+  // Fotos je Wert der ersten Eigenschaft (z. B. je Farbe ein Foto)
+  const fotoJe = {};
+  for (const z of liste) if (z.bild && !fotoJe[z.werte[0]]) fotoJe[z.werte[0]] = z.bild;
+  const fotos = Object.entries(fotoJe).map(([w, u]) => `<VariationSpecificPictureSet><VariationSpecificValue>${x(w)}</VariationSpecificValue><PictureURL>${x(u)}</PictureURL></VariationSpecificPictureSet>`).join('');
+  return { namen, xml: `<Variations><VariationSpecificsSet>${set}</VariationSpecificsSet>${varianten}${fotos ? `<Pictures><VariationSpecificName>${x(namen[0])}</VariationSpecificName>${fotos}</Pictures>` : ''}</Variations>` };
+}
+
 async function angebotSenden(token, b, wirklich) {
   const preis = Number(b.preis), menge = parseInt(b.menge, 10);
-  if (!b.titel || !b.kategorie || !(preis > 0) || !(menge > 0)) throw new Error('Titel, Kategorie, Preis und Menge sind nötig');
+  const mitVarianten = !!(b.varianten && (b.varianten.liste || []).length);
+  if (!b.titel || !b.kategorie || (!mitVarianten && (!(preis > 0) || !(menge > 0)))) throw new Error('Titel, Kategorie, Preis und Menge sind nötig');
   if (!b.plz) throw new Error('Bitte die Postleitzahl des Artikelstandorts angeben');
   if (!b.versand || !b.ruecknahme || !b.zahlung) throw new Error('Bitte Versand-, Rückgabe- und Zahlungsrichtlinie wählen');
+  const vari = mitVarianten ? variantenXml(b.varianten) : null;
   const cdata = s => '<![CDATA[' + String(s).replace(/]]>/g, ']]]]><![CDATA[>') + ']]>';
-  const merkmale = (b.merkmale || []).filter(m => m.name && String(m.wert || '').trim())
+  // Eigenschaften, nach denen sich die Varianten unterscheiden, dürfen nicht zusätzlich als Artikelmerkmal stehen
+  const variNamen = new Set((vari?.namen || []).map(n => n.toLowerCase()));
+  const merkmale = (b.merkmale || []).filter(m => m.name && String(m.wert || '').trim() && !variNamen.has(String(m.name).toLowerCase()))
     .map(m => `<NameValueList><Name>${x(m.name)}</Name><Value>${x(String(m.wert).trim().slice(0, 65))}</Value></NameValueList>`).join('');
   const bilder = (b.bilder || []).slice(0, 24).map(u => `<PictureURL>${x(u)}</PictureURL>`).join('');
   const item = `<Item>
     <Title>${x(String(b.titel).slice(0, 80))}</Title>
     <Description>${cdata(b.beschreibung || b.titel)}</Description>
     <PrimaryCategory><CategoryID>${x(b.kategorie)}</CategoryID></PrimaryCategory>
-    <StartPrice currencyID="EUR">${preis.toFixed(2)}</StartPrice>
-    <Quantity>${menge}</Quantity>
+    ${vari ? '' : `<StartPrice currencyID="EUR">${preis.toFixed(2)}</StartPrice>
+    <Quantity>${menge}</Quantity>`}
     ${b.zustand ? `<ConditionID>${x(b.zustand)}</ConditionID>` : ''}
-    ${b.sku ? `<SKU>${x(b.sku)}</SKU>` : ''}
+    ${b.sku && !vari ? `<SKU>${x(b.sku)}</SKU>` : ''}
+    ${vari ? vari.xml : ''}
     <Country>DE</Country><Currency>EUR</Currency><PostalCode>${x(b.plz)}</PostalCode>
     <ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>
     ${bilder ? `<PictureDetails>${bilder}</PictureDetails>` : ''}
