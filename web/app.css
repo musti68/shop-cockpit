@@ -316,6 +316,13 @@ html.dunkel .top .btn.ghost{background:rgba(255,255,255,.16);color:#fff}
 .angebot-erg.grau { background: rgba(142, 142, 147, .15); color: var(--text2, #666); }
 html.dunkel .angebot-erg.gruen { color: #4cd97b; }
 html.dunkel .angebot-erg.gelb { color: #ffb340; }
+/* Startseite: Kacheln seitlich wischen */
+.kacheln.start-wischen { display: flex; grid-template-columns: none; overflow-x: auto; scroll-snap-type: x mandatory; gap: 12px; padding: 2px 16px 10px; margin: 0 -16px 16px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.kacheln.start-wischen::-webkit-scrollbar { display: none; }
+.kacheln.start-wischen > .kachel { flex: 0 0 34%; min-width: 118px; scroll-snap-align: start; padding: 10px 12px; }
+.kacheln.start-wischen .kachel .wert { font-size: 20px; margin: 1px 0; }
+.kacheln.start-wischen .kachel .lbl { font-size: 11.5px; }
+.kacheln.start-wischen button.kachel::after { top: 14px; right: 11px; width: 6px; height: 6px; }
 .versand-knoepfe { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .versand-knoepfe .btn { white-space: nowrap; }
 

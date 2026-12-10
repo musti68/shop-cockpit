@@ -322,7 +322,7 @@ function uebersicht() {
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $inhalt.innerHTML = `
     <h2>Übersicht</h2>
-    <div class="kacheln">
+    <div class="kacheln start-wischen">
       <button class="kachel" data-detail="1"><div class="lbl">Umsatz heute</div><div class="wert">${euro(h.umsatz)}</div><div class="lbl">${h.anzahl} Verkäufe</div></button>
       <button class="kachel" data-detail="7"><div class="lbl">Letzte 7 Tage</div><div class="wert">${euro(w.umsatz)}</div><div class="lbl">${w.anzahl} Verkäufe</div></button>
       <button class="kachel" data-detail="30"><div class="lbl">Letzte 30 Tage</div><div class="wert">${euro(m.umsatz)}</div><div class="lbl">${m.anzahl} Verkäufe</div></button>
