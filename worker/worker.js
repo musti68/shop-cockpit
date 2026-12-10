@@ -1177,7 +1177,9 @@ Strict rules: the product must look identical to the photo – same shape, propo
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 400 && /model/i.test(j.error?.message || '') && /not found|unsupported|not supported/i.test(j.error?.message || ''))) { letzter = j.error?.message || '404'; continue; }
-    if (!r.ok) throw new Error('Google: ' + (j.error?.message || r.status));
+    if (r.status === 429 && /free_tier|limit: 0/i.test(j.error?.message || '')) throw new Error('Bei Google ist noch kein Zahlungsmittel hinterlegt – Bilder gibt es nur im bezahlten Tarif (aistudio.google.com → Abrechnung einrichten).');
+    if (r.status === 429) throw new Error('Google: zu viele Anfragen gerade – bitte in 1 Minute nochmal.');
+    if (!r.ok) throw new Error('Google: ' + String(j.error?.message || r.status).split('\n')[0].slice(0, 200));
     const teile = j.candidates?.[0]?.content?.parts || [];
     const bild = teile.find(p => (p.inlineData || p.inline_data)?.data);
     if (!bild) throw new Error(j.candidates?.[0]?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason ? 'Google hat dieses Bild abgelehnt – andere Szene versuchen.' : 'Google hat kein Bild geliefert – bitte nochmal versuchen.');
