@@ -787,7 +787,8 @@ function anbieten() {
       <label for="a-kat">Kategorie</label>
       <select id="a-kat"><option value="">– Kategorie wählen –</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
       <div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Andere Kategorie suchen …" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>
-      <div id="a-merkmale">${A.merkmale.length ? `<label>Artikelmerkmale <span class="hinweis">(* = Pflicht bei eBay)</span></label><div class="raster2">${A.merkmale.map((m, i) => `<div>
+      <div id="a-merkmale">${A.merkmale.length ? `<div class="zeile" style="justify-content:space-between;margin-top:14px"><label style="margin:0">Artikelmerkmale <span class="hinweis">(* = Pflicht)</span></label>${merkmaleZaehler(A)}</div>
+        <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen</button><span class="hinweis" id="a-mki-status">Mehr ausgefüllte Merkmale = öfter gefunden</span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>
         <label for="a-m${i}">${esc(m.name)}${m.pflicht ? ' *' : ''}</label>
         ${m.nurAuswahl ? `<select id="a-m${i}" data-merkmal="${i}"><option value=""></option>${m.werte.map(w => `<option ${w === m.wert ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>`
           : `<input id="a-m${i}" data-merkmal="${i}" value="${esc(m.wert || '')}" list="a-ml${i}"><datalist id="a-ml${i}">${m.werte.map(w => `<option value="${esc(w)}">`).join('')}</datalist>`}</div>`).join('')}</div>` : ''}</div>
@@ -796,6 +797,7 @@ function anbieten() {
       <p class="hinweis">Lücken in [eckigen Klammern] bitte ausfüllen. Erlaubt: einfache Formatierung (&lt;b&gt;, &lt;ul&gt;, &lt;li&gt;, &lt;p&gt;).</p>
       <div id="a-vorschau-box" class="${A.beschreibung ? '' : 'hidden'}"><label>So sieht es aus</label><div class="vorschau-html" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>
     </div>
+    ${extrasKarte(A)}
     ${werbungKarte(A)}
 
     <div class="karte"><h3>4. Versand & Standort</h3>
@@ -821,6 +823,70 @@ function anbieten() {
     if (!A.zahlung) A.zahlung = (r.zahlung.find(p => p.standard) || r.zahlung[0] || {}).id || '';
     speichern(); if (tab === 'anbieten') anbieten();
   }).catch(e => { const s = document.getElementById('a-r-status'); if (s) s.textContent = 'Konnte nicht geladen werden: ' + e.message; });
+}
+
+// ---------- Verkaufs-Extras: Preisvorschläge + Mengenrabatt ----------
+function extrasStand(A) {
+  if (!A.bo) A.bo = { an: true, annehmen: '', ablehnen: '' };
+  if (!A.mr) A.mr = { an: true, stufen: [5, 8, 10] };
+}
+var mrRecht = null;
+function extrasKarte(A) {
+  extrasStand(A);
+  const vari = variAn(A), p = +A.preis || 0;
+  if (live() && mrRecht === null) { mrRecht = 'laedt'; api('/api/status').then(r => { mrRecht = !!r.mengenrabattRecht; if (tab === 'anbieten' && !mrRecht) anbieten(); }).catch(() => { mrRecht = true; }); }
+  const vorschlag = f => p ? (Math.floor(p * f * 2) / 2).toFixed(2).replace('.', ',') : '';
+  return `<div class="karte" id="extras"><h3>💡 Mehr verkaufen</h3>
+    <label class="vari-schalter" style="margin-top:4px"><input type="checkbox" id="x-bo" ${A.bo.an && !vari ? 'checked' : ''} ${vari ? 'disabled' : ''}> Preisvorschläge erlauben</label>
+    ${vari ? '<p class="hinweis">Bei Varianten erlaubt eBay keine Preisvorschläge.</p>' : A.bo.an ? `<div class="raster2">
+      <div><label for="x-bo-an">Automatisch annehmen ab €</label><input id="x-bo-an" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(A.bo.annehmen)}" placeholder="${vorschlag(0.93) ? 'z. B. ' + vorschlag(0.93) : 'leer = selbst entscheiden'}"></div>
+      <div><label for="x-bo-ab">Automatisch ablehnen unter €</label><input id="x-bo-ab" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(A.bo.ablehnen)}" placeholder="${vorschlag(0.8) ? 'z. B. ' + vorschlag(0.8) : 'leer = selbst entscheiden'}"></div></div>
+      <p class="hinweis" style="margin:4px 0 0">Alles dazwischen landet bei dir unter Nachrichten zum Annehmen, Ablehnen oder Gegenangebot.</p>` : ''}
+    <label class="vari-schalter"><input type="checkbox" id="x-mr" ${A.mr.an ? 'checked' : ''}> Mengenrabatt</label>
+    ${A.mr.an ? `<div class="mr-stufen">${A.mr.stufen.map((s, i) => `<div><label>${i + 2}${i === 2 ? '+' : ''} Stück</label><div class="mit-einheit"><input data-mr="${i}" type="number" min="0" max="50" inputmode="numeric" value="${esc(s)}"><span>%</span></div></div>`).join('')}</div>
+      <p class="hinweis" style="margin:4px 0 0">${p && !vari ? `Käufer zahlen z. B. bei 2 Stück je ${euro(p * (1 - (+A.mr.stufen[0] || 0) / 100))}. ` : ''}0 = Stufe weglassen. Wird nach dem Einstellen bei eBay angelegt.</p>
+      ${mrRecht === false ? '<p class="hinweis" style="background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px">Für Mengenrabatt braucht die App ein neues eBay-Recht: Einstellungen → „eBay-Konto verbinden“ einmal ausführen.</p>' : ''}` : ''}
+  </div>`;
+}
+function extrasVerbinden(A) {
+  extrasStand(A);
+  const $ = id => document.getElementById(id), neu = (zeichnen) => { A.geprueft = null; speichern(); pruefKnopf(); if (zeichnen) anbieten(); };
+  if ($('x-bo')) $('x-bo').onchange = e => { A.bo.an = e.target.checked; neu(true); };
+  if ($('x-bo-an')) $('x-bo-an').oninput = e => { A.bo.annehmen = e.target.value; neu(); };
+  if ($('x-bo-ab')) $('x-bo-ab').oninput = e => { A.bo.ablehnen = e.target.value; neu(); };
+  if ($('x-mr')) $('x-mr').onchange = e => { A.mr.an = e.target.checked; neu(true); };
+  document.querySelectorAll('[data-mr]').forEach(el => el.oninput = () => { A.mr.stufen[+el.dataset.mr] = el.value; neu(); });
+}
+function extrasFehler(A) {
+  extrasStand(A);
+  const f = [], p = +A.preis || 0;
+  if (A.bo.an && !variAn(A)) {
+    const an = +A.bo.annehmen || 0, ab = +A.bo.ablehnen || 0;
+    if (an && an >= p) f.push('„Annehmen ab“ muss unter dem Preis liegen');
+    if (ab && (ab >= p || (an && ab >= an))) f.push('„Ablehnen unter“ muss kleiner sein als Preis und „Annehmen ab“');
+  }
+  return f;
+}
+
+// ---------- Artikelmerkmale: Zähler + KI füllt aus ----------
+function merkmaleZaehler(A) {
+  const n = A.merkmale.length, v = A.merkmale.filter(m => String(m.wert || '').trim()).length;
+  const farbe = v / n >= 0.7 ? 'var(--gruen)' : v / n >= 0.4 ? '#d97706' : 'var(--rot)';
+  return `<span class="m-zaehler" style="color:${farbe}">${v} von ${n} ausgefüllt</span>`;
+}
+async function merkmaleKi(still) {
+  const A = S.angebot; if (!A.merkmale.length) return;
+  const st = document.getElementById('a-mki-status'), k = document.getElementById('a-mki');
+  if (k) k.disabled = true; if (st) st.textContent = 'Claude füllt Merkmale aus …';
+  try {
+    let werte;
+    if (!live()) { await new Promise(r => setTimeout(r, 500)); werte = A.merkmale.filter(m => !m.wert).slice(0, 2).map(m => ({ name: m.name, wert: m.nurAuswahl ? m.werte[0] : (m.werte[0] || 'Weiß') })); }
+    else werte = (await api('/api/merkmale-ki', { titel: A.titel, beschreibung: A.beschreibung, angaben: A.angaben, merkmale: A.merkmale.map(m => ({ name: m.name, pflicht: m.pflicht, nurAuswahl: m.nurAuswahl, werte: m.werte })) })).werte;
+    let n = 0;
+    for (const w of werte) { const m = A.merkmale.find(x => x.name.toLowerCase() === w.name.toLowerCase()); if (m && !String(m.wert || '').trim()) { m.wert = w.wert; n++; } }
+    A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
+    if (!still || n) toast(n ? `${n} Merkmale ergänzt – bitte kurz prüfen` : 'Keine weiteren Merkmale erkennbar');
+  } catch (e) { if (st) st.textContent = 'Fehlgeschlagen: ' + e.message; if (k) k.disabled = false; }
 }
 
 // ---------- Preisvorschlag beim Anbieten (ähnliche Angebote bei eBay, Preis inkl. Versand) ----------
@@ -913,6 +979,8 @@ function anbietenVerbinden() {
   variantenVerbinden(A);
   werbungVerbinden(A);
   preisVorschlagVerbinden(A);
+  extrasVerbinden(A);
+  const mki = document.getElementById('a-mki'); if (mki) mki.onclick = () => merkmaleKi(false);
   const feld = (id, k, nachher) => { const el = document.getElementById(id); if (el) el.onchange = el.oninput = () => { A[k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); if (nachher) nachher(el); }; };
   feld('a-angaben', 'angaben'); feld('a-zustand', 'zustand'); feld('a-preis', 'preis'); feld('a-menge', 'menge'); feld('a-sku', 'sku');
   feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
@@ -921,7 +989,7 @@ function anbietenVerbinden() {
     document.getElementById('a-vorschau-box').classList.toggle('hidden', !el.value.trim());
   });
   feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz');
-  $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); });
+  $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); });
   const kat = document.getElementById('a-kat');
   kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
   document.getElementById('a-kat-los').onclick = async () => {
@@ -951,7 +1019,7 @@ function anbietenVerbinden() {
   document.getElementById('a-einstellen').onclick = () => {
     const k = A.kategorien.find(x => x.id === A.kategorie);
     bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
-      `${A.titel}\n${variAn(A) ? `${A.varianten.liste.length} Varianten: ${A.varianten.liste.map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)`,
+      `${A.titel}\n${variAn(A) ? `${A.varianten.liste.length} Varianten: ${A.varianten.liste.map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
   };
@@ -1005,6 +1073,7 @@ async function kiVorschlag() {
     speichern(); toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
     preisVorschlagLaden();
+    merkmaleKi(true);
     if (A.stilAn !== false && angebotBilder.some(b => !b.serie)) await werbungUebernehmen(true).catch(() => {});
   } catch (err) { toast('Kein Vorschlag: ' + err.message); knopf.disabled = false; status.textContent = ''; }
 }
@@ -1026,6 +1095,7 @@ async function angebotAbschicken(wirklich) {
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
   if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
   if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
+  fehlt.push(...extrasFehler(A));
   const fehlerZeigen = t => { const f = document.getElementById('a-fehler'); if (f) { f.textContent = t; f.classList.toggle('hidden', !t); } };
   fehlerZeigen('');
   if (fehlt.length) return fehlerZeigen('Bitte noch ausfüllen: ' + fehlt.join(', '));
@@ -1046,12 +1116,16 @@ async function angebotAbschicken(wirklich) {
       r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung), kategorie: A.kategorie,
         preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl),
+        preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
+        mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,
         varianten: vari ? { namen: A.varianten.namen.filter(n => (n || '').trim()), liste: A.varianten.liste.map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[+z.foto]?.ebayUrl || '' })) } : null });
     }
     if (wirklich) {
       angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();
       dialog(`<h3>🎉 Eingestellt!</h3><p>„${esc(A.titel)}“ ist jetzt bei eBay online.</p>
         ${r.link ? `<p><a href="${esc(r.link)}" target="_blank" rel="noopener">Angebot bei eBay ansehen</a></p>` : '<p class="hinweis">Demo: Der Artikel steht jetzt im Bestand.</p>'}
+        ${r.mengenrabatt === 'ok' ? '<p>✓ Mengenrabatt ist angelegt.</p>' : ''}
+        ${(r.hinweise || []).length ? `<p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p>` : ''}
         <div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
       if (live()) synchronisieren(); anbieten();
     } else { A.geprueft = { einstellgebuehr: r.einstellgebuehr || 0, hinweise: r.hinweise || [] }; speichern(); anbieten(); toast('Geprüft ✓'); }

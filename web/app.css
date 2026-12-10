@@ -384,3 +384,9 @@ dialog[open]::backdrop{animation:blendeEin .4s ease-out}
 .pv-bsp { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--linie); color: var(--text); text-decoration: none; font-size: 13px; }
 .pv-bsp img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; }
 .pv-bsp span { flex: 1; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Mehr verkaufen: Mengenrabatt + Merkmale-Zähler */
+.mr-stufen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mit-einheit { display: flex; align-items: center; gap: 6px; }
+.mit-einheit input { flex: 1; min-width: 0; }
+.mit-einheit span { color: var(--grau, #888); font-weight: 600; }
+.m-zaehler { font-size: 13px; font-weight: 700; white-space: nowrap; }
