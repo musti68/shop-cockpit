@@ -1151,8 +1151,8 @@ async function mengenRabattAnlegen(token, itemId, stufen) {
 
 // ---------- KI-Szenen (Google Gemini „Nano Banana“): Produktfoto in neue Szene/Perspektive setzen ----------
 const SZENEN = {
-  benutzung: 'Show the product being used by a person in a realistic everyday situation (only hands/arms visible, no face), natural soft daylight, authentic lifestyle photo.',
-  wohnraum: 'Place the product in a stylish, modern living room setting (e.g. on a wooden coffee table), warm natural light, shallow depth of field, premium lifestyle photo.',
+  benutzung: 'Show the product being used in a realistic, logical everyday situation for this kind of product (by a person with only hands/arms visible and no face, or by a pet if it is a pet product), natural soft daylight, authentic lifestyle photo.',
+  wohnraum: 'Place the product in a stylish, modern home at the spot where it is realistically used or kept (choose a sensible room and position for this kind of product – e.g. floor, shelf, desk, bathroom, car – never somewhere illogical), warm natural light, shallow depth of field, premium lifestyle photo.',
   perspektive: 'Show the same product from a different camera angle (three-quarter view from the side, slightly from above) on a clean light-grey studio background with soft shadow, professional e-commerce product photo.',
   detail: 'Close-up macro shot of the most important feature of the product (e.g. display, button or connector), studio lighting, sharp focus, blurred background.',
   studio: 'Premium hero studio shot of the product on a dark matte surface with a subtle rim light and soft reflections, high-end advertising look.',
