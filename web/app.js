@@ -774,7 +774,7 @@ function anbieten() {
     <p class="hinweis">Fotos + Stichworte → Claude schreibt den Text. Online geht's erst nach deiner Bestätigung.</p>
 
     <div class="karte"><h3>1. Fotos</h3>
-      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? '<div class="erstes" style="background:rgba(124,58,237,.85)">🤖 KI</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
+      <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? `<div class="erstes" style="background:rgba(124,58,237,.85)">${imWerbebild(b) ? '🤖 im Werbebild' : '🤖 KI'}</div>` : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
         ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
       <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
       ${angebotBilder.some(b => !b.ki && !b.serie) ? kiSzenenBox(A) : ""}
@@ -1187,7 +1187,7 @@ async function angebotAbschicken(wirklich) {
       toast(wirklich ? 'Stelle bei eBay ein …' : 'eBay prüft das Angebot …');
       r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung), kategorie: A.kategorie,
         preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
-        merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl),
+        merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: bilderFuerEbay().map(b => b.ebayUrl),
         preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
         mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,
         varianten: vari ? { namen: variZwei(A.varianten) ? A.varianten.namen.slice(0, 2) : [A.varianten.namen[0]], liste: variAktiv(A.varianten).map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[A.varianten.fotos?.[z.w0]]?.ebayUrl || '' })) } : null });

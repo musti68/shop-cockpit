@@ -154,12 +154,18 @@ function malSzene(ctx, s, img, W, text, nr) {
 }
 
 // Fotos der Reihe nach: 1 = Titelbild, 2 = Vorteile, 3 = Technische Daten, 4 = Lieferumfang, ab 5 = Szenenbilder.
+// KI-Bild mit Szene (nicht Studio/Perspektive) → wird im Werbebild verbaut und nicht noch einmal einzeln hochgeladen
+const kiSzenenBild = b => !!b.ki && !['perspektive', 'studio'].includes(b.szene);
 async function werbungMalen(groesse) {
   const quellen = angebotBilder.filter(b => !b.serie);
   if (!quellen.length) return [];
   const c = S.serie || {};
+  // Produkt-Tafeln (Titel, Vorteile, Daten, Umfang) aus eigenen Fotos bzw. sauberen KI-Studiobildern,
+  // KI-Szenen (in Benutzung, Wohnraum, Nahaufnahme, eigene Idee) werden randlose Szenenbilder mit Text
+  const produkt = quellen.filter(b => !kiSzenenBild(b)), basis = produkt.length ? produkt : quellen;
+  const szenen = [...quellen.filter(kiSzenenBild), ...produkt.filter(b => !b.ki).slice(4)].slice(0, 4);
   const cuts = {};
-  const cutVon = async i => { const b = quellen[i % quellen.length]; return cuts[i % quellen.length] || (cuts[i % quellen.length] = await freistellen(b, c.freistellen !== false, c.toleranz || 38)); };
+  const cutVon = async i => { const b = basis[i % basis.length]; return cuts[i % basis.length] || (cuts[i % basis.length] = await freistellen(b, c.freistellen !== false, c.toleranz || 38)); };
   const W = S.angebot.werbung || leereWerbung();
   const neu = (art, mal) => { const cv = document.createElement('canvas'); cv.width = cv.height = groesse; mal(cv.getContext('2d')); return { art, canvas: cv }; };
   const vort = W.vorteile.filter(v => v.titel.trim());
@@ -170,9 +176,9 @@ async function werbungMalen(groesse) {
   if (W.lieferumfang.length || W.hinweis) { const k = await cutVon(3); l.push(neu('w-umfang', ctx => malUmfang(ctx, groesse, k, W))); }
   // weitere Fotos (z. B. in Benutzung, Details) als randlose Szenenbilder mit je einem Vorteil
   const texte = vort.length ? vort : [{ titel: W.slogan || W.headline || '', text: W.unterzeile || '' }];
-  for (let i = 4; i < Math.min(quellen.length, 8); i++) {
-    const img = await bildAusB64(quellen[i]), t = texte[(i - 4) % texte.length];
-    if (t.titel) l.push(neu('w-szene' + i, ctx => malSzene(ctx, groesse, img, W, t, (i - 4) % texte.length + 1)));
+  for (let j = 0; j < szenen.length; j++) {
+    const img = await bildAusB64(szenen[j]), t = texte[j % texte.length];
+    if (t.titel) l.push(neu('w-szene' + j, ctx => malSzene(ctx, groesse, img, W, t, j % texte.length + 1)));
   }
   return l;
 }
@@ -251,11 +257,14 @@ async function kiSzenenErstellen(A) {
         x.fillStyle = '#8a6a4f'; x.fillRect(0, 0, 800, 800); x.drawImage(i, 120, 160, 560, 560); x.fillStyle = 'rgba(255,255,255,.85)'; x.font = 'bold 40px Arial'; x.fillText('Demo: ' + (a.szene || 'eigene Idee'), 30, 70);
         r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' }; }
       else r = await api('/api/ki-szene', { bild: { b64: quelle.b64, typ: quelle.typ }, szene: a.szene, eigen: a.eigen, titel: A.titel });
-      angebotBilder.push(await alsJpeg(r.b64, r.typ)); fertig++;
+      const neuB = await alsJpeg(r.b64, r.typ); neuB.szene = a.szene || 'eigen'; angebotBilder.push(neuB); fertig++;
       if (st()) st().textContent = `${fertig} von ${auftraege.length} fertig …`;
     } catch (e) { fehler = e.message; }
   }));
-  kiLaeuft = false; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
+  kiLaeuft = false; A.geprueft = null; speichern();
+  // Werbebilder gleich mit den neuen KI-Szenen neu erstellen
+  if (fertig && stilAktiv(A)) await werbungUebernehmen(true).catch(() => {});
+  if (tab === 'anbieten') anbieten();
   toast(fertig ? `${fertig} KI-Bild${fertig === 1 ? '' : 'er'} erstellt – bitte prüfen${fehler ? ' (' + fehler + ')' : ''}` : 'Keine KI-Bilder: ' + fehler);
 }
 
@@ -273,7 +282,7 @@ async function kiBildVerbessern(n, wunsch) {
     r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' };
   } else r = await api('/api/ki-szene', { bild: { b64: b.b64, typ: b.typ }, original: quelle ? { b64: quelle.b64, typ: quelle.typ } : null, aendern: wunsch, titel: A.titel, art: b.serie ? 'werbung' : 'ki' });
   const neu = await alsJpeg(r.b64, r.typ);
-  if (b.serie) { neu.serie = b.serie; neu.ki = false; } // Werbebild bleibt Werbebild
+  if (b.serie) { neu.serie = b.serie; neu.ki = false; } else neu.szene = b.szene; // Werbebild bleibt Werbebild, KI-Bild behält seine Art
   kiVorher.set(neu, kiVorher.get(b) || b);
   angebotBilder[n] = neu; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
   return neu.vorschau;
@@ -291,7 +300,7 @@ function werbungKarte(A) {
   const inp = (k, ph, max) => `<input data-w="${k}" maxlength="${max}" placeholder="${ph}" value="${esc(W[k])}">`;
   return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
-    ${an ? `<p class="hinweis">Foto 1 → Titelbild, 2 → Vorteile, 3 → Daten, 4 → Lieferumfang, ab 5 → Szenen. Shop-Name und Farben: Einstellungen. Gefällt was nicht? Werbebild oben bei den Fotos antippen → ✨ Verbessern.</p>
+    ${an ? `<p class="hinweis">Deine Fotos → Titel, Vorteile, Daten, Lieferumfang. KI-Szenen → Szenenbilder mit Text. Shop-Name und Farben: Einstellungen. Gefällt was nicht? Werbebild oben bei den Fotos antippen → ✨ Verbessern.</p>
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
     <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
       <label>Überschrift</label>${inp('headline', 'z. B. Powerbank für PS5 Controller', 40)}
@@ -337,3 +346,7 @@ function beschreibungVorschau() {
   v.innerHTML = stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung);
 }
 const stilAktiv = A => A.stilAn !== false && !!A.werbung && !!(A.werbung.headline || '').trim();
+
+// Diese Bilder gehen zu eBay: KI-Szenen, die schon in einem Werbebild stecken, nicht noch einmal einzeln
+const imWerbebild = b => kiSzenenBild(b) && stilAktiv(S.angebot) && angebotBilder.some(x => String(x.serie || '').startsWith('w-szene'));
+const bilderFuerEbay = () => angebotBilder.filter(b => !imWerbebild(b));

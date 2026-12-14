@@ -3,7 +3,7 @@
 
 function ebayVorschau() {
   const A = S.angebot, R = richtlinien || { versand: [], ruecknahme: [], zahlung: [] };
-  const bilder = angebotBilder.map(b => b.vorschau);
+  const bilder = bilderFuerEbay().map(b => b.vorschau);
   const vari = variAn(A) ? { ...variNorm(A), namen: variZwei(A.varianten) ? A.varianten.namen : [A.varianten.namen[0]], liste: variAktiv(A.varianten) } : null;
   const preise = vari ? vari.liste.map(z => +z.preis || 0).filter(p => p > 0) : [+A.preis || 0];
   const pMin = Math.min(...preise), pMax = Math.max(...preise);
