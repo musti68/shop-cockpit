@@ -715,6 +715,7 @@ async function bilderLaden() {
   } catch (e) { console.warn('Fotos nicht geladen', e); }
 }
 let richtlinien = null;
+let beschrOffen = false, katSuche = false; // nur im Speicher: aufgeklappte Felder beim Anbieten
 function leeresAngebot() {
   return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
     kategorie: '', kategorien: [], merkmale: [], kiMerkmale: [], versand: '', ruecknahme: '', zahlung: '', geprueft: null };
@@ -798,16 +799,15 @@ function anbieten() {
       <input id="a-titel" maxlength="80" value="${esc(A.titel)}">
       <label for="a-kat">Kategorie</label>
       <select id="a-kat"><option value="">${A.kategorien.length ? "– Kategorie wählen –" : "– erst ✨ KI-Vorschlag oder unten suchen –"}</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
-      <div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Andere Kategorie suchen …" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>
+      ${katSuche || !A.kategorien.length ? `<div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Kategorie suchen, z. B. Powerbank" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>` : '<button class="link-knopf" id="a-kat-andere">🔍 Andere Kategorie suchen</button>'}
       <div id="a-merkmale">${A.merkmale.length ? `<div class="zeile" style="justify-content:space-between;margin-top:14px"><label style="margin:0">Artikelmerkmale <span class="hinweis">(* = Pflicht)</span></label>${merkmaleZaehler(A)}</div>
-        <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen</button><span class="hinweis" id="a-mki-status">Mehr ausgefüllte Merkmale = öfter gefunden</span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>
+        <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen</button><span class="hinweis" id="a-mki-status"></span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>
         <label for="a-m${i}">${esc(m.name)}${m.pflicht ? ' *' : ''}</label>
         ${m.nurAuswahl ? `<select id="a-m${i}" data-merkmal="${i}"><option value=""></option>${m.werte.map(w => `<option ${w === m.wert ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>`
           : `<input id="a-m${i}" data-merkmal="${i}" value="${esc(m.wert || '')}" list="a-ml${i}"><datalist id="a-ml${i}">${m.werte.map(w => `<option value="${esc(w)}">`).join('')}</datalist>`}</div>`).join('')}</div>` : ''}</div>
-      <label for="a-beschr">Beschreibung</label>
-      <textarea id="a-beschr" style="min-height:160px">${esc(A.beschreibung)}</textarea>
-      <p class="hinweis">Lücken in [eckigen Klammern] bitte ausfüllen. Erlaubt: einfache Formatierung (&lt;b&gt;, &lt;ul&gt;, &lt;li&gt;, &lt;p&gt;).</p>
-      <div id="a-vorschau-box" class="${A.beschreibung ? '' : 'hidden'}"><label>So sieht es aus</label><div class="vorschau-html" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>
+      <div class="zeile" style="justify-content:space-between;align-items:flex-end;margin-top:14px"><label style="margin:0">Beschreibung</label><button class="btn ghost klein" id="a-beschr-knopf">${beschrOffen ? '✓ Fertig' : '✏️ Text ändern'}</button></div>
+      ${beschrOffen ? `<textarea id="a-beschr" style="min-height:160px;margin-top:6px">${esc(A.beschreibung)}</textarea>` : ''}
+      <div id="a-vorschau-box">${A.beschreibung ? '' : '<p class="hinweis">Kommt mit ✨ Vorschlag erstellen.</p>'}<div class="vorschau-html${A.beschreibung ? '' : ' hidden'}" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>
     </div>
     ${extrasKarte(A)}
     ${werbungKarte(A)}
@@ -824,9 +824,9 @@ function anbieten() {
 
     <div class="karte" id="a-pruef">${A.geprueft ? `<h3>✅ Geprüft – eBay hat nichts zu beanstanden</h3>
       <p>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b> <span class="hinweis">(Verkaufsprovision fällt erst beim Verkauf an)</span></p>
-      ${A.geprueft.hinweise.length ? `<p class="hinweis">Hinweise von eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</p>` : ''}` : '<h3>5. Prüfen & einstellen</h3><p class="hinweis">Prüfen zeigt die Gebühren – noch nichts wird eingestellt.</p>'}
+      ${A.geprueft.hinweise.length ? `<p class="hinweis">Hinweise von eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</p>` : ''}` : '<h3>5. Einstellen</h3><p class="hinweis">eBay prüft vorher alles und zeigt dir die Gebühr.</p>'}
       <p id="a-fehler" class="hidden" style="color:var(--rot);font-size:14px"></p>
-      <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn ghost" id="a-pruefen">Prüfen</button><button class="btn gruen" id="a-einstellen" ${A.geprueft ? '' : 'disabled'}>Bei eBay einstellen …</button></div>
+      <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn gruen" id="a-einstellen">Bei eBay einstellen …</button></div>
     </div>`;
   anbietenVerbinden();
   if (!R) richtlinienLaden().then(r => {
@@ -853,10 +853,10 @@ function extrasKarte(A) {
     ${vari ? '<p class="hinweis">Bei Varianten erlaubt eBay keine Preisvorschläge.</p>' : A.bo.an ? `<div class="raster2">
       <div><label for="x-bo-an">Automatisch annehmen ab €</label><input id="x-bo-an" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(A.bo.annehmen)}" placeholder="${vorschlag(0.93) ? 'z. B. ' + vorschlag(0.93) : 'leer = selbst entscheiden'}"></div>
       <div><label for="x-bo-ab">Automatisch ablehnen unter €</label><input id="x-bo-ab" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(A.bo.ablehnen)}" placeholder="${vorschlag(0.8) ? 'z. B. ' + vorschlag(0.8) : 'leer = selbst entscheiden'}"></div></div>
-      <p class="hinweis" style="margin:4px 0 0">Alles dazwischen landet bei dir unter Nachrichten zum Annehmen, Ablehnen oder Gegenangebot.</p>` : ''}
+      <p class="hinweis" style="margin:4px 0 0">Dazwischen entscheidest du selbst.</p>` : ''}
     <label class="vari-schalter"><input type="checkbox" id="x-mr" ${A.mr.an ? 'checked' : ''}> Mengenrabatt</label>
     ${A.mr.an ? `<div class="mr-stufen">${A.mr.stufen.map((s, i) => `<div><label>${i + 2}${i === 2 ? '+' : ''} Stück</label><div class="mit-einheit"><input data-mr="${i}" type="number" min="0" max="50" inputmode="numeric" value="${esc(s)}"><span>%</span></div></div>`).join('')}</div>
-      <p class="hinweis" style="margin:4px 0 0">${p && !vari ? `Käufer zahlen z. B. bei 2 Stück je ${euro(p * (1 - (+A.mr.stufen[0] || 0) / 100))}. ` : ''}0 = Stufe weglassen. Wird nach dem Einstellen bei eBay angelegt.</p>
+      <p class="hinweis" style="margin:4px 0 0">${p && !vari ? `Käufer zahlen z. B. bei 2 Stück je ${euro(p * (1 - (+A.mr.stufen[0] || 0) / 100))}. ` : ''}0 = Stufe weglassen.</p>
       ${mrRecht === false ? '<p class="hinweis" style="background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px">Für Mengenrabatt braucht die App ein neues eBay-Recht: Einstellungen → „eBay-Konto verbinden“ einmal ausführen.</p>' : ''}` : ''}
   </div>`;
 }
@@ -915,7 +915,7 @@ function preisVorschlagBox(A) {
     <details style="margin-top:8px"><summary class="hinweis" style="cursor:pointer">Vergleichsangebote ansehen</summary>
       ${(p.beispiele || []).map(b => `<a class="pv-bsp" href="${esc(b.link)}" target="_blank" rel="noopener">${b.bild ? `<img src="${esc(b.bild)}" alt="">` : ''}<span>${esc(b.titel)}</span><b>${euro(b.gesamt)}</b></a>`).join('')}
     </details>
-    <p class="hinweis" style="margin:6px 0 0">Preise inkl. Versand. Bietest du gratis Versand an, kannst du ungefähr diesen Preis nehmen.</p></div>`;
+    <p class="hinweis" style="margin:6px 0 0">Preise inkl. Versand.</p></div>`;
 }
 var preisLaeuft = false;
 async function preisVorschlagLaden() {
@@ -998,7 +998,7 @@ function variantenKarte(A) {
     <datalist id="vari-namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <h4 class="vari-h" style="margin-top:0">Eigenschaften</h4>${eig(0)}${(V.namen[0] || '').trim() ? eig(1) : ''}
     ${fotos}${tabelle}
-    <p class="hinweis" style="margin-bottom:0">Mehrere Werte mit Komma trennen. Haken weg = diese Kombination nicht anbieten. Nicht jede eBay-Kategorie erlaubt Varianten – „Prüfen“ zeigt das.</p>
+    <p class="hinweis" style="margin-bottom:0">Mehrere Werte mit Komma trennen. Haken weg = diese Kombination nicht anbieten. Nicht jede Kategorie erlaubt Varianten – eBay meldet das beim Einstellen.</p>
   </div>`;
 }
 function variantenVerbinden(A) {
@@ -1055,16 +1055,18 @@ function anbietenVerbinden() {
   feld('a-titel', 'titel', el => { document.getElementById('a-titel-z').textContent = el.value.length + '/80'; });
   feld('a-beschr', 'beschreibung', el => {
     beschreibungVorschau();
-    document.getElementById('a-vorschau-box').classList.toggle('hidden', !el.value.trim());
+    document.getElementById('a-vorschau').classList.toggle('hidden', !el.value.trim());
   });
   feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz');
   $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); });
   const kat = document.getElementById('a-kat');
   kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
-  document.getElementById('a-kat-los').onclick = async () => {
+  document.getElementById('a-beschr-knopf').onclick = () => { beschrOffen = !beschrOffen; anbieten(); if (beschrOffen) document.getElementById('a-beschr')?.focus(); };
+  const ka = document.getElementById('a-kat-andere'); if (ka) ka.onclick = () => { katSuche = true; anbieten(); document.getElementById('a-kat-suche')?.focus(); };
+  const kl = document.getElementById('a-kat-los'); if (kl) kl.onclick = async () => {
     const q = document.getElementById('a-kat-suche').value.trim() || A.titel;
     if (!q) return toast('Bitte einen Suchbegriff eingeben');
-    try { A.kategorien = await kategorienSuchen(q); A.kategorie = A.kategorien[0]?.id || ''; speichern(); await merkmaleLaden(); if (!A.kategorien.length) toast('Keine Kategorie gefunden'); }
+    try { A.kategorien = await kategorienSuchen(q); A.kategorie = A.kategorien[0]?.id || ''; katSuche = !A.kategorien.length; speichern(); await merkmaleLaden(); if (!A.kategorien.length) toast('Keine Kategorie gefunden'); }
     catch (e) { toast('Suche fehlgeschlagen: ' + e.message); }
   };
   const fi = document.getElementById('a-fotos');
@@ -1075,18 +1077,20 @@ function anbietenVerbinden() {
   $inhalt.querySelectorAll('[data-foto-weg]').forEach(b => b.onclick = () => { angebotBilder.splice(+b.dataset.fotoWeg, 1); A.geprueft = null; anbieten(); });
   document.getElementById('a-neu').onclick = () => bestaetigen('Alle Eingaben und Fotos verwerfen und neu anfangen?', '', () => { angebotBilder = []; S.angebot = leeresAngebot(); S.serie = null; speichern(); anbieten(); });
   document.getElementById('a-ki').onclick = kiVorschlag;
-  document.getElementById('a-pruefen').onclick = () => angebotAbschicken(false);
   document.getElementById('a-ev').onclick = ebayVorschau;
-  document.getElementById('a-einstellen').onclick = () => {
-    const k = A.kategorien.find(x => x.id === A.kategorie);
-    bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
+  // Ein Knopf: erst prüft eBay (Gebühren), dann Bestätigung, dann einstellen
+  document.getElementById('a-einstellen').onclick = async () => {
+    if (!S.angebot.geprueft) { await angebotAbschicken(false); if (!S.angebot.geprueft) return; }
+    const A = S.angebot, k = A.kategorien.find(x => x.id === A.kategorie);
+    bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.<br>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b>${A.geprueft.hinweise.length ? `<br><span class="hinweis">eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</span>` : ''}`,
       `${A.titel}\n${variAn(A) ? `${variAktiv(A.varianten).length} Varianten: ${variAktiv(A.varianten).map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
   };
 }
 function pruefKnopf() {
-  const b = document.getElementById('a-einstellen'); if (b) b.disabled = !S.angebot.geprueft;
+  // Einstellen-Knopf ist immer aktiv (prüft bei Bedarf selbst) – hier nur den alten „Geprüft“-Kopf zurücksetzen
+  const h = document.querySelector('#a-pruef h3'); if (h && !S.angebot.geprueft && h.textContent.startsWith('✅')) { h.textContent = '5. Einstellen'; }
 }
 
 async function kategorienSuchen(q) {
@@ -1165,7 +1169,7 @@ async function angebotAbschicken(wirklich) {
   const fehlerZeigen = t => { const f = document.getElementById('a-fehler'); if (f) { f.textContent = t; f.classList.toggle('hidden', !t); } };
   fehlerZeigen('');
   if (fehlt.length) return fehlerZeigen('Bitte noch ausfüllen: ' + fehlt.join(', '));
-  const kn = [document.getElementById('a-pruefen'), document.getElementById('a-einstellen')]; kn.forEach(b => b.disabled = true);
+  const kn = [document.getElementById('a-einstellen')]; kn.forEach(b => b && (b.disabled = true));
   try {
     let r;
     if (!live()) {
@@ -1402,6 +1406,10 @@ function einstellungen() {
       <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
+    <div class="karte"><h3>✨ Werbebilder</h3>
+      <div class="raster2"><div><label for="e-marke" style="margin-top:0">Shop-Name (oben auf jedem Bild)</label><input id="e-marke" maxlength="24" value="${esc(e.marke || '')}" placeholder="z. B. MK Store"></div>
+      <div><label style="margin-top:0">Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
+    </div>
     <div class="karte"><h3>📦 Bestand</h3>
       <label style="margin-top:0">Standard-Mindestbestand (darunter gibt es eine Warnung)</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
     </div>
@@ -1414,7 +1422,9 @@ function einstellungen() {
     $inhalt.querySelectorAll('[data-design]').forEach(x => x.classList.toggle('aktiv', x === b));
   });
   m.onchange = () => { sp('modus', m.value); richtlinien = null; lf.classList.toggle('hidden', m.value !== 'live'); S.gesehen = null; S.neu = []; if (m.value === 'demo') { S.daten = demoDaten(); pruefeBestellungen(); } speichern(); zeichnenKopf(); };
-  document.getElementById('e-url').onchange = ev => sp('workerUrl', ev.target.value.trim());
+  document.getElementById('e-marke').oninput = ev => sp('marke', ev.target.value);
+  $inhalt.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { sp('stil', b.dataset.stil); $inhalt.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); });
+  document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
   document.getElementById('e-bewertung').onchange = async ev => {

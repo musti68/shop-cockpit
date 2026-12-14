@@ -217,11 +217,11 @@ function kiSzenenBox(A) {
   const K = A.ki;
   if (live() && kiBilderOk === false) return `<div class="ki-box"><b>🤖 KI-Szenen</b><p class="hinweis" style="margin:6px 0 0">Noch nicht eingerichtet: Es fehlt der Google-Schlüssel (GEMINI_API_KEY) bei Cloudflare.</p></div>`;
   return `<div class="ki-box"><b>🤖 KI-Szenen aus deinem Foto</b>
-    <p class="hinweis" style="margin:4px 0 8px">Google erstellt aus Foto 1 neue Bilder – z. B. wie das Produkt benutzt wird. Sie landen bei deinen Fotos und werden für die Werbebilder genutzt.</p>
+    <p class="hinweis" style="margin:4px 0 8px">Google macht aus Foto 1 neue Szenen-Bilder.</p>
     <div class="ki-wahl">${KI_SZENEN.map(([k, t]) => `<label><input type="checkbox" data-ki="${k}" ${K.wahl.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
     <input id="ki-eigen" maxlength="200" placeholder="Eigene Idee (optional), z. B. Controller liegt neben PS5 auf dem Schreibtisch" value="${esc(K.eigen)}" style="margin-top:8px">
     <div class="zeile" style="margin-top:8px"><button class="btn" id="ki-los" ${kiLaeuft ? 'disabled' : ''}>🤖 KI-Bilder erstellen</button><span class="hinweis" id="ki-status">ca. 4–15 Cent je Bild</span></div>
-    <p class="hinweis" style="margin:6px 0 0">⚠️ Die KI kann Details falsch darstellen. Bitte jedes Bild prüfen und unpassende mit ✕ löschen – Käufer müssen genau das bekommen, was zu sehen ist.</p></div>`;
+    <p class="hinweis" style="margin:6px 0 0">⚠️ Jedes KI-Bild prüfen – Unpassendes mit ✕ löschen.</p></div>`;
 }
 function kiSzenenVerbinden(A) {
   const K = A.ki; if (!K) return;
@@ -266,9 +266,7 @@ function werbungKarte(A) {
   const inp = (k, ph, max) => `<input data-w="${k}" maxlength="${max}" placeholder="${ph}" value="${esc(W[k])}">`;
   return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
-    ${an ? `<p class="hinweis"><b>Tipp für Profi-Bilder:</b> mehrere Fotos aus verschiedenen Blickwinkeln machen. Foto 1 → Titelbild, 2 → Vorteile, 3 → Technische Daten, 4 → Lieferumfang, ab Foto 5 (z. B. <b>Produkt in Benutzung</b>, Details) → randlose Szenenbilder mit Text. Texte füllt „✨ Vorschlag erstellen“ automatisch.</p>
-    <div class="raster2"><div><label for="w-marke">Shop-Name (oben auf jedem Bild)</label><input id="w-marke" maxlength="24" value="${esc(S.einst.marke || '')}" placeholder="z. B. MK Store"></div>
-      <div><label>Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
+    ${an ? `<p class="hinweis">Foto 1 → Titelbild, 2 → Vorteile, 3 → Daten, 4 → Lieferumfang, ab 5 → Szenen. Shop-Name und Farben: Einstellungen.</p>
     ${kiSzenenBox(A)}
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
     <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
@@ -292,8 +290,8 @@ function werbungVerbinden(A) {
   const neu = () => { A.geprueft = null; speichern(); clearTimeout(werbungTimer); werbungTimer = setTimeout(() => { werbungVorschau(); beschreibungVorschau(); }, 300); };
   $('w-an').onchange = e => { A.stilAn = e.target.checked; A.geprueft = null; speichern(); anbieten(); };
   if (A.stilAn === false) return;
-  $('w-marke').oninput = e => { S.einst.marke = e.target.value; neu(); };
-  document.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { S.einst.stil = b.dataset.stil; document.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); neu(); });
+
+
   document.querySelectorAll('[data-w]').forEach(el => el.oninput = () => { W[el.dataset.w] = el.value; neu(); });
   document.querySelectorAll('[data-wb]').forEach(el => el.oninput = () => { W.badges[+el.dataset.wb] = el.value; neu(); });
   document.querySelectorAll('[data-wv]').forEach(el => el.oninput = () => { W.vorteile[+el.dataset.wv][el.dataset.k] = el.value; neu(); });
