@@ -1260,6 +1260,7 @@ Regeln:
 - Nutze nur, was auf den Fotos zu sehen ist oder in den Angaben steht. Erfinde keine technischen Daten, Maße, Mengen oder Garantien. Fehlt etwas Wichtiges, schreibe eine Lücke in eckigen Klammern, z. B. [Maße eintragen].
 - Keine Aussagen zu Versand, Zahlung oder Rücknahme (das regelt eBay über die Richtlinien des Verkäufers).
 - suchbegriff: 2–5 Wörter, die die Produktart beschreiben, um die passende eBay-Kategorie zu finden.
+- stueckzahl: Anzahl verfügbarer Exemplare, NUR wenn der Händler sie in seinen Angaben nennt (z. B. „10 Stück“, „Menge 5“, „habe 3 davon“, „x20“); sonst 0. Nicht mit Packungsinhalt verwechseln (z. B. „2er-Set“ = 1 Stück).
 - varianten: Nur wenn der Händler in seinen Angaben ausdrücklich mehrere Ausführungen nennt (z. B. „in Schwarz, Weiß und Blau“, „Größen S–XL“): je Eigenschaft name (z. B. „Farbe“, „Größe“) und alle Werte einzeln ausgeschrieben (S–XL → S, M, L, XL). Höchstens 2 Eigenschaften. Sonst leere Liste.
 - merkmale: typische eBay-Artikelmerkmale (z. B. Marke, Modell, Produktart, Farbe, Material, Größe), nur wenn sie erkennbar oder angegeben sind. Unbekannte Marke: „Markenlos“ nur, wenn klar keine Marke erkennbar ist.
 - eigenschaften: 3–5 der wichtigsten sichtbaren Produktmerkmale als sehr kurze Stichworte (höchstens 4 Wörter, z. B. „USB-C-Anschluss“), für Beschriftungen auf einem Produktbild.
@@ -1276,10 +1277,11 @@ Regeln:
   const inhalt = (b.bilder || []).slice(0, 4).map(bi => ({ type: 'image', source: { type: 'base64', media_type: bi.typ || 'image/jpeg', data: bi.b64 } }));
   inhalt.push({ type: 'text', text: `Angaben des Verkäufers:\n<angaben>\n${String(b.angaben || '').slice(0, 3000)}\n</angaben>\nZustand: ${zustand}\nPreis: ${b.preis ? b.preis + ' €' : 'nicht angegeben'}\n\nErstelle den Angebotsentwurf.` });
   const schema = {
-    type: 'object', additionalProperties: false, required: ['titel', 'beschreibung', 'suchbegriff', 'merkmale', 'eigenschaften', 'werbung', 'varianten'],
+    type: 'object', additionalProperties: false, required: ['titel', 'beschreibung', 'suchbegriff', 'merkmale', 'eigenschaften', 'werbung', 'varianten', 'stueckzahl'],
     properties: {
       titel: { type: 'string' }, beschreibung: { type: 'string' }, suchbegriff: { type: 'string' },
       eigenschaften: { type: 'array', items: { type: 'string' } },
+      stueckzahl: { type: 'integer' },
       varianten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'werte'], properties: { name: { type: 'string' }, werte: { type: 'array', items: { type: 'string' } } } } },
       merkmale: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'wert'], properties: { name: { type: 'string' }, wert: { type: 'string' } } } },
       werbung: { type: 'object', additionalProperties: false, required: ['headline', 'unterzeile', 'badges', 'vorteile', 'slogan', 'daten', 'lieferumfang', 'hinweis'],

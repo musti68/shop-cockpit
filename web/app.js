@@ -1141,6 +1141,8 @@ async function kiVorschlag(auto) {
           slogan: 'Einfach weiterspielen', daten: [{ name: 'Kapazität', wert: '1.800 mAh' }, { name: 'Anschluss', wert: 'USB-C' }, { name: 'Farbe', wert: 'Weiß' }],
           lieferumfang: ['1× Powerbank', '1× USB-C-Kabel'], hinweis: 'Controller nicht im Lieferumfang' } };
     } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
+    if (+e.stueckzahl > 0) A.menge = String(Math.min(9999, Math.round(+e.stueckzahl)));
+    else { const m = (A.angaben || '').match(/(\d+)\s*(?:stück|stk\.?|exemplare)/i) || (A.angaben || '').match(/(?:menge|anzahl|stückzahl|bestand)\s*:?\s*(\d+)/i); if (m && +m[1] > 0) A.menge = String(+m[1]); }
     Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung), suchbegriff: e.suchbegriff || '', preisVorschlag: null });
     // KI hat Ausführungen erkannt (z. B. Farben/Größen) → Varianten wie bei eBay vorbelegen
     if ((e.varianten || []).length && e.varianten.reduce((n, v) => n * v.werte.length, 1) >= 2 && !variAn(A)) {
