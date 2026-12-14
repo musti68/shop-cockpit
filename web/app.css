@@ -489,3 +489,9 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 #inhalt .fotos .foto img { -webkit-user-drag: none; pointer-events: auto; }
 .foto-platz { opacity: .25; outline: 2px dashed var(--blau); }
 .foto-geist { position: fixed; z-index: 1200; margin: 0; pointer-events: none; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); transition: transform .03s; }
+/* Alles automatisch */
+.auto-box { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(31, 184, 102, .1); border: 1px solid rgba(31, 184, 102, .35); }
+.auto-box.fehler { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .45); }
+.auto-text { font-weight: 600; font-size: 14px; }
+.auto-balken { height: 8px; border-radius: 6px; background: rgba(127, 127, 127, .2); margin-top: 8px; overflow: hidden; }
+.auto-balken i { display: block; height: 100%; background: var(--gruen); border-radius: 6px; transition: width .4s; }

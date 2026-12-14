@@ -141,7 +141,7 @@ document.addEventListener('click', e => {
   const alle = [...box.querySelectorAll('.foto img, canvas, :scope > img')];
   // Fotos des Angebots: KI-Bilder lassen sich dort nachbessern
   const extra = box.querySelector('[data-foto-weg]') && typeof kiBildVerbessern === 'function' ? {
-    istKi: n => !!(angebotBilder[n]?.ki || angebotBilder[n]?.serie),
+    istKi: n => !!angebotBilder[n], // alle Fotos lassen sich verbessern
     verbessern: kiBildVerbessern,
     zurueck: kiBildZurueck,
   } : null;

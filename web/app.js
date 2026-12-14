@@ -792,7 +792,10 @@ function anbieten() {
       <div id="a-preisvorschlag">${preisVorschlagBox(A)}</div>
       <label class="vari-schalter"><input type="checkbox" id="a-vari" ${variAn(A) ? 'checked' : ''}> Mehrere Varianten (z. B. Farben oder Größen)</label>
       ${variAn(A) ? variantenKarte(A) : ''}
-      <div class="zeile" style="margin-top:12px"><button class="btn" id="a-ki">✨ Vorschlag erstellen</button><span class="hinweis" id="a-ki-status"></span></div>
+      <div class="zeile" style="margin-top:12px"><button class="btn gruen" id="a-auto">🚀 Alles automatisch</button><button class="btn ghost" id="a-ki">✨ Nur Text</button></div>
+      <span class="hinweis" id="a-ki-status"></span>
+      <div id="auto-stand">${autoBox()}</div>
+      <p class="hinweis" style="margin:6px 0 0">🚀 = Text, Preis, KI-Bilder, Werbebilder, Versand und eBay-Prüfung in einem Rutsch. Eingestellt wird erst nach deinem OK.</p>
     </div>
 
     <div class="karte"><h3>3. Angebot</h3>
@@ -1080,6 +1083,7 @@ function anbietenVerbinden() {
   $inhalt.querySelectorAll('[data-foto-weg]').forEach(b => b.onclick = () => { angebotBilder.splice(+b.dataset.fotoWeg, 1); A.geprueft = null; anbieten(); });
   document.getElementById('a-neu').onclick = () => bestaetigen('Alle Eingaben und Fotos verwerfen und neu anfangen?', '', () => { angebotBilder = []; S.angebot = leeresAngebot(); S.serie = null; speichern(); anbieten(); });
   document.getElementById('a-ki').onclick = kiVorschlag;
+  document.getElementById('a-auto').onclick = allesAutomatisch;
   document.getElementById('a-ev').onclick = ebayVorschau;
   // Ein Knopf: erst prüft eBay (Gebühren), dann Bestätigung, dann einstellen
   document.getElementById('a-einstellen').onclick = async () => {
@@ -1117,12 +1121,13 @@ async function merkmaleLaden() {
   A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
 }
 
-async function kiVorschlag() {
+async function kiVorschlag(auto) {
+  auto = auto === true; // true = Teil von „Alles automatisch“ (ohne Rückfrage, wartet auf alles)
   const A = S.angebot;
   if (!angebotBilder.length && !A.angaben.trim()) return toast('Bitte zuerst Fotos hinzufügen oder Stichworte eingeben');
   const knopf = document.getElementById('a-ki'), status = document.getElementById('a-ki-status');
-  if (A.titel || A.beschreibung) { if (!confirm('Titel und Beschreibung durch einen neuen Vorschlag ersetzen?')) return; }
-  knopf.disabled = true; status.textContent = 'Claude schaut sich deine Fotos an … (dauert etwa 10–30 Sekunden)';
+  if (!auto && (A.titel || A.beschreibung)) { if (!confirm('Titel und Beschreibung durch einen neuen Vorschlag ersetzen?')) return; }
+  if (knopf) knopf.disabled = true; if (status) status.textContent = 'Claude schaut sich deine Fotos an … (dauert etwa 10–30 Sekunden)';
   try {
     let e;
     if (!live()) {
@@ -1142,14 +1147,77 @@ async function kiVorschlag() {
       A.varianten = { an: true, namen: [e.varianten[0].name, e.varianten[1]?.name || ''], werte: [e.varianten[0].werte, e.varianten[1]?.werte || []], fotos: {}, liste: [] };
       variSync(A);
     }
-    speichern(); toast('Vorschlag erstellt – bitte prüfen');
+    speichern(); if (!auto) toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
+    if (auto) { await Promise.all([preisVorschlagLaden(), merkmaleKi(true)]); return true; }
     preisVorschlagLaden();
     merkmaleKi(true);
     if (A.stilAn !== false && angebotBilder.some(b => !b.serie)) await werbungUebernehmen(true).catch(() => {});
-  } catch (err) { toast('Kein Vorschlag: ' + err.message); knopf.disabled = false; status.textContent = ''; }
+  } catch (err) { if (auto) throw err; toast('Kein Vorschlag: ' + err.message); if (knopf) knopf.disabled = false; if (status) status.textContent = ''; }
 }
 
+
+// ---------- „Alles automatisch“: Foto + Stichworte → fertiges, von eBay geprüftes Angebot (Einstellen bestätigt der Nutzer) ----------
+let autoStand = null; // { nr, text, fehler } – nur im Speicher
+const AUTO_SCHRITTE = 6;
+function autoBox() {
+  if (!autoStand) return '';
+  const p = Math.round(100 * Math.min(autoStand.nr, AUTO_SCHRITTE) / AUTO_SCHRITTE);
+  return `<div class="auto-box${autoStand.fehler ? ' fehler' : ''}"><div class="auto-text">${autoStand.fertig ? '✅' : autoStand.fehler ? '⚠️' : '⏳'} ${esc(autoStand.text)}</div>
+    ${autoStand.fertig || autoStand.fehler ? '' : `<div class="auto-balken"><i style="width:${p}%"></i></div><div class="hinweis" style="margin:4px 0 0">Schritt ${autoStand.nr} von ${AUTO_SCHRITTE} – App bitte offen lassen</div>`}</div>`;
+}
+function autoZeigen(nr, text, extra = {}) {
+  autoStand = { nr, text, ...extra };
+  const el = document.getElementById('auto-stand'); if (el) el.innerHTML = autoBox();
+}
+async function allesAutomatisch() {
+  const A = S.angebot;
+  if (autoStand && !autoStand.fertig && !autoStand.fehler) return;
+  if (!angebotBilder.some(b => !b.serie)) return toast('Bitte zuerst ein Foto hinzufügen');
+  if ((A.titel || A.beschreibung) && !confirm('Alles neu automatisch erstellen? Titel, Beschreibung und Werbebilder werden ersetzt.')) return;
+  try {
+    // 1) Text, Kategorie, Merkmale (+ Preisvorschlag läuft mit)
+    autoZeigen(1, 'Claude schreibt Titel, Beschreibung und sucht die Kategorie …');
+    await kiVorschlag(true);
+    // 2) Preis aus dem Preisvorschlag übernehmen, wenn noch keiner drin steht
+    autoZeigen(2, 'Preis festlegen …');
+    const pv = A.preisVorschlag || {};
+    if (pv.normal > 0) {
+      if (variAn(A)) A.varianten.liste.forEach(z => { if (!(+z.preis > 0)) z.preis = String(pv.normal); });
+      else if (!(+A.preis > 0)) A.preis = String(pv.normal);
+    }
+    speichern();
+    // 3) KI-Bilder (Freisteller, In Benutzung, Perspektive, Nahaufnahme) – daraus entstehen die Werbebilder
+    if (!(live() && kiBilderOk === false) && !angebotBilder.some(b => b.ki)) {
+      autoZeigen(3, 'Google erstellt KI-Bilder … (ca. 20–40 Sekunden)');
+      A.ki = { ...(A.ki || {}), wahl: ['freisteller', 'benutzung', 'perspektive', 'detail'], eigen: (A.ki || {}).eigen || '' };
+      await kiSzenenErstellen(A);
+    }
+    // 4) Werbebilder (falls nicht schon mit den KI-Bildern erstellt)
+    autoZeigen(4, 'Werbebilder gestalten …');
+    if (A.stilAn !== false && !angebotBilder.some(b => String(b.serie || '').startsWith('w-'))) await werbungUebernehmen(true).catch(() => {});
+    // 5) Versand, Rücknahme, Zahlung: Standard-Richtlinien
+    autoZeigen(5, 'Versand und Zahlung eintragen …');
+    const R = await richtlinienLaden();
+    const std = l => (l.find(p => p.standard) || l[0] || {}).id || '';
+    if (!A.versand) A.versand = std(R.versand); if (!A.ruecknahme) A.ruecknahme = std(R.ruecknahme); if (!A.zahlung) A.zahlung = std(R.zahlung);
+    speichern();
+    // 6) eBay prüft alles (nichts wird eingestellt)
+    autoZeigen(6, 'eBay prüft das Angebot …');
+    anbieten();
+    await angebotAbschicken(false);
+    if (!S.angebot.geprueft) {
+      const f = document.getElementById('a-fehler')?.textContent || 'Bitte die markierten Angaben ergänzen.';
+      autoZeigen(6, 'Fast fertig – ' + f, { fehler: true });
+      document.getElementById('a-pruef')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    autoZeigen(AUTO_SCHRITTE, `Fertig! Einstellgebühr ${euro(S.angebot.geprueft.einstellgebuehr)}. Bitte kurz ansehen und dann „Bei eBay einstellen“ tippen.`, { fertig: true });
+    ebayVorschau();
+  } catch (e) {
+    autoZeigen(autoStand ? autoStand.nr : 1, 'Abgebrochen: ' + e.message, { fehler: true });
+  }
+}
 async function angebotAbschicken(wirklich) {
   const A = S.angebot;
   const fehlt = [];
