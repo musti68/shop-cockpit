@@ -136,7 +136,7 @@ function bildGross(quellen, start, extra) {
 // Jedes Foto/Werbebild in einer Foto-Liste ist antippbar (Fotos oben, Werbebild-Vorschau)
 document.addEventListener('click', e => {
   const t = e.target.closest('.fotos .foto img, #w-vorschau canvas, #w-vorschau img');
-  if (!t || e.target.closest('button')) return;
+  if (!t || e.target.closest('button') || fotoGezogen) return;
   const box = t.closest('.fotos, #w-vorschau');
   const alle = [...box.querySelectorAll('.foto img, canvas, :scope > img')];
   // Fotos des Angebots: KI-Bilder lassen sich dort nachbessern
@@ -147,3 +147,55 @@ document.addEventListener('click', e => {
   } : null;
   bildGross(alle.map(x => x.tagName === 'CANVAS' ? x.toDataURL('image/jpeg', 0.9) : x.src), alle.indexOf(t), extra);
 });
+
+// ---------- Fotos sortieren: gedrückt halten (kurz) und an die neue Stelle ziehen ----------
+let fotoGezogen = false; // verhindert, dass nach dem Ziehen die Großansicht aufgeht
+function fotosSortierbar(A) {
+  const liste = document.querySelector('#inhalt .fotos');
+  if (!liste) return;
+  liste.querySelectorAll('.foto').forEach((f, nr) => {
+    f.dataset.nr = nr; f.querySelectorAll('img').forEach(i => { i.draggable = false; });
+    f.onpointerdown = e => {
+      if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const x0 = e.clientX, y0 = e.clientY;
+      let ziehen = false, geist = null;
+      const halten = setTimeout(() => {
+        ziehen = true; fotoGezogen = true;
+        if (navigator.vibrate) navigator.vibrate(20);
+        const r = f.getBoundingClientRect();
+        geist = f.cloneNode(true); geist.classList.add('foto-geist');
+        Object.assign(geist.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+        document.body.appendChild(geist); f.classList.add('foto-platz');
+      }, 250);
+      const stopTouch = ev => { if (ziehen) ev.preventDefault(); };
+      const bewegen = ev => {
+        if (!ziehen) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) ende(true); return; }
+        geist.style.transform = `translate(${ev.clientX - x0}px, ${ev.clientY - y0}px) scale(1.08)`;
+        const ziel = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('#inhalt .fotos .foto');
+        if (ziel && ziel !== f && ziel.parentNode === f.parentNode) {
+          const r = ziel.getBoundingClientRect(), danach = ev.clientX > r.left + r.width / 2;
+          f.parentNode.insertBefore(f, danach ? ziel.nextSibling : ziel);
+        }
+      };
+      const ende = abbruch => {
+        clearTimeout(halten);
+        document.removeEventListener('pointermove', bewegen); document.removeEventListener('pointerup', los); document.removeEventListener('pointercancel', los);
+        document.removeEventListener('touchmove', stopTouch);
+        if (geist) geist.remove(); f.classList.remove('foto-platz');
+        if (!ziehen || abbruch === true || !f.isConnected) { setTimeout(() => { fotoGezogen = false; }, 50); return; }
+        // neue Reihenfolge übernehmen (auch Foto-Zuordnung der Varianten mitziehen)
+        const neu = [...liste.querySelectorAll('.foto')].map(x => +x.dataset.nr);
+        if (neu.every((alt, i) => alt === i)) { setTimeout(() => { fotoGezogen = false; }, 50); return; }
+        angebotBilder = neu.map(alt => angebotBilder[alt]);
+        const V = A.varianten;
+        if (V && V.fotos) for (const k of Object.keys(V.fotos)) V.fotos[k] = neu.indexOf(V.fotos[k]);
+        A.geprueft = null; speichern(); anbieten();
+        setTimeout(() => { fotoGezogen = false; }, 50);
+      };
+      const los = () => ende(false);
+      document.addEventListener('pointermove', bewegen); document.addEventListener('pointerup', los); document.addEventListener('pointercancel', los);
+      document.addEventListener('touchmove', stopTouch, { passive: false });
+    };
+    f.oncontextmenu = e => e.preventDefault(); // kein Menü beim langen Drücken
+  });
+}

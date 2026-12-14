@@ -776,7 +776,7 @@ function anbieten() {
     <div class="karte"><h3>1. Fotos</h3>
       <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? `<div class="erstes" style="background:rgba(124,58,237,.85)">${imWerbebild(b) ? '🤖 im Werbebild' : '🤖 KI'}</div>` : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
         ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
-      <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
+      <p class="hinweis">Das erste ist das Hauptfoto. <b>Reihenfolge ändern:</b> Foto gedrückt halten und ziehen.</p>
       ${angebotBilder.some(b => !b.ki && !b.serie) ? kiSzenenBox(A) : ""}
     </div>
 
@@ -1076,6 +1076,7 @@ function anbietenVerbinden() {
     for (const d of [...fi.files].slice(0, 12 - angebotBilder.length)) { try { angebotBilder.push(await fotoLaden(d)); } catch (e) { toast(e.message); } }
     A.geprueft = null; anbieten();
   };
+  fotosSortierbar(A);
   $inhalt.querySelectorAll('[data-foto-weg]').forEach(b => b.onclick = () => { angebotBilder.splice(+b.dataset.fotoWeg, 1); A.geprueft = null; anbieten(); });
   document.getElementById('a-neu').onclick = () => bestaetigen('Alle Eingaben und Fotos verwerfen und neu anfangen?', '', () => { angebotBilder = []; S.angebot = leeresAngebot(); S.serie = null; speichern(); anbieten(); });
   document.getElementById('a-ki').onclick = kiVorschlag;
