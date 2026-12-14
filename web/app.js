@@ -960,6 +960,7 @@ function variNorm(A) {
   if (!V.liste) V.liste = [];
   if (!V.werte) V.werte = [0, 1].map(i => [...new Set(V.liste.map(z => String((i ? z.w1 : z.w0) || '').trim()).filter(Boolean))]);
   if (!V.fotos) { V.fotos = {}; V.liste.forEach(z => { if (+z.foto >= 0 && z.w0 && V.fotos[z.w0] == null) V.fotos[z.w0] = +z.foto; }); }
+  for (const k of Object.keys(V.fotos)) { const v = V.fotos[k]; V.fotos[k] = (Array.isArray(v) ? v : [v]).map(Number).filter(n => n >= 0); if (!V.fotos[k].length) delete V.fotos[k]; } // mehrere Fotos je Wert
   return V;
 }
 // Alle Kombinationen bilden – Preis/Stück/Art.-Nr. vorhandener Kombinationen bleiben erhalten
@@ -986,8 +987,8 @@ function variantenKarte(A) {
         ${vor.length ? `<div class="vari-vor">${vor.map(w => `<button data-wneu="${i}" data-w="${esc(w)}">+ ${esc(w)}</button>`).join('')}</div>` : ''}` : ''}
     </div>`;
   };
-  const fotos = angebotBilder.length && V.werte[0].length ? `<h4 class="vari-h">Foto je ${esc(V.namen[0])}</h4>
-    ${V.werte[0].map(w => `<div class="vari-foto"><span>${esc(w)}</span><div class="vari-thumbs">${angebotBilder.map((b, j) => `<button data-vfoto="${esc(w)}" data-j="${j}" class="${V.fotos[w] === j ? 'aktiv' : ''}" aria-label="Foto ${j + 1} für ${esc(w)}"><img src="${b.vorschau}" alt=""></button>`).join('')}</div></div>`).join('')}` : '';
+  const fotos = angebotBilder.length && V.werte[0].length ? `<h4 class="vari-h">Fotos je ${esc(V.namen[0])}</h4><p class="hinweis" style="margin:0 0 6px">Mehrere antippen möglich – die Zahl zeigt die Reihenfolge.</p>
+    ${V.werte[0].map(w => `<div class="vari-foto"><span>${esc(w)}</span><div class="vari-thumbs">${angebotBilder.map((b, j) => `<button data-vfoto="${esc(w)}" data-j="${j}" class="${(V.fotos[w] || []).includes(j) ? 'aktiv' : ''}" aria-label="Foto ${j + 1} für ${esc(w)}"><img src="${b.vorschau}" alt="">${(V.fotos[w] || []).includes(j) ? `<i class="vari-nr">${V.fotos[w].indexOf(j) + 1}</i>` : ''}</button>`).join('')}</div></div>`).join('')}` : '';
   const aktiv = variAktiv(V).length;
   const tabelle = V.liste.length ? `<h4 class="vari-h">Preis &amp; Menge – ${aktiv} von ${V.liste.length} Kombinationen</h4>
     <div class="vari-alle"><input id="v-ap" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Preis €"><input id="v-am" type="number" min="0" inputmode="numeric" placeholder="Stück"><button class="btn ghost klein" id="v-alle">Für alle</button></div>
@@ -1033,7 +1034,9 @@ function variantenVerbinden(A) {
   $inhalt.querySelectorAll('[data-wweg]').forEach(b => b.onclick = () => { const [i, j] = b.dataset.wweg.split(':').map(Number); delete V.fotos[V.werte[i][j]]; V.werte[i].splice(j, 1); neu(); });
   $inhalt.querySelectorAll('[data-vfoto]').forEach(b => b.onclick = () => {
     const w = b.dataset.vfoto, j = +b.dataset.j;
-    if (V.fotos[w] === j) delete V.fotos[w]; else V.fotos[w] = j;
+    const l = V.fotos[w] || (V.fotos[w] = []), p = l.indexOf(j);
+    if (p >= 0) l.splice(p, 1); else if (l.length < 12) l.push(j); else toast('Höchstens 12 Fotos je Variante');
+    if (!l.length) delete V.fotos[w];
     A.geprueft = null; speichern(); anbieten();
   });
   $inhalt.querySelectorAll('[data-vaus]').forEach(c => c.onchange = () => { V.liste[+c.dataset.vaus].aus = !c.checked; A.geprueft = null; speichern(); anbieten(); });
@@ -1261,7 +1264,7 @@ async function angebotAbschicken(wirklich) {
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: bilderFuerEbay().map(b => b.ebayUrl),
         preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
         mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,
-        varianten: vari ? { namen: variZwei(A.varianten) ? A.varianten.namen.slice(0, 2) : [A.varianten.namen[0]], liste: variAktiv(A.varianten).map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[A.varianten.fotos?.[z.w0]]?.ebayUrl || '' })) } : null });
+        varianten: vari ? { namen: variZwei(A.varianten) ? A.varianten.namen.slice(0, 2) : [A.varianten.namen[0]], liste: variAktiv(A.varianten).map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bilder: (A.varianten.fotos?.[z.w0] || []).map(n => angebotBilder[n]?.ebayUrl).filter(Boolean) })) } : null });
     }
     if (wirklich) {
       angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();

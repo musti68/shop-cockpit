@@ -188,7 +188,7 @@ function fotosSortierbar(A) {
         if (neu.every((alt, i) => alt === i)) { setTimeout(() => { fotoGezogen = false; }, 50); return; }
         angebotBilder = neu.map(alt => angebotBilder[alt]);
         const V = A.varianten;
-        if (V && V.fotos) for (const k of Object.keys(V.fotos)) V.fotos[k] = neu.indexOf(V.fotos[k]);
+        if (V && V.fotos) for (const k of Object.keys(V.fotos)) V.fotos[k] = [].concat(V.fotos[k]).map(n => neu.indexOf(n)).filter(n => n >= 0);
         A.geprueft = null; speichern(); anbieten();
         setTimeout(() => { fotoGezogen = false; }, 50);
       };

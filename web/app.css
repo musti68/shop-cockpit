@@ -495,3 +495,5 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 .auto-text { font-weight: 600; font-size: 14px; }
 .auto-balken { height: 8px; border-radius: 6px; background: rgba(127, 127, 127, .2); margin-top: 8px; overflow: hidden; }
 .auto-balken i { display: block; height: 100%; background: var(--gruen); border-radius: 6px; transition: width .4s; }
+.vari-thumbs button { position: relative; }
+.vari-nr { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--blau); color: #fff; font: 700 11px/18px system-ui; font-style: normal; text-align: center; }

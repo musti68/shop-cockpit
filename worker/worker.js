@@ -1047,7 +1047,7 @@ async function bildHochladen(token, b64, typ) {
 function variantenXml(v) {
   const namen = (v.namen || []).map(n => String(n || '').trim().slice(0, 40)).filter(Boolean).slice(0, 2);
   const liste = (v.liste || []).slice(0, 60).map(z => ({ werte: (z.werte || []).slice(0, namen.length).map(w => String(w || '').trim().slice(0, 50)),
-    preis: Number(z.preis), menge: parseInt(z.menge, 10) || 0, sku: String(z.sku || '').trim().slice(0, 50), bild: z.bild || '' }));
+    preis: Number(z.preis), menge: parseInt(z.menge, 10) || 0, sku: String(z.sku || '').trim().slice(0, 50), bilder: (Array.isArray(z.bilder) ? z.bilder : z.bild ? [z.bild] : []).filter(Boolean).slice(0, 12) }));
   if (!namen.length) throw new Error('Bitte angeben, wonach sich die Varianten unterscheiden (z. B. Farbe)');
   if (liste.length < 2) throw new Error('Für Varianten bitte mindestens 2 Zeilen anlegen');
   const schl = new Set();
@@ -1062,8 +1062,8 @@ function variantenXml(v) {
     <VariationSpecifics>${namen.map((n, i) => `<NameValueList><Name>${x(n)}</Name><Value>${x(z.werte[i])}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('');
   // Fotos je Wert der ersten Eigenschaft (z. B. je Farbe ein Foto)
   const fotoJe = {};
-  for (const z of liste) if (z.bild && !fotoJe[z.werte[0]]) fotoJe[z.werte[0]] = z.bild;
-  const fotos = Object.entries(fotoJe).map(([w, u]) => `<VariationSpecificPictureSet><VariationSpecificValue>${x(w)}</VariationSpecificValue><PictureURL>${x(u)}</PictureURL></VariationSpecificPictureSet>`).join('');
+  for (const z of liste) if (z.bilder.length && !fotoJe[z.werte[0]]) fotoJe[z.werte[0]] = z.bilder;
+  const fotos = Object.entries(fotoJe).map(([w, u]) => `<VariationSpecificPictureSet><VariationSpecificValue>${x(w)}</VariationSpecificValue>${u.map(url => `<PictureURL>${x(url)}</PictureURL>`).join('')}</VariationSpecificPictureSet>`).join('');
   return { namen, xml: `<Variations><VariationSpecificsSet>${set}</VariationSpecificsSet>${varianten}${fotos ? `<Pictures><VariationSpecificName>${x(namen[0])}</VariationSpecificName>${fotos}</Pictures>` : ''}</Variations>` };
 }
 
