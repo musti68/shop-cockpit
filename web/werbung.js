@@ -221,7 +221,7 @@ function kiSzenenBox(A) {
     <div class="ki-wahl">${KI_SZENEN.map(([k, t]) => `<label><input type="checkbox" data-ki="${k}" ${K.wahl.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
     <input id="ki-eigen" maxlength="200" placeholder="Eigene Idee (optional), z. B. Controller liegt neben PS5 auf dem Schreibtisch" value="${esc(K.eigen)}" style="margin-top:8px">
     <div class="zeile" style="margin-top:8px"><button class="btn" id="ki-los" ${kiLaeuft ? 'disabled' : ''}>🤖 KI-Bilder erstellen</button><span class="hinweis" id="ki-status">ca. 4–15 Cent je Bild</span></div>
-    <p class="hinweis" style="margin:6px 0 0">⚠️ Jedes KI-Bild prüfen – Unpassendes mit ✕ löschen.</p></div>`;
+    <p class="hinweis" style="margin:6px 0 0">Gefällt was nicht? KI-Bild antippen → Wunsch eintippen → ✨ Verbessern.</p></div>`;
 }
 function kiSzenenVerbinden(A) {
   const K = A.ki; if (!K) return;
@@ -257,6 +257,30 @@ async function kiSzenenErstellen(A) {
   }));
   kiLaeuft = false; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
   toast(fertig ? `${fertig} KI-Bild${fertig === 1 ? '' : 'er'} erstellt – bitte prüfen${fehler ? ' (' + fehler + ')' : ''}` : 'Keine KI-Bilder: ' + fehler);
+}
+
+// KI-Bild gezielt nachbessern (aus der Großansicht): Wunsch + Originalfoto an Google, Ergebnis ersetzt das Bild
+const kiVorher = new Map(); // neues Bild → altes Bild (für „Vorher“)
+async function kiBildVerbessern(n, wunsch) {
+  const A = S.angebot, b = angebotBilder[n], quelle = angebotBilder.find(x => !x.serie && !x.ki);
+  if (!b || !b.ki) throw new Error('Nur KI-Bilder lassen sich verbessern');
+  let r;
+  if (!live()) {
+    await new Promise(res => setTimeout(res, 800));
+    const c = document.createElement('canvas'); c.width = c.height = 800; const x = c.getContext('2d');
+    x.drawImage(await bildAusB64(b), 0, 0, 800, 800); x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, 700, 800, 100);
+    x.fillStyle = '#fff'; x.font = 'bold 34px Arial'; x.fillText('Demo verbessert: ' + wunsch.slice(0, 30), 24, 760);
+    r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' };
+  } else r = await api('/api/ki-szene', { bild: { b64: b.b64, typ: b.typ }, original: quelle ? { b64: quelle.b64, typ: quelle.typ } : null, aendern: wunsch, titel: A.titel });
+  const neu = await alsJpeg(r.b64, r.typ);
+  kiVorher.set(neu, kiVorher.get(b) || b);
+  angebotBilder[n] = neu; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
+  return neu.vorschau;
+}
+function kiBildZurueck(n) {
+  const alt = kiVorher.get(angebotBilder[n]);
+  if (alt) { kiVorher.delete(angebotBilder[n]); angebotBilder[n] = alt; S.angebot.geprueft = null; speichern(); if (tab === 'anbieten') anbieten(); }
+  return angebotBilder[n].vorschau;
 }
 
 // ---------- Karte im Anbieten-Ablauf ----------

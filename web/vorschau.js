@@ -82,7 +82,8 @@ function ebayVorschau() {
 }
 
 // ---------- Großansicht: Foto antippen → groß, wischen oder Pfeile zum Blättern ----------
-function bildGross(quellen, start) {
+// extra (optional): { istKi(i), verbessern(i, wunsch) → neue Bildquelle, zurueck(i) → alte Bildquelle }
+function bildGross(quellen, start, extra) {
   if (!quellen.length) return;
   let i = Math.max(0, Math.min(start, quellen.length - 1));
   const el = document.createElement('div');
@@ -90,19 +91,47 @@ function bildGross(quellen, start) {
   el.innerHTML = `<button class="bg-zu" aria-label="Schließen">✕</button>
     <div class="bg-band">${quellen.map(q => `<div class="bg-seite"><img src="${q}" alt=""></div>`).join('')}</div>
     ${quellen.length > 1 ? '<button class="bg-pfeil links" aria-label="Vorheriges Bild">‹</button><button class="bg-pfeil rechts" aria-label="Nächstes Bild">›</button>' : ''}
-    <div class="bg-nr"></div>`;
+    <div class="bg-unten"><div class="bg-nr"></div>
+      ${extra ? `<div class="bg-ki hidden"><div class="zeile"><input id="bg-wunsch" placeholder="Was soll anders sein? z. B. Katze statt Hund" maxlength="300" enterkeyhint="go"><button class="btn" id="bg-los">✨ Verbessern</button></div>
+        <div class="bg-ki-status"><span id="bg-status">KI-Bild: Wunsch eintippen – Google ändert nur das.</span><button class="link-knopf hidden" id="bg-zurueck">↩ Vorher</button></div></div>` : ''}</div>`;
   document.body.appendChild(el);
-  const band = el.querySelector('.bg-band'), nr = el.querySelector('.bg-nr');
-  const zeigen = (n, sanft) => { i = (n + quellen.length) % quellen.length; band.scrollTo({ left: i * band.clientWidth, behavior: sanft ? 'smooth' : 'auto' }); nr.textContent = quellen.length > 1 ? `${i + 1} / ${quellen.length}` : ''; };
+  const band = el.querySelector('.bg-band'), nr = el.querySelector('.bg-nr'), ki = el.querySelector('.bg-ki');
+  const vorher = {}; // Bildnummer → alte Quelle (für „Vorher“)
+  const kiZeigen = () => {
+    if (!ki) return;
+    ki.classList.toggle('hidden', !extra.istKi(i));
+    el.querySelector('#bg-zurueck').classList.toggle('hidden', !vorher[i]);
+  };
+  const nummer = () => { nr.textContent = quellen.length > 1 ? `${i + 1} / ${quellen.length}` : ''; kiZeigen(); };
+  const zeigen = (n, sanft) => { i = (n + quellen.length) % quellen.length; band.scrollTo({ left: i * band.clientWidth, behavior: sanft ? 'smooth' : 'auto' }); nummer(); };
   zeigen(i, false);
-  band.onscroll = () => { const n = Math.round(band.scrollLeft / band.clientWidth); if (n !== i) { i = n; nr.textContent = `${i + 1} / ${quellen.length}`; } };
+  band.onscroll = () => { const n = Math.round(band.scrollLeft / band.clientWidth); if (n !== i) { i = n; nummer(); } };
   const zu = () => { el.remove(); document.removeEventListener('keydown', taste); document.body.style.overflow = ''; };
-  const taste = e => { if (e.key === 'Escape') zu(); if (e.key === 'ArrowRight') zeigen(i + 1, true); if (e.key === 'ArrowLeft') zeigen(i - 1, true); };
+  const taste = e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'Escape') zu(); if (e.key === 'ArrowRight') zeigen(i + 1, true); if (e.key === 'ArrowLeft') zeigen(i - 1, true); };
   document.addEventListener('keydown', taste); document.body.style.overflow = 'hidden';
   el.querySelector('.bg-zu').onclick = zu;
   el.querySelector('.bg-pfeil.links')?.addEventListener('click', () => zeigen(i - 1, true));
   el.querySelector('.bg-pfeil.rechts')?.addEventListener('click', () => zeigen(i + 1, true));
   el.querySelectorAll('.bg-seite').forEach(s => s.onclick = e => { if (e.target === s) zu(); });
+  if (!ki) return;
+  const eingabe = el.querySelector('#bg-wunsch'), los = el.querySelector('#bg-los'), status = el.querySelector('#bg-status');
+  const bildSetzen = (n, src) => { el.querySelectorAll('.bg-seite img')[n].src = src; };
+  los.onclick = async () => {
+    const wunsch = eingabe.value.trim(), n = i;
+    if (!wunsch) { eingabe.focus(); return; }
+    los.disabled = eingabe.disabled = true; status.textContent = 'Google verbessert das Bild … (ca. 10–20 Sekunden)';
+    el.querySelectorAll('.bg-seite')[n].classList.add('laedt');
+    try {
+      const alt = el.querySelectorAll('.bg-seite img')[n].src;
+      const neu = await extra.verbessern(n, wunsch);
+      vorher[n] = vorher[n] || alt; bildSetzen(n, neu);
+      eingabe.value = ''; status.textContent = '✓ Verbessert – gefällt es nicht, „Vorher“ tippen oder neuen Wunsch eingeben.';
+    } catch (e) { status.textContent = 'Hat nicht geklappt: ' + e.message; }
+    el.querySelectorAll('.bg-seite')[n].classList.remove('laedt');
+    los.disabled = eingabe.disabled = false; kiZeigen();
+  };
+  eingabe.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); los.onclick(); } };
+  el.querySelector('#bg-zurueck').onclick = () => { const n = i; if (!vorher[n]) return; bildSetzen(n, extra.zurueck(n)); delete vorher[n]; status.textContent = 'Vorheriges Bild wiederhergestellt.'; kiZeigen(); };
 }
 // Jedes Foto/Werbebild in einer Foto-Liste ist antippbar (Fotos oben, Werbebild-Vorschau)
 document.addEventListener('click', e => {
@@ -110,5 +139,11 @@ document.addEventListener('click', e => {
   if (!t || e.target.closest('button')) return;
   const box = t.closest('.fotos, #w-vorschau');
   const alle = [...box.querySelectorAll('.foto img, canvas, :scope > img')];
-  bildGross(alle.map(x => x.tagName === 'CANVAS' ? x.toDataURL('image/jpeg', 0.9) : x.src), alle.indexOf(t));
+  // Fotos des Angebots: KI-Bilder lassen sich dort nachbessern
+  const extra = box.querySelector('[data-foto-weg]') && typeof kiBildVerbessern === 'function' ? {
+    istKi: n => !!angebotBilder[n]?.ki,
+    verbessern: kiBildVerbessern,
+    zurueck: kiBildZurueck,
+  } : null;
+  bildGross(alle.map(x => x.tagName === 'CANVAS' ? x.toDataURL('image/jpeg', 0.9) : x.src), alle.indexOf(t), extra);
 });

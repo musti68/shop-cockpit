@@ -1160,17 +1160,24 @@ async function kiSzene(env, b) {
   if (!env.GEMINI_API_KEY) throw new Error('Für KI-Szenen fehlt der Google-Schlüssel GEMINI_API_KEY im Worker (Cloudflare → Einstellungen → Variablen).');
   const szene = SZENEN[b.szene] || '';
   const eigen = String(b.eigen || '').slice(0, 300);
-  if (!szene && !eigen) throw new Error('Bitte eine Szene wählen');
+  const aendern = String(b.aendern || '').trim().slice(0, 300);
+  if (!szene && !eigen && !aendern) throw new Error('Bitte eine Szene wählen');
   if (!b.bild?.b64) throw new Error('Kein Foto');
   const prompt = `This photo shows a product for sale on eBay${b.titel ? ` ("${String(b.titel).slice(0, 80)}")` : ''}. Create a new photorealistic square image of exactly this product.
 ${szene}${eigen ? `\nScene idea from the seller (may be German): ${eigen}` : ''}
 Strict rules: the product must look identical to the photo – same shape, proportions, colors, materials, buttons, ports, labels and logos. Do not add, remove or change any product parts. Do not add any text, captions, watermarks or extra logos. No other branded products. Realistic, not a 3D render.`;
+  // Nachbessern: vorhandenes KI-Bild gezielt ändern, Originalfoto als Vorlage fürs echte Produkt mitschicken
+  const nachbessern = aendern ? `The first image is a product photo for an eBay listing${b.titel ? ` ("${String(b.titel).slice(0, 80)}")` : ''}. Edit this image according to the seller's request (may be German): "${aendern}".
+Change only what is requested and keep everything else (scene, lighting, composition, framing) as it is.${b.original?.b64 ? ' The second image is the original photo of the real product: the product in the result must look exactly like it – same shape, proportions, colors, buttons, ports, labels and logos.' : ''}
+Do not add any text, captions, watermarks or extra logos. Output one photorealistic square image.` : '';
+  const teileRein = [{ text: nachbessern || prompt }, { inlineData: { mimeType: b.bild.typ || 'image/jpeg', data: b.bild.b64 } }];
+  if (nachbessern && b.original?.b64) teileRein.push({ inlineData: { mimeType: b.original.typ || 'image/jpeg', data: b.original.b64 } });
   const kandidaten = [env.GEMINI_BILD_MODELL, bildModell, 'gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-2.5-flash-image'].filter((m, i, a) => m && a.indexOf(m) === i);
   let letzter = '';
   for (const m of kandidaten) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, { inlineData: { mimeType: b.bild.typ || 'image/jpeg', data: b.bild.b64 } }] }],
+      body: JSON.stringify({ contents: [{ role: 'user', parts: teileRein }],
         generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '1:1' } } }),
     });
     const j = await r.json().catch(() => ({}));
