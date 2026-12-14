@@ -1169,7 +1169,7 @@ Strict rules: the product must look identical to the photo – same shape, propo
   // Nachbessern: vorhandenes KI-Bild gezielt ändern, Originalfoto als Vorlage fürs echte Produkt mitschicken
   const nachbessern = aendern ? `The first image is a product photo for an eBay listing${b.titel ? ` ("${String(b.titel).slice(0, 80)}")` : ''}. Edit this image according to the seller's request (may be German): "${aendern}".
 Change only what is requested and keep everything else (scene, lighting, composition, framing) as it is.${b.original?.b64 ? ' The second image is the original photo of the real product: the product in the result must look exactly like it – same shape, proportions, colors, buttons, ports, labels and logos.' : ''}
-Do not add any text, captions, watermarks or extra logos. Output one photorealistic square image.` : '';
+${b.art === 'werbung' ? 'This image is an advertising graphic with German text: keep every existing text exactly as it is (same words, spelling, font, size and position) unless the request asks to change it, and keep the layout and colors. Do not add new text unless requested. Output one square image.' : 'Do not add any text, captions, watermarks or extra logos. Output one photorealistic square image.'}` : '';
   const teileRein = [{ text: nachbessern || prompt }, { inlineData: { mimeType: b.bild.typ || 'image/jpeg', data: b.bild.b64 } }];
   if (nachbessern && b.original?.b64) teileRein.push({ inlineData: { mimeType: b.original.typ || 'image/jpeg', data: b.original.b64 } });
   const kandidaten = [env.GEMINI_BILD_MODELL, bildModell, 'gemini-3.1-flash-image', 'gemini-nano-banana-3', 'gemini-2.5-flash-image'].filter((m, i, a) => m && a.indexOf(m) === i);

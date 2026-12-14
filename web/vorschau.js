@@ -93,7 +93,7 @@ function bildGross(quellen, start, extra) {
     ${quellen.length > 1 ? '<button class="bg-pfeil links" aria-label="Vorheriges Bild">‹</button><button class="bg-pfeil rechts" aria-label="Nächstes Bild">›</button>' : ''}
     <div class="bg-unten"><div class="bg-nr"></div>
       ${extra ? `<div class="bg-ki hidden"><div class="zeile"><input id="bg-wunsch" placeholder="Was soll anders sein? z. B. Katze statt Hund" maxlength="300" enterkeyhint="go"><button class="btn" id="bg-los">✨ Verbessern</button></div>
-        <div class="bg-ki-status"><span id="bg-status">KI-Bild: Wunsch eintippen – Google ändert nur das.</span><button class="link-knopf hidden" id="bg-zurueck">↩ Vorher</button></div></div>` : ''}</div>`;
+        <div class="bg-ki-status"><span id="bg-status">Wunsch eintippen – Google ändert nur das.</span><button class="link-knopf hidden" id="bg-zurueck">↩ Vorher</button></div></div>` : ''}</div>`;
   document.body.appendChild(el);
   const band = el.querySelector('.bg-band'), nr = el.querySelector('.bg-nr'), ki = el.querySelector('.bg-ki');
   const vorher = {}; // Bildnummer → alte Quelle (für „Vorher“)
@@ -141,7 +141,7 @@ document.addEventListener('click', e => {
   const alle = [...box.querySelectorAll('.foto img, canvas, :scope > img')];
   // Fotos des Angebots: KI-Bilder lassen sich dort nachbessern
   const extra = box.querySelector('[data-foto-weg]') && typeof kiBildVerbessern === 'function' ? {
-    istKi: n => !!angebotBilder[n]?.ki,
+    istKi: n => !!(angebotBilder[n]?.ki || angebotBilder[n]?.serie),
     verbessern: kiBildVerbessern,
     zurueck: kiBildZurueck,
   } : null;

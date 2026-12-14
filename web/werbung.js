@@ -263,7 +263,7 @@ async function kiSzenenErstellen(A) {
 const kiVorher = new Map(); // neues Bild → altes Bild (für „Vorher“)
 async function kiBildVerbessern(n, wunsch) {
   const A = S.angebot, b = angebotBilder[n], quelle = angebotBilder.find(x => !x.serie && !x.ki);
-  if (!b || !b.ki) throw new Error('Nur KI-Bilder lassen sich verbessern');
+  if (!b || !(b.ki || b.serie)) throw new Error('Nur KI- und Werbebilder lassen sich verbessern');
   let r;
   if (!live()) {
     await new Promise(res => setTimeout(res, 800));
@@ -271,8 +271,9 @@ async function kiBildVerbessern(n, wunsch) {
     x.drawImage(await bildAusB64(b), 0, 0, 800, 800); x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, 700, 800, 100);
     x.fillStyle = '#fff'; x.font = 'bold 34px Arial'; x.fillText('Demo verbessert: ' + wunsch.slice(0, 30), 24, 760);
     r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' };
-  } else r = await api('/api/ki-szene', { bild: { b64: b.b64, typ: b.typ }, original: quelle ? { b64: quelle.b64, typ: quelle.typ } : null, aendern: wunsch, titel: A.titel });
+  } else r = await api('/api/ki-szene', { bild: { b64: b.b64, typ: b.typ }, original: quelle ? { b64: quelle.b64, typ: quelle.typ } : null, aendern: wunsch, titel: A.titel, art: b.serie ? 'werbung' : 'ki' });
   const neu = await alsJpeg(r.b64, r.typ);
+  if (b.serie) { neu.serie = b.serie; neu.ki = false; } // Werbebild bleibt Werbebild
   kiVorher.set(neu, kiVorher.get(b) || b);
   angebotBilder[n] = neu; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
   return neu.vorschau;
@@ -290,7 +291,7 @@ function werbungKarte(A) {
   const inp = (k, ph, max) => `<input data-w="${k}" maxlength="${max}" placeholder="${ph}" value="${esc(W[k])}">`;
   return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
-    ${an ? `<p class="hinweis">Foto 1 → Titelbild, 2 → Vorteile, 3 → Daten, 4 → Lieferumfang, ab 5 → Szenen. Shop-Name und Farben: Einstellungen.</p>
+    ${an ? `<p class="hinweis">Foto 1 → Titelbild, 2 → Vorteile, 3 → Daten, 4 → Lieferumfang, ab 5 → Szenen. Shop-Name und Farben: Einstellungen. Gefällt was nicht? Werbebild oben bei den Fotos antippen → ✨ Verbessern.</p>
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
     <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
       <label>Überschrift</label>${inp('headline', 'z. B. Powerbank für PS5 Controller', 40)}
