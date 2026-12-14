@@ -760,7 +760,7 @@ function anbieten() {
       <label for="a-titel">Titel <span class="zaehlt" id="a-titel-z">${A.titel.length}/80</span></label>
       <input id="a-titel" maxlength="80" value="${esc(A.titel)}">
       <label for="a-kat">Kategorie</label>
-      <select id="a-kat"><option value="">– Kategorie wählen –</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
+      <select id="a-kat"><option value="">${A.kategorien.length ? "– Kategorie wählen –" : "– erst ✨ KI-Vorschlag oder unten suchen –"}</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
       <div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Andere Kategorie suchen …" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>
       <div id="a-merkmale">${A.merkmale.length ? `<div class="zeile" style="justify-content:space-between;margin-top:14px"><label style="margin:0">Artikelmerkmale <span class="hinweis">(* = Pflicht)</span></label>${merkmaleZaehler(A)}</div>
         <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen</button><span class="hinweis" id="a-mki-status">Mehr ausgefüllte Merkmale = öfter gefunden</span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>

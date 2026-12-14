@@ -248,12 +248,12 @@ export default {
       if (url.pathname === '/api/angebot-entwurf' && req.method === 'POST') {
         const b = await req.json();
         const e = await kiAngebot(env, b);
-        const kategorien = await kategorieVorschlaege(await zugang(env), e.suchbegriff || e.titel).catch(() => []);
+        const kategorien = await kategorieVorschlaege(env, e.suchbegriff || e.titel).catch(() => []);
         return json({ ...e, kategorien });
       }
       if (url.pathname === '/api/kategorien' && req.method === 'POST') {
         const b = await req.json();
-        return json({ kategorien: await kategorieVorschlaege(await zugang(env), String(b.suche || '')) });
+        return json({ kategorien: await kategorieVorschlaege(env, b.suche) });
       }
       if (url.pathname === '/api/ki-szene' && req.method === 'POST') {
         return json(await kiSzene(env, await req.json()));
@@ -966,15 +966,30 @@ async function trading(token, aufruf, inhalt, authNAuth = false) {
 }
 
 // ---------- Artikel einstellen ----------
-// Kategorie-Vorschläge passend zu einem Suchbegriff (Trading API)
-async function kategorieVorschlaege(token, suche) {
-  if (!suche.trim()) return [];
-  const xml = await trading(token, 'GetSuggestedCategories', `<Query>${x(suche.slice(0, 350))}</Query>`);
-  return alle(xml, 'SuggestedCategory').slice(0, 8).map(s => {
-    const k = teil(s, 'Category');
-    const eltern = alle(k, 'CategoryParentName').map(entx);
-    return { id: wert(k, 'CategoryID'), name: entx(wert(k, 'CategoryName')), pfad: eltern.join(' › ') };
-  });
+// Kategorie-Vorschläge: zuerst über die Taxonomy API (zuverlässig), sonst über die alte Trading-Schnittstelle
+async function kategorieVorschlaege(env, suche) {
+  suche = String(suche || '').trim();
+  if (!suche) return [];
+  let fehler = '';
+  try {
+    const r = await fetch(`${EBAY}/commerce/taxonomy/v1/category_tree/${SITE_ID}/get_category_suggestions?q=${encodeURIComponent(suche.slice(0, 100))}`, {
+      headers: { Authorization: 'Bearer ' + await appZugang(env), 'Accept-Language': 'de-DE' },
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.errors?.[0]?.message || r.status);
+    const l = (j.categorySuggestions || []).slice(0, 8).map(s => ({
+      id: s.category.categoryId, name: s.category.categoryName,
+      pfad: (s.categoryTreeNodeAncestors || []).filter(a => a.categoryTreeNodeLevel > 0).sort((a, b) => a.categoryTreeNodeLevel - b.categoryTreeNodeLevel).map(a => a.categoryName).join(' › '),
+    }));
+    if (l.length) return l;
+  } catch (e) { fehler = String(e.message || e); }
+  try {
+    const xml = await trading(await zugang(env), 'GetSuggestedCategories', `<Query>${x(suche.slice(0, 350))}</Query>`);
+    return alle(xml, 'SuggestedCategory').slice(0, 8).map(s => {
+      const k = teil(s, 'Category');
+      return { id: wert(k, 'CategoryID'), name: entx(wert(k, 'CategoryName')), pfad: alle(k, 'CategoryParentName').map(entx).join(' › ') };
+    });
+  } catch (e) { throw new Error('Kategorie-Suche: ' + (fehler || e.message)); }
 }
 
 // Merkmale (Marke, Farbe …), die eBay für eine Kategorie verlangt oder empfiehlt (Taxonomy API)
