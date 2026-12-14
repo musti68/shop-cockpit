@@ -155,14 +155,17 @@ function malSzene(ctx, s, img, W, text, nr) {
 
 // Fotos der Reihe nach: 1 = Titelbild, 2 = Vorteile, 3 = Technische Daten, 4 = Lieferumfang, ab 5 = Szenenbilder.
 // KI-Bild mit Szene (nicht Studio/Perspektive) → wird im Werbebild verbaut und nicht noch einmal einzeln hochgeladen
-const kiSzenenBild = b => !!b.ki && !['perspektive', 'studio'].includes(b.szene);
+const kiSzenenBild = b => !!b.ki && !['perspektive', 'freisteller'].includes(b.szene);
 async function werbungMalen(groesse) {
   const quellen = angebotBilder.filter(b => !b.serie);
   if (!quellen.length) return [];
   const c = S.serie || {};
   // Produkt-Tafeln (Titel, Vorteile, Daten, Umfang) aus eigenen Fotos bzw. sauberen KI-Studiobildern,
   // KI-Szenen (in Benutzung, Wohnraum, Nahaufnahme, eigene Idee) werden randlose Szenenbilder mit Text
-  const produkt = quellen.filter(b => !kiSzenenBild(b)), basis = produkt.length ? produkt : quellen;
+  // Sauber freigestellte KI-Bilder haben Vorrang vor eigenen Fotos (Freistellen eigener Fotos macht oft Fehler)
+  const produkt = quellen.filter(b => !kiSzenenBild(b));
+  const sauber = [...produkt.filter(b => b.szene === 'freisteller'), ...produkt.filter(b => b.szene === 'perspektive')];
+  const basis = sauber.length ? sauber : produkt.length ? produkt : quellen;
   const szenen = [...quellen.filter(kiSzenenBild), ...produkt.filter(b => !b.ki).slice(4)].slice(0, 4);
   const cuts = {};
   const cutVon = async i => { const b = basis[i % basis.length]; return cuts[i % basis.length] || (cuts[i % basis.length] = await freistellen(b, c.freistellen !== false, c.toleranz || 38)); };
@@ -217,9 +220,9 @@ ${W.slogan || m ? `<div style="margin-top:26px;background:linear-gradient(135deg
 
 // ---------- KI-Szenen: Google erzeugt aus deinem Foto neue Bilder (Benutzung, andere Perspektive …) ----------
 var kiLaeuft = false;
-const KI_SZENEN = [['benutzung', '🤲 In Benutzung'], ['wohnraum', '🛋️ Im Wohnraum'], ['perspektive', '🔄 Andere Perspektive'], ['detail', '🔍 Nahaufnahme'], ['studio', '✨ Studio-Look']];
+const KI_SZENEN = [['freisteller', '⬜ Freisteller (für Werbebilder)'], ['benutzung', '🤲 In Benutzung'], ['wohnraum', '🛋️ Im Wohnraum'], ['perspektive', '🔄 Andere Perspektive'], ['detail', '🔍 Nahaufnahme'], ['studio', '✨ Studio-Look']];
 function kiSzenenBox(A) {
-  if (!A.ki) A.ki = { wahl: ['benutzung', 'perspektive', 'detail'], eigen: '', laeuft: false };
+  if (!A.ki) A.ki = { wahl: ['freisteller', 'benutzung', 'perspektive', 'detail'], eigen: '', laeuft: false };
   const K = A.ki;
   if (live() && kiBilderOk === false) return `<div class="ki-box"><b>🤖 KI-Szenen</b><p class="hinweis" style="margin:6px 0 0">Noch nicht eingerichtet: Es fehlt der Google-Schlüssel (GEMINI_API_KEY) bei Cloudflare.</p></div>`;
   return `<div class="ki-box"><b>🤖 KI-Szenen aus deinem Foto</b>
