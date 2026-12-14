@@ -53,7 +53,7 @@ function laden() {
   if (!s.neu) s.neu = [];
   return s;
 }
-function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); }
+function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); }
 
 // ---------- Verbindung zum Worker (Live-Modus) ----------
 async function api(pfad, body) {
@@ -677,7 +677,43 @@ function bestandFiltern() {
 
 // ---------- Anbieten: neuen Artikel bei eBay einstellen ----------
 const ZUSTAENDE = [['1000', 'Neu'], ['1500', 'Neu: Sonstige'], ['3000', 'Gebraucht'], ['7000', 'Als Ersatzteil / defekt']];
-let angebotBilder = []; // { b64, typ, vorschau, ebayUrl } – nur im Speicher, zu groß für den Browser-Speicher
+let angebotBilder = []; // { b64, typ, vorschau, ebayUrl } – liegt zusätzlich in IndexedDB, damit Fotos nach dem Schließen der App erhalten bleiben
+
+// ---------- Fotos des Angebots dauerhaft speichern (IndexedDB – localStorage ist dafür zu klein) ----------
+function bilderDb() {
+  return new Promise((ok, fehler) => {
+    const r = indexedDB.open('shopcockpit-bilder', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('daten');
+    r.onsuccess = () => ok(r.result); r.onerror = () => fehler(r.error);
+  });
+}
+let bilderStand = '', bilderTimer = null;
+const bilderZeichen = () => angebotBilder.map(b => (b.b64 || '').length + ':' + (b.ebayUrl || '') + ':' + (b.b64 || '').slice(-16)).join('|');
+function bilderMerken() {
+  clearTimeout(bilderTimer);
+  bilderTimer = setTimeout(async () => {
+    const z = bilderZeichen();
+    if (z === bilderStand) return;
+    try {
+      const db = await bilderDb();
+      const t = db.transaction('daten', 'readwrite');
+      t.objectStore('daten').put(angebotBilder.map(b => Object.fromEntries(Object.entries(b).filter(([, v]) => v == null || ['string', 'number', 'boolean'].includes(typeof v)))), 'angebot');
+      await new Promise((ok, f) => { t.oncomplete = ok; t.onerror = () => f(t.error); });
+      bilderStand = z; db.close();
+    } catch (e) { console.warn('Fotos nicht gespeichert', e); }
+  }, 400);
+}
+async function bilderLaden() {
+  try {
+    const db = await bilderDb();
+    const l = await new Promise((ok, f) => { const r = db.transaction('daten').objectStore('daten').get('angebot'); r.onsuccess = () => ok(r.result); r.onerror = () => f(r.error); });
+    db.close();
+    if (Array.isArray(l) && l.length && !angebotBilder.length) {
+      angebotBilder = l; bilderStand = bilderZeichen();
+      if (tab === 'anbieten') zeichnen();
+    }
+  } catch (e) { console.warn('Fotos nicht geladen', e); }
+}
 let richtlinien = null;
 function leeresAngebot() {
   return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
@@ -727,6 +763,7 @@ async function richtlinienLaden() {
 }
 
 function anbieten() {
+  bilderMerken();
   if (!S.angebot) S.angebot = leeresAngebot();
   const A = S.angebot;
   const R = richtlinien;
@@ -1566,6 +1603,7 @@ if ('serviceWorker' in navigator && aufWorker()) navigator.serviceWorker.registe
 pruefeBestand();
 designAnwenden();
 zeichnen();
+bilderLaden();
 if (live()) synchronisieren();
 setInterval(() => { if (live()) synchronisieren(); }, 10 * 60 * 1000); // alle 10 Minuten
 
