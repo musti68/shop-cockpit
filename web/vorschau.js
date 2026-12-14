@@ -80,3 +80,35 @@ function ebayVorschau() {
   const g = el.querySelector('.ev-galerie'), nr = el.querySelector('.ev-nr');
   if (g && nr) g.onscroll = () => { nr.textContent = Math.round(g.scrollLeft / g.clientWidth) + 1; };
 }
+
+// ---------- Großansicht: Foto antippen → groß, wischen oder Pfeile zum Blättern ----------
+function bildGross(quellen, start) {
+  if (!quellen.length) return;
+  let i = Math.max(0, Math.min(start, quellen.length - 1));
+  const el = document.createElement('div');
+  el.className = 'bg-hinter';
+  el.innerHTML = `<button class="bg-zu" aria-label="Schließen">✕</button>
+    <div class="bg-band">${quellen.map(q => `<div class="bg-seite"><img src="${q}" alt=""></div>`).join('')}</div>
+    ${quellen.length > 1 ? '<button class="bg-pfeil links" aria-label="Vorheriges Bild">‹</button><button class="bg-pfeil rechts" aria-label="Nächstes Bild">›</button>' : ''}
+    <div class="bg-nr"></div>`;
+  document.body.appendChild(el);
+  const band = el.querySelector('.bg-band'), nr = el.querySelector('.bg-nr');
+  const zeigen = (n, sanft) => { i = (n + quellen.length) % quellen.length; band.scrollTo({ left: i * band.clientWidth, behavior: sanft ? 'smooth' : 'auto' }); nr.textContent = quellen.length > 1 ? `${i + 1} / ${quellen.length}` : ''; };
+  zeigen(i, false);
+  band.onscroll = () => { const n = Math.round(band.scrollLeft / band.clientWidth); if (n !== i) { i = n; nr.textContent = `${i + 1} / ${quellen.length}`; } };
+  const zu = () => { el.remove(); document.removeEventListener('keydown', taste); document.body.style.overflow = ''; };
+  const taste = e => { if (e.key === 'Escape') zu(); if (e.key === 'ArrowRight') zeigen(i + 1, true); if (e.key === 'ArrowLeft') zeigen(i - 1, true); };
+  document.addEventListener('keydown', taste); document.body.style.overflow = 'hidden';
+  el.querySelector('.bg-zu').onclick = zu;
+  el.querySelector('.bg-pfeil.links')?.addEventListener('click', () => zeigen(i - 1, true));
+  el.querySelector('.bg-pfeil.rechts')?.addEventListener('click', () => zeigen(i + 1, true));
+  el.querySelectorAll('.bg-seite').forEach(s => s.onclick = e => { if (e.target === s) zu(); });
+}
+// Jedes Foto/Werbebild in einer Foto-Liste ist antippbar (Fotos oben, Werbebild-Vorschau)
+document.addEventListener('click', e => {
+  const t = e.target.closest('.fotos .foto img, #w-vorschau canvas, #w-vorschau img');
+  if (!t || e.target.closest('button')) return;
+  const box = t.closest('.fotos, #w-vorschau');
+  const alle = [...box.querySelectorAll('.foto img, canvas, :scope > img')];
+  bildGross(alle.map(x => x.tagName === 'CANVAS' ? x.toDataURL('image/jpeg', 0.9) : x.src), alle.indexOf(t));
+});
