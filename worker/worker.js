@@ -1237,6 +1237,7 @@ Regeln:
 - Nutze nur, was auf den Fotos zu sehen ist oder in den Angaben steht. Erfinde keine technischen Daten, Maße, Mengen oder Garantien. Fehlt etwas Wichtiges, schreibe eine Lücke in eckigen Klammern, z. B. [Maße eintragen].
 - Keine Aussagen zu Versand, Zahlung oder Rücknahme (das regelt eBay über die Richtlinien des Verkäufers).
 - suchbegriff: 2–5 Wörter, die die Produktart beschreiben, um die passende eBay-Kategorie zu finden.
+- varianten: Nur wenn der Händler in seinen Angaben ausdrücklich mehrere Ausführungen nennt (z. B. „in Schwarz, Weiß und Blau“, „Größen S–XL“): je Eigenschaft name (z. B. „Farbe“, „Größe“) und alle Werte einzeln ausgeschrieben (S–XL → S, M, L, XL). Höchstens 2 Eigenschaften. Sonst leere Liste.
 - merkmale: typische eBay-Artikelmerkmale (z. B. Marke, Modell, Produktart, Farbe, Material, Größe), nur wenn sie erkennbar oder angegeben sind. Unbekannte Marke: „Markenlos“ nur, wenn klar keine Marke erkennbar ist.
 - eigenschaften: 3–5 der wichtigsten sichtbaren Produktmerkmale als sehr kurze Stichworte (höchstens 4 Wörter, z. B. „USB-C-Anschluss“), für Beschriftungen auf einem Produktbild.
 - werbung: kurze Werbetexte für gestaltete Produktbilder im Stil moderner Markenshops (alles Deutsch, knackig, ohne Ausrufezeichen-Ketten, ohne Lücken in Klammern – was unbekannt ist, weglassen):
@@ -1252,10 +1253,11 @@ Regeln:
   const inhalt = (b.bilder || []).slice(0, 4).map(bi => ({ type: 'image', source: { type: 'base64', media_type: bi.typ || 'image/jpeg', data: bi.b64 } }));
   inhalt.push({ type: 'text', text: `Angaben des Verkäufers:\n<angaben>\n${String(b.angaben || '').slice(0, 3000)}\n</angaben>\nZustand: ${zustand}\nPreis: ${b.preis ? b.preis + ' €' : 'nicht angegeben'}\n\nErstelle den Angebotsentwurf.` });
   const schema = {
-    type: 'object', additionalProperties: false, required: ['titel', 'beschreibung', 'suchbegriff', 'merkmale', 'eigenschaften', 'werbung'],
+    type: 'object', additionalProperties: false, required: ['titel', 'beschreibung', 'suchbegriff', 'merkmale', 'eigenschaften', 'werbung', 'varianten'],
     properties: {
       titel: { type: 'string' }, beschreibung: { type: 'string' }, suchbegriff: { type: 'string' },
       eigenschaften: { type: 'array', items: { type: 'string' } },
+      varianten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'werte'], properties: { name: { type: 'string' }, werte: { type: 'array', items: { type: 'string' } } } } },
       merkmale: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'wert'], properties: { name: { type: 'string' }, wert: { type: 'string' } } } },
       werbung: { type: 'object', additionalProperties: false, required: ['headline', 'unterzeile', 'badges', 'vorteile', 'slogan', 'daten', 'lieferumfang', 'hinweis'],
         properties: {
@@ -1285,6 +1287,7 @@ Regeln:
   if (j.stop_reason === 'max_tokens') throw new Error('Claude-Antwort war zu lang – bitte erneut versuchen.');
   const e = JSON.parse((j.content || []).filter(c => c.type === 'text').map(c => c.text).join(''));
   e.titel = String(e.titel || '').slice(0, 80);
+  e.varianten = (e.varianten || []).map(v => ({ name: String(v.name || '').trim().slice(0, 40), werte: [...new Set((v.werte || []).map(w => String(w).trim().slice(0, 50)).filter(Boolean))].slice(0, 30) })).filter(v => v.name && v.werte.length).slice(0, 2);
   const w = e.werbung || {}, k = (s, n) => String(s || '').trim().slice(0, n);
   e.werbung = { headline: k(w.headline, 40), unterzeile: k(w.unterzeile, 60), slogan: k(w.slogan, 36), hinweis: k(w.hinweis, 60),
     badges: (w.badges || []).map(s => k(s, 16)).filter(Boolean).slice(0, 3),

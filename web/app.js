@@ -904,47 +904,104 @@ function preisVorschlagVerbinden(A) {
   });
 }
 
-// ---------- Varianten (mehrere Farben/Größen in einem Angebot) ----------
+// ---------- Varianten wie bei eBay: Eigenschaften + Werte eintippen → alle Kombinationen entstehen automatisch ----------
 const variAn = A => !!(A.varianten && A.varianten.an);
+const variAktiv = V => V.liste.filter(z => !z.aus);
+const variZwei = V => !!(V.namen[1] || '').trim() && V.werte[1].length > 0;
+const VARI_VORSCHLAG = {
+  farbe: ['Schwarz', 'Weiß', 'Grau', 'Blau', 'Rot', 'Grün', 'Gelb', 'Rosa', 'Beige', 'Braun'],
+  'größe': ['XS', 'S', 'M', 'L', 'XL', 'XXL'], menge: ['1 Stück', '2 Stück', '3 Stück', '5 Stück', '10 Stück'],
+};
+// Ältere Entwürfe (nur Liste) in das neue Format bringen
+function variNorm(A) {
+  const V = A.varianten;
+  if (!V.namen) V.namen = ['Farbe', ''];
+  if (!V.liste) V.liste = [];
+  if (!V.werte) V.werte = [0, 1].map(i => [...new Set(V.liste.map(z => String((i ? z.w1 : z.w0) || '').trim()).filter(Boolean))]);
+  if (!V.fotos) { V.fotos = {}; V.liste.forEach(z => { if (+z.foto >= 0 && z.w0 && V.fotos[z.w0] == null) V.fotos[z.w0] = +z.foto; }); }
+  return V;
+}
+// Alle Kombinationen bilden – Preis/Stück/Art.-Nr. vorhandener Kombinationen bleiben erhalten
+function variSync(A) {
+  const V = variNorm(A), zwei = variZwei(V);
+  const alt = new Map(V.liste.map(z => [z.w0 + '|' + (zwei ? z.w1 || '' : ''), z]));
+  const vorlage = V.liste[0] || {};
+  const neu = [];
+  for (const a of V.werte[0]) for (const b of (zwei ? V.werte[1] : [''])) {
+    const z = alt.get(a + '|' + b) || alt.get(a + '|');
+    neu.push(z ? { ...z, w0: a, w1: b } : { w0: a, w1: b, preis: vorlage.preis || A.preis || '', menge: vorlage.menge ?? 1, sku: '', aus: false });
+  }
+  V.liste = neu; A.geprueft = null;
+}
 function variantenKarte(A) {
-  const V = A.varianten, zwei = !!(V.namen[1] || '').trim();
-  const vorschlaege = [...new Set(['Farbe', 'Größe', 'Menge', 'Modell', 'Material', ...(A.merkmale || []).map(m => m.name)])];
+  const V = variNorm(A), zwei = variZwei(V);
+  const namen = [...new Set(['Farbe', 'Größe', 'Menge', 'Modell', 'Material', 'Stil', ...(A.merkmale || []).map(m => m.name)])];
+  const eig = i => {
+    const n = (V.namen[i] || '').trim(), vor = (VARI_VORSCHLAG[n.toLowerCase()] || []).filter(w => !V.werte[i].includes(w));
+    return `<div class="vari-eig">
+      <input id="v-n${i}" list="vari-namen" placeholder="${i ? 'Zweite Eigenschaft, z. B. Größe (optional)' : 'Eigenschaft, z. B. Farbe'}" value="${esc(V.namen[i] || '')}">
+      ${n ? `<div class="vari-chips">${V.werte[i].map((w, j) => `<span class="vari-chip">${esc(w)}<button data-wweg="${i}:${j}" aria-label="${esc(w)} entfernen">✕</button></span>`).join('')}
+        <input class="vari-plus" id="v-w${i}" placeholder="+ ${esc(n)} eintippen" enterkeyhint="done" autocomplete="off"></div>
+        ${vor.length ? `<div class="vari-vor">${vor.map(w => `<button data-wneu="${i}" data-w="${esc(w)}">+ ${esc(w)}</button>`).join('')}</div>` : ''}` : ''}
+    </div>`;
+  };
+  const fotos = angebotBilder.length && V.werte[0].length ? `<h4 class="vari-h">Foto je ${esc(V.namen[0])}</h4>
+    ${V.werte[0].map(w => `<div class="vari-foto"><span>${esc(w)}</span><div class="vari-thumbs">${angebotBilder.map((b, j) => `<button data-vfoto="${esc(w)}" data-j="${j}" class="${V.fotos[w] === j ? 'aktiv' : ''}" aria-label="Foto ${j + 1} für ${esc(w)}"><img src="${b.vorschau}" alt=""></button>`).join('')}</div></div>`).join('')}` : '';
+  const aktiv = variAktiv(V).length;
+  const tabelle = V.liste.length ? `<h4 class="vari-h">Preis &amp; Menge – ${aktiv} von ${V.liste.length} Kombinationen</h4>
+    <div class="vari-alle"><input id="v-ap" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Preis €"><input id="v-am" type="number" min="0" inputmode="numeric" placeholder="Stück"><button class="btn ghost klein" id="v-alle">Für alle</button></div>
+    <div class="vari-tab"><div class="vari-tr kopf"><span></span><span>Preis €</span><span>Stück</span><span>Art.-Nr. (optional)</span></div>
+    ${V.liste.map((z, i) => `<div class="vari-tr${z.aus ? ' aus' : ''}"><input type="checkbox" data-vaus="${i}" ${z.aus ? '' : 'checked'} aria-label="${esc(z.w0)} anbieten">
+      <span class="vari-name">${esc([z.w0, zwei ? z.w1 : ''].filter(Boolean).join(' / '))}</span>
+      <input data-v="${i}" data-k="preis" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(z.preis)}" aria-label="Preis">
+      <input data-v="${i}" data-k="menge" type="number" min="0" inputmode="numeric" value="${esc(z.menge)}" aria-label="Stück">
+      <input data-v="${i}" data-k="sku" placeholder="–" value="${esc(z.sku || '')}" aria-label="Artikelnummer"></div>`).join('')}</div>`
+    : '<p class="hinweis">Tippe oben Werte ein (z. B. Schwarz, Weiß) – die App legt alle Kombinationen an.</p>';
   return `<div class="vari-box">
-    <datalist id="vari-namen">${vorschlaege.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <div class="raster2">
-      <div><label for="v-n0">Unterschied 1</label><input id="v-n0" list="vari-namen" placeholder="z. B. Farbe" value="${esc(V.namen[0])}"></div>
-      <div><label for="v-n1">Unterschied 2 (optional)</label><input id="v-n1" list="vari-namen" placeholder="z. B. Größe" value="${esc(V.namen[1])}"></div>
-    </div>
-    <div class="vari-liste">${V.liste.map((z, i) => `<div class="vari-zeile">
-      <div class="vari-kopf"><b>Variante ${i + 1}</b><button class="btn ghost klein" data-vweg="${i}" title="Entfernen">✕</button></div>
-      <div class="vari-felder${zwei ? ' zwei' : ''}">
-        <div><label>${esc(V.namen[0] || 'Unterschied 1')}</label><input data-v="${i}" data-k="w0" value="${esc(z.w0)}"></div>
-        ${zwei ? `<div><label>${esc(V.namen[1])}</label><input data-v="${i}" data-k="w1" value="${esc(z.w1)}"></div>` : ''}
-        <div><label>Preis €</label><input data-v="${i}" data-k="preis" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(z.preis)}"></div>
-        <div><label>Stück</label><input data-v="${i}" data-k="menge" type="number" min="0" inputmode="numeric" value="${esc(z.menge)}"></div>
-        <div><label>Art.-Nr.</label><input data-v="${i}" data-k="sku" placeholder="optional" value="${esc(z.sku)}"></div>
-        <div><label>Foto</label><select data-v="${i}" data-k="foto"><option value="-1">–</option>${angebotBilder.map((b, j) => `<option value="${j}" ${+z.foto === j ? 'selected' : ''}>Foto ${j + 1}</option>`).join('')}</select></div>
-      </div></div>`).join('')}</div>
-    <button class="btn ghost" id="v-neu">+ Variante</button>
-    <p class="hinweis" style="margin-bottom:0">Jede Variante hat eigenen Preis und Bestand. Das Foto gilt für „${esc(V.namen[0] || 'Unterschied 1')}“. Nicht jede eBay-Kategorie erlaubt Varianten – „Prüfen“ zeigt das.</p>
+    <datalist id="vari-namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <h4 class="vari-h" style="margin-top:0">Eigenschaften</h4>${eig(0)}${(V.namen[0] || '').trim() ? eig(1) : ''}
+    ${fotos}${tabelle}
+    <p class="hinweis" style="margin-bottom:0">Mehrere Werte mit Komma trennen. Haken weg = diese Kombination nicht anbieten. Nicht jede eBay-Kategorie erlaubt Varianten – „Prüfen“ zeigt das.</p>
   </div>`;
 }
 function variantenVerbinden(A) {
   const s = document.getElementById('a-vari');
   if (s) s.onchange = () => {
-    if (!A.varianten) A.varianten = { an: false, namen: ['Farbe', ''], liste: [] };
-    A.varianten.an = s.checked;
-    if (s.checked && !A.varianten.liste.length) A.varianten.liste = [0, 1].map(() => ({ w0: '', w1: '', preis: A.preis || '', menge: 1, sku: '', foto: -1 }));
-    A.geprueft = null; speichern(); anbieten();
+    if (!A.varianten) A.varianten = { an: false, namen: ['Farbe', ''], werte: [[], []], fotos: {}, liste: [] };
+    A.varianten.an = s.checked; A.geprueft = null; speichern(); anbieten();
   };
   if (!variAn(A)) return;
-  const V = A.varianten;
-  [0, 1].forEach(i => { const el = document.getElementById('v-n' + i); if (el) el.onchange = () => { V.namen[i] = el.value.trim(); A.geprueft = null; speichern(); anbieten(); }; });
-  $inhalt.querySelectorAll('[data-v]').forEach(el => el.onchange = el.oninput = () => { V.liste[el.dataset.v][el.dataset.k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); });
-  $inhalt.querySelectorAll('[data-vweg]').forEach(b => b.onclick = () => { V.liste.splice(+b.dataset.vweg, 1); A.geprueft = null; speichern(); anbieten(); });
-  document.getElementById('v-neu').onclick = () => {
-    const letzte = V.liste[V.liste.length - 1] || {};
-    V.liste.push({ w0: '', w1: '', preis: letzte.preis || A.preis || '', menge: letzte.menge || 1, sku: '', foto: -1 });
+  const V = variNorm(A);
+  const neu = fokus => { variSync(A); speichern(); anbieten(); if (fokus) document.getElementById(fokus)?.focus(); };
+  [0, 1].forEach(i => {
+    const n = document.getElementById('v-n' + i);
+    if (n) n.onchange = () => { V.namen[i] = n.value.trim().slice(0, 40); if (!V.namen[i]) V.werte[i] = []; neu(V.namen[i] ? 'v-w' + i : ''); };
+    const w = document.getElementById('v-w' + i);
+    if (!w) return;
+    const dazu = weiter => {
+      const teile = w.value.split(/[,;\n]/).map(t => t.trim().slice(0, 50)).filter(Boolean);
+      w.value = '';
+      if (!teile.length) return;
+      teile.forEach(t => { if (!V.werte[i].some(x => x.toLowerCase() === t.toLowerCase())) V.werte[i].push(t); });
+      neu(weiter ? 'v-w' + i : '');
+    };
+    w.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); dazu(true); } };
+    w.onchange = () => dazu(false);
+  });
+  $inhalt.querySelectorAll('[data-wneu]').forEach(b => b.onclick = () => { V.werte[+b.dataset.wneu].push(b.dataset.w); neu(); });
+  $inhalt.querySelectorAll('[data-wweg]').forEach(b => b.onclick = () => { const [i, j] = b.dataset.wweg.split(':').map(Number); delete V.fotos[V.werte[i][j]]; V.werte[i].splice(j, 1); neu(); });
+  $inhalt.querySelectorAll('[data-vfoto]').forEach(b => b.onclick = () => {
+    const w = b.dataset.vfoto, j = +b.dataset.j;
+    if (V.fotos[w] === j) delete V.fotos[w]; else V.fotos[w] = j;
+    A.geprueft = null; speichern(); anbieten();
+  });
+  $inhalt.querySelectorAll('[data-vaus]').forEach(c => c.onchange = () => { V.liste[+c.dataset.vaus].aus = !c.checked; A.geprueft = null; speichern(); anbieten(); });
+  $inhalt.querySelectorAll('[data-v]').forEach(el => el.oninput = () => { V.liste[el.dataset.v][el.dataset.k] = el.value; A.geprueft = null; speichern(); pruefKnopf(); });
+  const alle = document.getElementById('v-alle');
+  if (alle) alle.onclick = () => {
+    const p = document.getElementById('v-ap').value, m = document.getElementById('v-am').value;
+    if (!p && !m) return toast('Erst Preis oder Stück eintragen');
+    variAktiv(V).forEach(z => { if (p) z.preis = p; if (m) z.menge = m; });
     A.geprueft = null; speichern(); anbieten();
   };
 }
@@ -986,7 +1043,7 @@ function anbietenVerbinden() {
   document.getElementById('a-einstellen').onclick = () => {
     const k = A.kategorien.find(x => x.id === A.kategorie);
     bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.`,
-      `${A.titel}\n${variAn(A) ? `${A.varianten.liste.length} Varianten: ${A.varianten.liste.map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}`,
+      `${A.titel}\n${variAn(A) ? `${variAktiv(A.varianten).length} Varianten: ${variAktiv(A.varianten).map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
   };
@@ -1036,6 +1093,11 @@ async function kiVorschlag() {
           lieferumfang: ['1× Powerbank', '1× USB-C-Kabel'], hinweis: 'Controller nicht im Lieferumfang' } };
     } else e = await api('/api/angebot-entwurf', { angaben: A.angaben, zustand: A.zustand, preis: A.preis, bilder: angebotBilder.slice(0, 4).map(b => ({ b64: b.b64, typ: b.typ })) });
     Object.assign(A, { titel: e.titel, beschreibung: e.beschreibung, kiMerkmale: e.merkmale || [], eigenschaften: e.eigenschaften || [], kategorien: e.kategorien || [], kategorie: (e.kategorien || [])[0]?.id || '', merkmale: [], geprueft: null, werbung: werbungAus(e.werbung), suchbegriff: e.suchbegriff || '', preisVorschlag: null });
+    // KI hat Ausführungen erkannt (z. B. Farben/Größen) → Varianten wie bei eBay vorbelegen
+    if ((e.varianten || []).length && e.varianten.reduce((n, v) => n * v.werte.length, 1) >= 2 && !variAn(A)) {
+      A.varianten = { an: true, namen: [e.varianten[0].name, e.varianten[1]?.name || ''], werte: [e.varianten[0].werte, e.varianten[1]?.werte || []], fotos: {}, liste: [] };
+      variSync(A);
+    }
     speichern(); toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
     preisVorschlagLaden();
@@ -1051,11 +1113,12 @@ async function angebotAbschicken(wirklich) {
   if (!A.titel.trim()) fehlt.push('Titel'); if (!A.kategorie) fehlt.push('Kategorie');
   if (!vari && !(+A.preis > 0)) fehlt.push('Preis'); if (!vari && !(+A.menge > 0)) fehlt.push('Stückzahl');
   if (vari) {
-    const V = A.varianten, zwei = !!(V.namen[1] || '').trim();
+    const V = variNorm(A), zwei = variZwei(V), akt = variAktiv(V);
     if (!(V.namen[0] || '').trim()) fehlt.push('Unterschied 1 (z. B. Farbe)');
-    if (V.liste.length < 2) fehlt.push('mind. 2 Varianten');
-    if (V.liste.some(z => !String(z.w0).trim() || (zwei && !String(z.w1).trim()))) fehlt.push('Werte bei allen Varianten');
-    if (V.liste.some(z => !(+z.preis > 0))) fehlt.push('Preis bei allen Varianten');
+    if (akt.length < 2) fehlt.push('mind. 2 angehakte Varianten');
+    if (akt.some(z => !String(z.w0).trim() || (zwei && !String(z.w1).trim()))) fehlt.push('Werte bei allen Varianten');
+    if (akt.some(z => !(+z.preis > 0))) fehlt.push('Preis bei allen Varianten');
+    if (akt.length && !akt.some(z => +z.menge > 0)) fehlt.push('Stückzahl bei den Varianten');
   }
   if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ');
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
@@ -1071,8 +1134,8 @@ async function angebotAbschicken(wirklich) {
     if (!live()) {
       await new Promise(res => setTimeout(res, 600));
       r = { einstellgebuehr: 0, hinweise: [], itemId: wirklich ? 'demo' + id() : null };
-      if (wirklich) S.daten.artikel.push({ id: 'a' + id(), sku: A.sku || r.itemId, titel: A.titel, bestand: vari ? A.varianten.liste.reduce((s, z) => s + (+z.menge || 0), 0) : +A.menge,
-        mindest: S.einst.mindestStandard, preis: vari ? Math.min(...A.varianten.liste.map(z => +z.preis || 0)) : +A.preis });
+      if (wirklich) S.daten.artikel.push({ id: 'a' + id(), sku: A.sku || r.itemId, titel: A.titel, bestand: vari ? variAktiv(A.varianten).reduce((s, z) => s + (+z.menge || 0), 0) : +A.menge,
+        mindest: S.einst.mindestStandard, preis: vari ? Math.min(...variAktiv(A.varianten).map(z => +z.preis || 0)) : +A.preis });
     } else {
       for (let i = 0; i < angebotBilder.length; i++) {
         const b = angebotBilder[i];
@@ -1084,7 +1147,7 @@ async function angebotAbschicken(wirklich) {
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: angebotBilder.map(b => b.ebayUrl),
         preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
         mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,
-        varianten: vari ? { namen: A.varianten.namen.filter(n => (n || '').trim()), liste: A.varianten.liste.map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[+z.foto]?.ebayUrl || '' })) } : null });
+        varianten: vari ? { namen: variZwei(A.varianten) ? A.varianten.namen.slice(0, 2) : [A.varianten.namen[0]], liste: variAktiv(A.varianten).map(z => ({ werte: [z.w0, z.w1], preis: z.preis, menge: z.menge, sku: z.sku, bild: angebotBilder[A.varianten.fotos?.[z.w0]]?.ebayUrl || '' })) } : null });
     }
     if (wirklich) {
       angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();
