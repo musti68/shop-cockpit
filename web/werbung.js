@@ -154,41 +154,52 @@ function malSzene(ctx, s, img, W, text, nr) {
 }
 
 // Fotos der Reihe nach: 1 = Titelbild, 2 = Vorteile, 3 = Technische Daten, 4 = Lieferumfang, ab 5 = Szenenbilder.
-// KI-Bild mit Szene (nicht Studio/Perspektive) → wird im Werbebild verbaut und nicht noch einmal einzeln hochgeladen
-const kiSzenenBild = b => !!b.ki && !['perspektive', 'freisteller'].includes(b.szene);
+// Bilder, deren Hintergrund sich sauber entfernen lässt (eigene Produktfotos, KI-Freisteller/-Perspektive)
+const KLAR = ['freisteller', 'perspektive'];
+const kiSzenenBild = b => !!b.ki && !KLAR.includes(b.szene);
+let werbungQuellen = new Set(); // welche Fotos zuletzt in Werbebildern verbaut wurden
 async function werbungMalen(groesse) {
-  const quellen = angebotBilder.filter(b => !b.serie);
+  // Sind KI-Bilder da, entstehen die Werbebilder NUR aus ihnen – das eigene Foto nur, solange es keine KI-Bilder gibt
+  const alle = angebotBilder.filter(b => !b.serie), kiBilder = alle.filter(b => b.ki);
+  const quellen = kiBilder.length ? kiBilder : alle;
   if (!quellen.length) return [];
   const c = S.serie || {};
-  // Produkt-Tafeln (Titel, Vorteile, Daten, Umfang) aus eigenen Fotos bzw. sauberen KI-Studiobildern,
-  // KI-Szenen (in Benutzung, Wohnraum, Nahaufnahme, eigene Idee) werden randlose Szenenbilder mit Text
-  // Sauber freigestellte KI-Bilder haben Vorrang vor eigenen Fotos (Freistellen eigener Fotos macht oft Fehler)
-  const produkt = quellen.filter(b => !kiSzenenBild(b));
-  const sauber = [...produkt.filter(b => b.szene === 'freisteller'), ...produkt.filter(b => b.szene === 'perspektive')];
-  const basis = sauber.length ? sauber : produkt.length ? produkt : quellen;
-  const szenen = [...quellen.filter(kiSzenenBild), ...produkt.filter(b => !b.ki).slice(4)].slice(0, 4);
-  const cuts = {};
-  const cutVon = async i => { const b = basis[i % basis.length]; return cuts[i % basis.length] || (cuts[i % basis.length] = await freistellen(b, c.freistellen !== false, c.toleranz || 38)); };
   const W = S.angebot.werbung || leereWerbung();
-  const neu = (art, mal) => { const cv = document.createElement('canvas'); cv.width = cv.height = groesse; mal(cv.getContext('2d')); return { art, canvas: cv }; };
   const vort = W.vorteile.filter(v => v.titel.trim());
+  // Welche Tafeln gibt es? Jede bekommt ein ANDERES Bild – erst saubere KI-Bilder, dann eigene Fotos, dann KI-Szenen (gerahmt)
+  const tafeln = ['w-titel', vort.length && 'w-vorteile', W.daten.length && 'w-daten', (W.lieferumfang.length || W.hinweis) && 'w-umfang'].filter(Boolean);
+  const rang = b => b.szene === 'freisteller' ? 0 : b.szene === 'perspektive' ? 1 : !b.ki ? 2 : b.szene === 'detail' ? 3 : b.szene === 'studio' ? 4 : 5;
+  const reihe = [...quellen].sort((a, b) => rang(a) - rang(b));
+  // Szenen (randlos mit Text) behalten wir vorrangig für Szenenbilder, solange genug andere Bilder für die Tafeln da sind
+  const nichtSzene = reihe.filter(b => !kiSzenenBild(b)), szeneListe = reihe.filter(kiSzenenBild);
+  const frei = Math.max(0, tafeln.length - nichtSzene.length);
+  const fuerTafeln = [...nichtSzene, ...szeneListe.slice(0, Math.max(0, Math.min(frei, szeneListe.length - 1)))];
+  if (!fuerTafeln.length) fuerTafeln.push(...szeneListe);
+  const szenen = [...szeneListe.filter(b => !fuerTafeln.includes(b)), ...nichtSzene.filter(b => !b.ki).slice(tafeln.length)].slice(0, 4);
+  const cuts = new Map();
+  const cutVon = async i => {
+    const b = fuerTafeln[i % fuerTafeln.length];
+    if (!cuts.has(b)) cuts.set(b, await freistellen(b, !kiSzenenBild(b) && c.freistellen !== false, c.toleranz || 38));
+    return cuts.get(b);
+  };
+  const neu = (art, mal) => { const cv = document.createElement('canvas'); cv.width = cv.height = groesse; mal(cv.getContext('2d')); return { art, canvas: cv }; };
+  const maler = { 'w-titel': malTitel, 'w-vorteile': malVorteile, 'w-daten': malDaten, 'w-umfang': malUmfang };
   const l = [];
-  const t0 = await cutVon(0); l.push(neu('w-titel', ctx => malTitel(ctx, groesse, t0, W)));
-  if (vort.length) { const k = await cutVon(1); l.push(neu('w-vorteile', ctx => malVorteile(ctx, groesse, k, W))); }
-  if (W.daten.length) { const k = await cutVon(2); l.push(neu('w-daten', ctx => malDaten(ctx, groesse, k, W))); }
-  if (W.lieferumfang.length || W.hinweis) { const k = await cutVon(3); l.push(neu('w-umfang', ctx => malUmfang(ctx, groesse, k, W))); }
-  // weitere Fotos (z. B. in Benutzung, Details) als randlose Szenenbilder mit je einem Vorteil
+  for (let i = 0; i < tafeln.length; i++) { const k = await cutVon(i); l.push(neu(tafeln[i], ctx => maler[tafeln[i]](ctx, groesse, k, W))); }
+  // KI-Szenen (in Benutzung, Wohnraum …) als randlose Szenenbilder mit je einem Vorteil
   const texte = vort.length ? vort : [{ titel: W.slogan || W.headline || '', text: W.unterzeile || '' }];
   for (let j = 0; j < szenen.length; j++) {
     const img = await bildAusB64(szenen[j]), t = texte[j % texte.length];
     if (t.titel) l.push(neu('w-szene' + j, ctx => malSzene(ctx, groesse, img, W, t, j % texte.length + 1)));
   }
+  werbungQuellen = new Set([...fuerTafeln.slice(0, tafeln.length), ...szenen]);
   return l;
 }
 async function werbungUebernehmen(still) {
   const bilder = await werbungMalen(GROESSE);
   if (!bilder.length) { if (!still) toast('Bitte zuerst ein Produktfoto hinzufügen'); return; }
   const neu = bilder.map(b => { const d = b.canvas.toDataURL('image/jpeg', 0.9); return { b64: d.split(',')[1], typ: 'image/jpeg', vorschau: d, ebayUrl: null, serie: b.art }; });
+  angebotBilder.forEach(b => { if (!b.serie) b.imWerbung = werbungQuellen.has(b); });
   angebotBilder = [...neu, ...angebotBilder.filter(b => !String(b.serie || '').startsWith('w-'))].slice(0, 24);
   S.angebot.geprueft = null; speichern();
   if (tab === 'anbieten') anbieten();
@@ -285,7 +296,7 @@ async function kiBildVerbessern(n, wunsch) {
     r = { b64: c.toDataURL('image/jpeg', .9).split(',')[1], typ: 'image/jpeg' };
   } else r = await api('/api/ki-szene', { bild: { b64: b.b64, typ: b.typ }, original: quelle ? { b64: quelle.b64, typ: quelle.typ } : null, aendern: wunsch, titel: A.titel, art: b.serie ? 'werbung' : 'ki' });
   const neu = await alsJpeg(r.b64, r.typ);
-  if (b.serie) { neu.serie = b.serie; neu.ki = false; } else neu.szene = b.szene; // Werbebild bleibt Werbebild, KI-Bild behält seine Art
+  if (b.serie) { neu.serie = b.serie; neu.ki = false; } else { neu.szene = b.szene; neu.imWerbung = b.imWerbung; } // Werbebild bleibt Werbebild, KI-Bild behält seine Art
   kiVorher.set(neu, kiVorher.get(b) || b);
   angebotBilder[n] = neu; A.geprueft = null; speichern(); if (tab === 'anbieten') anbieten();
   return neu.vorschau;
@@ -351,5 +362,5 @@ function beschreibungVorschau() {
 const stilAktiv = A => A.stilAn !== false && !!A.werbung && !!(A.werbung.headline || '').trim();
 
 // Diese Bilder gehen zu eBay: KI-Szenen, die schon in einem Werbebild stecken, nicht noch einmal einzeln
-const imWerbebild = b => kiSzenenBild(b) && stilAktiv(S.angebot) && angebotBilder.some(x => String(x.serie || '').startsWith('w-szene'));
+const imWerbebild = b => !!b.ki && !!b.imWerbung && stilAktiv(S.angebot) && angebotBilder.some(x => String(x.serie || '').startsWith('w-'));
 const bilderFuerEbay = () => angebotBilder.filter(b => !imWerbebild(b));
