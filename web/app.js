@@ -777,6 +777,7 @@ function anbieten() {
       <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? '<div class="erstes" style="background:rgba(124,58,237,.85)">🤖 KI</div>' : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
         ${angebotBilder.filter(b => !b.serie).length < 12 ? '<label class="foto-neu"><b>+</b>Foto<input type="file" id="a-fotos" accept="image/*" multiple hidden></label>' : ''}</div>
       <p class="hinweis">Bis zu 12 eigene Fotos. Das erste ist das Hauptfoto.</p>
+      ${angebotBilder.some(b => !b.ki && !b.serie) ? kiSzenenBox(A) : ""}
     </div>
 
     <div class="karte"><h3>2. Was verkaufst du?</h3>
@@ -1047,6 +1048,7 @@ function anbietenVerbinden() {
   const A = S.angebot;
   variantenVerbinden(A);
   werbungVerbinden(A);
+  kiSzenenVerbinden(A);
   preisVorschlagVerbinden(A);
   extrasVerbinden(A);
   const mki = document.getElementById('a-mki'); if (mki) mki.onclick = () => merkmaleKi(false);

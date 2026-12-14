@@ -267,7 +267,6 @@ function werbungKarte(A) {
   return `<div class="karte" id="werbung"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">✨ Werbebilder im eigenen Stil</h3>
       <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="w-an" style="width:auto" ${an ? 'checked' : ''}> an</label></div>
     ${an ? `<p class="hinweis">Foto 1 → Titelbild, 2 → Vorteile, 3 → Daten, 4 → Lieferumfang, ab 5 → Szenen. Shop-Name und Farben: Einstellungen.</p>
-    ${kiSzenenBox(A)}
     <div id="w-vorschau" class="fotos" style="margin-top:12px"></div>
     <details class="w-texte"><summary>Texte auf den Bildern bearbeiten</summary>
       <label>Überschrift</label>${inp('headline', 'z. B. Powerbank für PS5 Controller', 40)}
@@ -297,7 +296,6 @@ function werbungVerbinden(A) {
   document.querySelectorAll('[data-wv]').forEach(el => el.oninput = () => { W.vorteile[+el.dataset.wv][el.dataset.k] = el.value; neu(); });
   $('w-daten').oninput = e => { W.daten = e.target.value.split('\n').map(z => { const i = z.indexOf(':'); return i > 0 ? { name: z.slice(0, i).trim(), wert: z.slice(i + 1).trim() } : null; }).filter(d => d && d.name && d.wert).slice(0, 7); neu(); };
   $('w-umfang').oninput = e => { W.lieferumfang = e.target.value.split('\n').map(z => z.trim()).filter(Boolean).slice(0, 6); neu(); };
-  kiSzenenVerbinden(A);
   $('w-los').onclick = async () => { const k = $('w-los'); k.disabled = true; k.textContent = 'Erstelle Bilder …'; try { await werbungUebernehmen(); } catch (e) { toast('Fehlgeschlagen: ' + e.message); k.disabled = false; k.textContent = '✅ Werbebilder übernehmen'; } };
   werbungVorschau();
 }
