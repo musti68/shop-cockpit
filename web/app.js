@@ -348,10 +348,14 @@ function uebersicht() {
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $inhalt.innerHTML = `
     <h2>Übersicht</h2>
+    <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
+      <div class="umsatz-reihe">
+        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b>${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} Verkäuf${x.anzahl === 1 ? '' : 'e'}</span></button>`).join('')}
+      </div>
+      <div class="umsatz-diagramm">${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
+        <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>letzte 14 Tage: <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span>heute</span></div></div>
+    </div>
     <div class="kacheln start-wischen">
-      <button class="kachel" data-detail="1"><div class="lbl">Umsatz heute</div><div class="wert">${euro(h.umsatz)}</div><div class="lbl">${h.anzahl} Verkäufe</div></button>
-      <button class="kachel" data-detail="7"><div class="lbl">Letzte 7 Tage</div><div class="wert">${euro(w.umsatz)}</div><div class="lbl">${w.anzahl} Verkäufe</div></button>
-      <button class="kachel" data-detail="30"><div class="lbl">Letzte 30 Tage</div><div class="wert">${euro(m.umsatz)}</div><div class="lbl">${m.anzahl} Verkäufe</div></button>
       <button class="kachel" data-detail="gewinn"><div class="lbl">Gewinn 30 Tage</div><div class="wert" style="color:${g.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(g.gewinn)}</div><div class="lbl">nach allen Abzügen${g.ekFehlt.length ? ' ⚠️' : ''}</div></button>
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
       <button class="kachel ${neu ? 'warn' : ''}" data-detail="nachrichten"><div class="lbl">Neue Nachrichten</div><div class="wert">${neu}</div></button>
@@ -372,10 +376,6 @@ function uebersicht() {
     ${(() => { const ia = S.daten.artikel.filter(a => a.interessenten); return ia.length ? `<div class="karte"><h3>💌 Interessenten (${ia.length})</h3><table>
       ${ia.map(a => `<tr><td>${titelZelle(a.titel, a.bild, `${euro(a.preis)}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}`)}</td>
         <td class="zahl"><button class="btn klein" data-interessenten="${a.id}">💌 Angebot</button></td></tr>`).join('')}</table></div>` : ''; })()}
-    <div class="karte"><h3>Umsatz der letzten 14 Tage <span style="float:right">${euro(tage.reduce((s, t) => s + t.u, 0))}</span></h3>
-      ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
-      <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>heute</span></div>
-    </div>
     <div class="karte"><h3>Meistverkauft</h3>
       ${topListe.length ? `<table>${topListe.map(([t, n]) => `<tr><td>${titelZelle(t, bildVon({ titel: t }))}</td><td class="zahl"><b>${n}×</b></td></tr>`).join('')}</table>` : '<div class="leer">Noch keine Verkäufe</div>'}
     </div>

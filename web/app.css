@@ -502,3 +502,13 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 .vari-nr { position: absolute; top: 2px; right: 2px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--blau); color: #fff; font: 700 11px/18px system-ui; font-style: normal; text-align: center; }
 
 .sprech-knopf.an{background:rgba(240,69,58,.12);color:var(--rot)}
+
+/* Startseite: Umsätze zusammengefasst in einer Karte */
+.umsatz-karte h3 { margin-bottom: 10px; }
+.umsatz-reihe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.umsatz-feld { border: 0; background: rgba(47,107,255,.07); border-radius: 14px; padding: 10px 8px; text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.umsatz-feld b { font-size: 18px; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.umsatz-feld .lbl { font-size: 11.5px; color: var(--grau); }
+.umsatz-feld:first-child { background: linear-gradient(135deg, rgba(47,107,255,.16), rgba(124,58,237,.12)); }
+.umsatz-diagramm { margin-top: 14px; }
+.umsatz-diagramm .achse span:nth-child(2) { color: var(--grau); }
