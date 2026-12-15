@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <title>Shop-Cockpit – eBay im Blick</title>
 <link rel="stylesheet" href="app.css">
-<script>/* Design sofort setzen, damit nichts aufblitzt */try{var m=(JSON.parse(localStorage['shopcockpit-v1']||'{}').einst||{}).design||'auto';if(m==='dunkel'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dunkel')}catch(e){}</script>
+<script>/* Design sofort setzen, damit nichts aufblitzt */try{var m=(JSON.parse(localStorage['shopcockpit-v1']||'{}').einst||{}).design||'auto';var h=document.documentElement,e={gold:1,smaragd:1,rose:0};if(m in e){h.classList.add('thema','thema-'+m);if(e[m])h.classList.add('dunkel')}else if(m==='dunkel'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))h.classList.add('dunkel')}catch(e){}</script>
 </head>
 <body>
 <header class="top">

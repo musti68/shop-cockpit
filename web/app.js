@@ -1821,11 +1821,16 @@ function angebotVerbinden(n, nid) {
 
 // Hell / Dunkel / Automatisch (folgt der iPhone-Einstellung)
 const dunkelAbfrage = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+// Edle Designs: Gold & Smaragd sind dunkel, Roségold ist hell
+const EDLE_DESIGNS = { gold: { dunkel: true, farbe: '#17130b' }, smaragd: { dunkel: true, farbe: '#06281d' }, rose: { dunkel: false, farbe: '#b76e79' } };
 function designAnwenden() {
-  const m = S.einst.design || 'auto';
-  const dunkel = m === 'dunkel' || (m === 'auto' && !!dunkelAbfrage?.matches);
-  document.documentElement.classList.toggle('dunkel', dunkel);
-  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = dunkel ? '#2a3a9a' : '#3f66ff';
+  const m = S.einst.design || 'auto', edel = EDLE_DESIGNS[m];
+  const dunkel = edel ? edel.dunkel : m === 'dunkel' || (m === 'auto' && !!dunkelAbfrage?.matches);
+  const h = document.documentElement;
+  h.classList.toggle('dunkel', dunkel);
+  h.classList.toggle('thema', !!edel);
+  Object.keys(EDLE_DESIGNS).forEach(n => h.classList.toggle('thema-' + n, m === n));
+  const tc = document.querySelector('meta[name=theme-color]'); if (tc) tc.content = edel ? edel.farbe : dunkel ? '#2a3a9a' : '#3f66ff';
 }
 dunkelAbfrage?.addEventListener?.('change', () => designAnwenden());
 
@@ -1834,7 +1839,9 @@ function einstellungen() {
   const dm = e.design || 'auto';
   $inhalt.innerHTML = `<h2>Einstellungen</h2>
     <div class="karte"><h3>🎨 Design</h3>
-      <div class="design-wahl">${[['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Automatisch']].map(([w, t]) => `<button data-design="${w}" class="${dm === w ? 'aktiv' : ''}"><i class="vs-${w}"></i>${t}</button>`).join('')}</div>
+      <div class="design-wahl">${[['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Automatisch']].map(([w, t]) => `<button data-design="${w}" class="${dm === w ? 'aktiv' : ''}"><i class="vs-${w}"></i>${t}</button>`).join('')}
+        <div class="edel-titel">✨ Edel</div>
+        ${[['gold', 'Gold'], ['rose', 'Roségold'], ['smaragd', 'Smaragd']].map(([w, t]) => `<button data-design="${w}" class="${dm === w ? 'aktiv' : ''}"><i class="vs-${w}"></i>${t}</button>`).join('')}</div>
       <p class="hinweis" style="margin-bottom:0">Automatisch = wie am iPhone eingestellt</p>
     </div>
     <div class="karte"><h3>Modus</h3>
