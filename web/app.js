@@ -137,9 +137,9 @@ async function synchronisieren() {
 
 // ---------- Bestand prüfen + Benachrichtigung ----------
 function niedrig() { return S.daten.artikel.filter(a => a.bestand <= a.mindest); }
-// Warnung „Wenig Bestand“ nur auf der Übersicht zeigen
+// Warnleiste „Wenig Bestand“ wird nicht mehr gezeigt – steht im Reiter Bestand (Kachel „Wenig Bestand“)
 function leisteZeigen() {
-  document.getElementById('warnleiste').classList.toggle('hidden', !(niedrig().length && tab === 'uebersicht' && !offenesDetail));
+  document.getElementById('warnleiste').classList.add('hidden');
 }
 function pruefeBestand() {
   const liste = niedrig();
@@ -408,7 +408,6 @@ function uebersicht() {
       <button class="kachel" data-detail="gewinn"><div class="lbl">Gewinn 30 Tage</div><div class="wert" style="color:${g.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(g.gewinn)}</div><div class="lbl">nach allen Abzügen${g.ekFehlt.length ? ' ⚠️' : ''}</div></button>
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
-      <button class="kachel ${niedrig().length ? 'warn' : ''}" data-detail="bestand"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
       ${(() => { const r = guthabenRest(), g = guthaben(); if (!live() && r == null) return ''; const knapp = g.leer || (r != null && r < GUTHABEN_WARNUNG);
         return `<button class="kachel ${knapp ? 'warn' : ''}" id="g-kachel"><div class="lbl">Google-Guthaben</div><div class="wert">${g.leer ? 'leer' : r == null ? '?' : 'ca. ' + euro(r)}</div><div class="lbl">${g.leer ? 'bitte aufladen' : r == null ? 'antippen zum Eintragen' : 'für KI-Bilder & Sprache'}</div></button>`; })()}
