@@ -733,5 +733,48 @@ body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(max(10
 :root{--unten:#f3f4f8}
 html.dunkel{--unten:#1b0f26}
 html.thema-gold{--unten:#060504}
-html.thema-smaragd{--unten:#030c09}
 html.thema-rose{--unten:#f1d3c9}
+
+/* ================= Smaragd (neu): tiefes Juwelengrün mit Champagner-Gold ================= */
+html.thema-smaragd{background:#021510;
+  --bg:#021510;--karte:#06241b;--text:#eef7f1;--grau:#93b3a5;--linie:rgba(222,196,128,.15);--fuell:#0a2d22;
+  --blau:#1fbf80;--blau2:#e8cf8f;--a:#1fbf80;--a2:#e8cf8f;--a-rgb:31,191,128;--knopf-text:#fff;
+  --gruen:#4fd39a;--rot:#f07468;--gelb:#e8c46f;--gewinn1:#f6e2a8;--gewinn2:#c9a356;
+  --champ:linear-gradient(115deg,#a8843f 0%,#e9d095 30%,#fff3cf 42%,#d8b46a 58%,#a8843f 100%);
+  --juwel:linear-gradient(160deg,#5fe3ad 0%,#17b077 38%,#0a7a52 72%,#075c3e 100%);
+  --edel:var(--champ);
+  --gold-kante:linear-gradient(140deg,rgba(240,214,150,.6),rgba(200,160,80,.14) 35%,rgba(31,191,128,.1) 60%,rgba(232,207,143,.45));
+  --kopf:linear-gradient(115deg,#031b14 0%,#063a2a 45%,#0a4d37 60%,#031b14 100%);
+  --hinter:radial-gradient(700px 420px at 90% -120px,rgba(31,191,128,.28),transparent 62%),radial-gradient(600px 380px at -20% 30%,rgba(232,207,143,.07),transparent 60%),radial-gradient(800px 500px at 50% 115%,rgba(10,122,82,.22),transparent 60%),linear-gradient(180deg,#03201a,#010d09) fixed;
+  --karte-bg:linear-gradient(155deg,rgba(12,58,43,.9) 0%,rgba(5,33,25,.94) 55%,rgba(4,24,18,.96) 100%);
+  --leiste:rgba(3,24,18,.92);--unten:#010d09}
+html.thema-smaragd body{background:var(--hinter)}
+html.thema-smaragd .top{box-shadow:0 1px 0 rgba(232,207,143,.35),0 12px 30px -12px rgba(0,0,0,.7)}
+html.thema-smaragd .top .badge{background:rgba(232,207,143,.14);color:#f0dca6}
+html.thema-smaragd .top .btn.ghost{background:rgba(232,207,143,.1);color:#f0dca6;box-shadow:inset 0 0 0 1px rgba(232,207,143,.38)}
+/* Karten: Samt-Grün mit feiner Goldkante */
+html.thema-smaragd .karte,html.thema-smaragd .nachr,html.thema-smaragd .liste,html.thema-smaragd .art,html.thema-smaragd dialog{background:var(--karte-bg) padding-box,var(--gold-kante) border-box;border:1px solid transparent;box-shadow:0 18px 36px -18px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.04)}
+html.thema-smaragd .kachel{background:linear-gradient(150deg,rgba(31,191,128,.2),rgba(6,36,27,.95) 70%) padding-box,var(--gold-kante) border-box;border:1px solid transparent}
+html.thema-smaragd .kachel .lbl:first-child{color:#e8cf8f}
+/* Knöpfe: geschliffener Smaragd */
+html.thema-smaragd .btn{background:var(--juwel);color:#fff;text-shadow:0 1px 1px rgba(0,40,25,.45);box-shadow:inset 0 1px 0 rgba(200,255,230,.45),inset 0 -2px 0 rgba(0,40,25,.35),0 0 0 1px rgba(232,207,143,.35),0 10px 22px -10px rgba(31,191,128,.8)}
+html.thema-smaragd .btn.ghost{background:rgba(232,207,143,.08);color:#f0dca6;text-shadow:none;box-shadow:inset 0 0 0 1px rgba(232,207,143,.35)}
+html.thema-smaragd .btn.gruen{background:var(--juwel)}
+html.thema-smaragd .ki-knopf{background:var(--champ);color:#2a1f08;text-shadow:none}
+html.thema-smaragd .chat .blase.ich{background:var(--juwel);color:#fff}
+/* Leiste unten */
+html.thema-smaragd .tabs{background:linear-gradient(180deg,rgba(8,44,33,.94),rgba(2,18,13,.96)) padding-box,var(--gold-kante) border-box;border:1px solid transparent;box-shadow:0 18px 40px -12px rgba(0,0,0,.9),0 0 26px -14px rgba(31,191,128,.6)}
+html.thema-smaragd .tabs button.aktiv{background:linear-gradient(180deg,rgba(31,191,128,.28),rgba(10,122,82,.12));color:#f0dca6;box-shadow:inset 0 0 0 1px rgba(232,207,143,.4)}
+html.thema-smaragd .tag{background:rgba(232,207,143,.12);color:#f0dca6;box-shadow:inset 0 0 0 1px rgba(232,207,143,.28)}
+/* Umsatz & Diagramm */
+html.thema-smaragd .umsatz-feld{background:linear-gradient(160deg,rgba(31,191,128,.1),rgba(31,191,128,.02));box-shadow:inset 0 0 0 1px rgba(232,207,143,.16)}
+html.thema-smaragd .umsatz-feld:first-child{background:linear-gradient(150deg,rgba(31,191,128,.32),rgba(10,122,82,.1));box-shadow:inset 0 0 0 1px rgba(232,207,143,.45),0 0 24px -10px rgba(31,191,128,.7)}
+html.thema-smaragd .umsatz-feld b{background:linear-gradient(180deg,#fffaf0,#e8cf8f);-webkit-background-clip:text;background-clip:text;color:transparent}
+html.thema-smaragd .tage-wahl button.an{background:var(--juwel);color:#fff;box-shadow:inset 0 1px 0 rgba(200,255,230,.45),0 0 0 1px rgba(232,207,143,.45)}
+html.thema-smaragd .balken > div:not(.gruppe),html.thema-smaragd .balken .gruppe > div:not(.gewinn):not(.verlust){background:linear-gradient(90deg,#0a7a52,#5fe3ad 48%,#b9f5d8 55%,#17b077);box-shadow:0 0 10px -3px rgba(31,191,128,.6)}
+html.thema-smaragd .balken .gruppe > div.gewinn{background:linear-gradient(90deg,#a8843f,#f6e2a8 50%,#c9a356) !important}
+html.thema-smaragd .legende i.blau{background:#1fbf80}
+html.thema-smaragd .legende i.gruen{background:#e0c27e}
+html.thema-smaragd .balken .gruppe.heute::before{background:linear-gradient(180deg,rgba(232,207,143,.14),rgba(31,191,128,.04));box-shadow:inset 0 0 0 1px rgba(232,207,143,.22)}
+html.thema-smaragd input:focus,html.thema-smaragd textarea:focus,html.thema-smaragd select:focus{box-shadow:0 0 0 1px rgba(232,207,143,.6),0 0 0 5px rgba(31,191,128,.18)}
+.design-wahl .vs-smaragd{background:linear-gradient(135deg,#03201a 42%,#075c3e 43%,#17b077 58%,#5fe3ad 66%,#e9d095 80%,#a8843f)}
