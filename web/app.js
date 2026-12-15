@@ -172,7 +172,34 @@ function pruefeBestellungen() {
 // Öffnet die eBay-Bestellseite, dort gibt es „Versandetikett erstellen“.
 // Balkendiagramm mit Euro-Beträgen an der Y-Achse (oben runder Höchstwert, Mitte, 0)
 // Mit t.g (Gewinn) je Tag zwei Balken: Umsatz (blau) und Gewinn (grün, Verlust rot)
-function balkenMitAchse(werte, tipp) {
+// Diagramm Startseite: Tageswerte der letzten n Tage (ältester zuerst)
+let diagrammStand = null;
+function diagrammTage(n, tw = tageswerte()) {
+  const l = [];
+  for (let t = n - 1; t >= 0; t--) {
+    const d = heute(); d.setDate(d.getDate() - t); d.setHours(12, 0, 0, 0);
+    const x = tw.get(d.toDateString()) || { u: 0, g: 0, n: 0 };
+    l.push({ d, u: x.u, g: x.g, n: x.n });
+  }
+  return l;
+}
+// Summen unter dem Diagramm für die Tage von Index a bis b (inkl.), mit Vergleich zum gleich langen Zeitraum davor
+function diagrammLegende(a, b) {
+  const st = diagrammStand, l = st.tage.slice(Math.max(0, a), b + 1), n = st.sicht;
+  if (!l.length) return '';
+  const summeU = l.reduce((s, t) => s + t.u, 0), summeG = l.reduce((s, t) => s + t.g, 0);
+  // Vergleich nur, wenn die Daten so weit zurückreichen (Demo/ohne Jahresdaten: 30 Tage)
+  const vorherL = a - n >= 0 ? st.tage.slice(a - n, a) : null;
+  const grenze = live() && jahrDaten ? new Date(heute().getFullYear(), 0, 1) : (() => { const d = heute(); d.setDate(d.getDate() - 29); d.setHours(0, 0, 0, 0); return d; })();
+  const vorher = vorherL && vorherL[0].d >= grenze ? vorherL.reduce((s, t) => s + t.u, 0) : null;
+  const trend = vorher ? Math.round((summeU - vorher) / vorher * 100) : null;
+  const dm = d => d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  const zeitraum = b === st.tage.length - 1 ? `letzte ${n} Tage` : `${dm(l[0].d)} – ${dm(l[l.length - 1].d)}`;
+  return `<span><i class="blau"></i>Umsatz <b>${euro(summeU)}</b>${trend !== null ? ` <span class="trend ${trend >= 0 ? 'hoch' : 'runter'}" title="im Vergleich zu den ${n} Tagen davor">${trend >= 0 ? '▲' : '▼'} ${Math.abs(trend)} %</span>` : ''}</span>
+    <span><i class="gruen"></i>Gewinn <b style="color:${summeG < 0 ? 'var(--rot)' : 'inherit'}">${euro(summeG)}</b></span>
+    <span class="hinweis">${b === st.tage.length - 1 ? '' : '<b>' + zeitraum + '</b> · '}Ø ${euro(summeU / n)} pro Tag${b === st.tage.length - 1 ? ' · ' + zeitraum : ''}${vorher !== null ? ` · die ${n} Tage davor: ${euro(vorher)}` : ''}</span>`;
+}
+function balkenMitAchse(werte, tipp, sicht = werte.length) {
   const mitGewinn = werte.some(t => typeof t.g === 'number');
   const roh = Math.max(1, ...werte.map(t => Math.max(t.u, mitGewinn ? Math.abs(t.g || 0) : 0)));
   const stufe = 10 ** Math.floor(Math.log10(roh));
@@ -180,13 +207,17 @@ function balkenMitAchse(werte, tipp) {
   const zahl = x => Math.round(x).toLocaleString('de-DE') + ' €';
   if (mitGewinn) {
     // Feste Balkenbreite: bei vielen Tagen wird seitwärts gewischt (startet bei heute), die Euro-Achse bleibt stehen
-    const heuteS = heute().toDateString(), viele = werte.length > 14;
-    // Datum unter den Balken: „heute“ ganz rechts, sonst jede Woche ab heute zurück (bzw. jeder 2. Tag) – nicht direkt vor „heute“, damit nichts überlappt
-    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : i >= werte.length - 3 ? '' : (viele ? (werte.length - 1 - i) % 7 === 0 : (i % Math.ceil(werte.length / 7) === 0)) ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+    const heuteS = heute().toDateString(), n = werte.length;
+    // Sichtbar sind „sicht“ Tage (bei 30/90 mind. 22 px je Tag); ältere Tage liegen links, seitenweise wischbar
+    const wischbar = n > sicht || sicht > 14, seitenweise = sicht <= 14 && n > sicht;
+    const breite = n > sicht ? (sicht > 14 ? `width:max(${n / sicht * 100}%, ${n * 22}px)` : `width:${n / sicht * 100}%`) : sicht > 14 ? `width:${n * 22}px` : '';
+    // Datum unter den Balken, von heute aus zurückgezählt: bei 7 Tagen jeder Tag, bei 14 jeder 2., sonst jede Woche
+    const schritt = sicht <= 7 ? 1 : sicht <= 14 ? 2 : 7;
+    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : (n - 1 - i) % schritt === 0 && i < n - schritt ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
     return `<div class="diagramm scroll-diagramm">
     <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
-    <div class="balken-scroll${viele ? ' wischbar' : ''}"><div class="balken-innen" style="${viele ? `width:${werte.length * 22}px` : ''}">
-      <div class="balken doppelt">${werte.map(t => `<div class="gruppe${t.d.toDateString() === heuteS ? ' heute' : ''}" data-tag="${t.d.toISOString()}"><div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}"></div><div class="${t.g < 0 ? 'verlust' : 'gewinn'}" style="height:${(Math.abs(t.g) / max) * 100}%" data-t="${esc(datum(t.d.toISOString()) + ': ' + (t.g < 0 ? 'Verlust ' : 'Gewinn ') + euro(t.g))}"></div></div>`).join('')}</div>
+    <div class="balken-scroll${wischbar ? ' wischbar' : ''}${seitenweise ? ' seitenweise' : ''}"><div class="balken-innen" style="${breite}">
+      <div class="balken doppelt">${werte.map((t, i) => `<div class="gruppe${t.d.toDateString() === heuteS ? ' heute' : ''}${seitenweise && i % sicht === 0 ? ' seite' : ''}" data-tag="${t.d.toISOString()}"><div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}"></div><div class="${t.g < 0 ? 'verlust' : 'gewinn'}" style="height:${(Math.abs(t.g) / max) * 100}%" data-t="${esc(datum(t.d.toISOString()) + ': ' + (t.g < 0 ? 'Verlust ' : 'Gewinn ') + euro(t.g))}"></div></div>`).join('')}</div>
       <div class="tag-marken">${werte.map((t, i) => `<span>${marke(t, i)}</span>`).join('')}</div>
     </div></div></div>`;
   }
@@ -399,24 +430,15 @@ function uebersicht() {
   const offen = zuVersenden.length;
   const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
   const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
-  const tage = [];
-  const dTage = [7, 14, 30, 90].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // Zeitraum im Diagramm (wählbar)
+  const dTage = [7, 14, 30, 90].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // sichtbarer Zeitraum im Diagramm (wählbar)
   const tw = tageswerte();
-  const tagWert = d => tw.get(d.toDateString()) || { u: 0, g: 0, n: 0 };
-  for (let t = dTage - 1; t >= 0; t--) {
-    const d = heute(); d.setDate(d.getDate() - t); d.setHours(12, 0, 0, 0);
-    const x = tagWert(d);
-    tage.push({ d, u: x.u, g: x.g, n: x.n });
-  }
-  // Vergleich mit dem gleich langen Zeitraum davor (nur wenn die Daten so weit zurückreichen)
-  const reicht = !live() ? dTage * 2 <= 30 : (dTage * 2 <= 30 || !!jahrDaten);
-  let vorher = null;
-  if (reicht) { vorher = 0; for (let t = dTage * 2 - 1; t >= dTage; t--) { const d = heute(); d.setDate(d.getDate() - t); vorher += tagWert(d).u; } }
-  const summeU = tage.reduce((s, t) => s + t.u, 0), summeG = tage.reduce((s, t) => s + t.g, 0);
-  const trend = vorher ? Math.round((summeU - vorher) / vorher * 100) : null;
-  const laedtAlt = live() && dTage > 30 && !jahrDaten;
-  if (laedtAlt) jahrLaden();
-  const max = Math.max(1, ...tage.map(t => t.u));
+  // So weit zurück, wie Verkäufe bekannt sind (höchstens 1 Jahr) – in ganzen Seiten zu dTage Tagen, damit man seitenweise zurückwischt
+  const ersterTag = alleVerkaeufe().reduce((m, v) => Math.min(m, new Date(v.datum).getTime()), Date.now());
+  const verfuegbar = Math.min(366, Math.max(dTage, Math.ceil((Date.now() - ersterTag) / 864e5) + 1));
+  const tage = diagrammTage(Math.ceil(verfuegbar / dTage) * dTage, tw);
+  diagrammStand = { tage, sicht: dTage, frueh: ersterTag };
+  const laedtAlt = live() && !jahrDaten;
+  if (laedtAlt && dTage > 30) jahrLaden();
   const top = {};
   S.daten.verkaeufe.forEach(v => { top[v.titel] = (top[v.titel] || 0) + v.menge; });
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -428,11 +450,9 @@ function uebersicht() {
       </div>
       <div class="umsatz-diagramm">
         <div class="tage-wahl">${[7, 14, 30, 90].map(n => `<button data-dtage="${n}" class="${n === dTage ? 'an' : ''}">${n} T.</button>`).join('')}</div>
-        ${laedtAlt ? '<p class="hinweis" style="margin:0 0 6px">Lade ältere Verkäufe von eBay …</p>' : ''}
-        ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
-        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(summeU)}</b>${trend !== null ? ` <span class="trend ${trend >= 0 ? 'hoch' : 'runter'}" title="im Vergleich zu den ${dTage} Tagen davor">${trend >= 0 ? '▲' : '▼'} ${Math.abs(trend)} %</span>` : ''}</span>
-          <span><i class="gruen"></i>Gewinn <b style="color:${summeG < 0 ? 'var(--rot)' : 'inherit'}">${euro(summeG)}</b></span>
-          <span class="hinweis">Ø ${euro(summeU / dTage)} pro Tag · letzte ${dTage} Tage${vorher !== null ? ` · die ${dTage} Tage davor: ${euro(vorher)}` : ''}</span></div></div>
+        ${laedtAlt && dTage > 30 ? '<p class="hinweis" style="margin:0 0 6px">Lade ältere Verkäufe von eBay …</p>' : ''}
+        ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`, dTage)}
+        <div class="legende" id="d-legende">${diagrammLegende(tage.length - dTage, tage.length - 1)}</div></div>
     </div>
     <div class="kacheln start-wischen">
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
@@ -460,7 +480,17 @@ function uebersicht() {
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
   $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
-  $inhalt.querySelectorAll('.balken-scroll.wischbar').forEach(el => { el.scrollLeft = el.scrollWidth; });
+  $inhalt.querySelectorAll('.balken-scroll.wischbar').forEach(el => {
+    el.scrollLeft = el.scrollWidth;
+    // Beim Wischen: Summen unter dem Diagramm für den sichtbaren Zeitraum
+    let warte;
+    el.addEventListener('scroll', () => { clearTimeout(warte); warte = setTimeout(() => {
+      if (!el.isConnected) return; // inzwischen neu gezeichnet
+      const st = diagrammStand, n = st.tage.length, tagB = el.scrollWidth / n;
+      const ende = Math.min(n - 1, Math.max(st.sicht - 1, Math.round((el.scrollLeft + el.clientWidth) / tagB) - 1));
+      const lg = document.getElementById('d-legende'); if (lg) lg.innerHTML = diagrammLegende(ende - st.sicht + 1, ende);
+    }, 120); }, { passive: true });
+  });
   const gk = document.getElementById('g-kachel'); if (gk) gk.onclick = () => { tab = 'einstellungen'; zeichnen(); document.getElementById('e-google')?.scrollIntoView({ block: 'center' }); };
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => {
     if (b.dataset.detail === 'gewinn') gewinnTage = b.dataset.jahr ? 'jahr' : 30;

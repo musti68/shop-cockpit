@@ -557,3 +557,9 @@ tr.verkauf-zeile:active td { opacity: .6; }
 .tag-marken span:last-child { display: flex; justify-content: flex-end; }
 .umsatz-feld b.lang { font-size: 15.5px; }
 .balken-scroll:not(.wischbar) { overflow: hidden; }
+
+/* Seitenweise zurückwischen (7/14 Tage): rastet immer auf ganzen Zeiträumen ein */
+.balken-scroll.seitenweise { scroll-snap-type: x mandatory; }
+.balken-scroll.seitenweise .gruppe.seite { scroll-snap-align: start; }
+.balken-scroll.seitenweise .gruppe.heute { scroll-snap-align: end; }
+.balken-scroll.seitenweise { -webkit-mask-image: none; mask-image: none; }
