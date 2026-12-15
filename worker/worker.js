@@ -223,7 +223,8 @@ export default {
       }
       // Tagesbericht jetzt (nochmal) senden
       if (url.pathname === '/api/bericht' && req.method === 'POST') {
-        await tagesbericht(env, await holeVerkaeufe(await zugang(env), new Date(Date.now() - 7 * 864e5)), true);
+        const tk = await zugang(env);
+        await tagesbericht(env, await holeVerkaeufe(tk, new Date(Date.now() - 7 * 864e5)), true, await holeArtikel(tk).catch(() => []));
         return json({ ok: true });
       }
       // Bestellung bei eBay als verschickt melden (optional mit Sendungsnummer) – nur nach Bestätigung in der App
@@ -448,7 +449,8 @@ async function pruefenKern(env, eintrag) {
 
   // Schritt 3: Tagesbericht morgens und Bewertungs-Bitten (nur im regelmäßigen Lauf)
   if ((eintrag.quelle || 'zeitplan') === 'zeitplan') {
-    try { await tagesbericht(env, verkaeufe); } catch (e) { eintrag.bericht = String(e.message).slice(0, 100); }
+    try { await tagesbericht(env, verkaeufe, false, artikel); } catch (e) { eintrag.bericht = String(e.message).slice(0, 100); }
+    try { await monatsbericht(env, token); } catch (e) { eintrag.monat = String(e.message).slice(0, 100); }
     try { eintrag.bewertung = await bewertungsBitten(env, token); } catch (e) { eintrag.bewertungFehler = String(e.message).slice(0, 100); }
   }
 }
@@ -1761,7 +1763,7 @@ async function kiEntwuerfeVorbereiten(env, neue, artikel, quelle) {
   return n;
 }
 
-async function tagesbericht(env, verkaeufe, sofort = false) {
+async function tagesbericht(env, verkaeufe, sofort = false, artikel = []) {
   const jetzt = berlin();
   if (!sofort && (jetzt.stunde < 8 || await env.SPEICHER.get('bericht:' + jetzt.tag))) return;
   await env.SPEICHER.put('bericht:' + jetzt.tag, '1', { expirationTtl: 3 * 86400 });
@@ -1770,7 +1772,40 @@ async function tagesbericht(env, verkaeufe, sofort = false) {
   const umsatz = g.reduce((s, v) => s + v.preis * v.menge + v.versandEin, 0);
   const offen = new Set(verkaeufe.filter(v => v.status === 'bezahlt').map(v => v.bestellnr)).size;
   const stueck = g.reduce((s, v) => s + v.menge, 0);
-  await anAlleSenden(env, { titel: '☀️ Guten Morgen Boss!', text: `Gestern: ${stueck} verkauft, ${umsatz.toFixed(2).replace('.', ',')} € Umsatz. ${offen ? offen + ' Paket' + (offen > 1 ? 'e' : '') + ' zu versenden.' : 'Alles versendet.'}`, tag: 'bericht-' + jetzt.tag, ziel: '/#uebersicht' });
+  // Bald leer: reicht beim Tempo der letzten 7 Tage keine 10 Tage mehr
+  const leer = baldLeer(artikel, verkaeufe, 7).slice(0, 3);
+  const leerText = leer.length ? ' ⚠️ Bald leer: ' + leer.map(a => `${a.titel.slice(0, 28)} (~${a.tage} T.)`).join(', ') : '';
+  await anAlleSenden(env, { titel: '☀️ Guten Morgen Boss!', text: `Gestern: ${stueck} verkauft, ${umsatz.toFixed(2).replace('.', ',')} € Umsatz. ${offen ? offen + ' Paket' + (offen > 1 ? 'e' : '') + ' zu versenden.' : 'Alles versendet.'}${leerText}`, tag: 'bericht-' + jetzt.tag, ziel: leer.length ? '/#nachbestellen' : '/#uebersicht' });
+}
+
+// Artikel, die beim aktuellen Verkaufstempo bald ausverkauft sind (Tage = Bestand ÷ Verkäufe pro Tag)
+function baldLeer(artikel, verkaeufe, tage, grenze = 10) {
+  const verkauft = {};
+  verkaeufe.filter(v => Date.now() - Date.parse(v.datum) < tage * 864e5).forEach(v => { verkauft[v.sku] = (verkauft[v.sku] || 0) + v.menge; });
+  return artikel.filter(a => a.bestand > 0 && verkauft[a.sku]).map(a => ({ titel: a.titel, tage: Math.floor(a.bestand / (verkauft[a.sku] / tage)) }))
+    .filter(a => a.tage < grenze).sort((a, b) => a.tage - b.tage);
+}
+
+// Monats-Übersicht: am 1. jedes Monats (ab 9 Uhr) Umsatz, Verkäufe und Bestseller des Vormonats mit Vergleich
+async function monatsbericht(env, token, sofort = false) {
+  const jetzt = berlin();
+  if (!sofort && (!jetzt.tag.endsWith('-01') || jetzt.stunde < 9)) return;
+  const [j, m] = jetzt.tag.split('-').map(Number);
+  const vor = m === 1 ? [j - 1, 12] : [j, m - 1], vorvor = vor[1] === 1 ? [vor[0] - 1, 12] : [vor[0], vor[1] - 1];
+  const schl = 'monatsbericht:' + vor.join('-');
+  if (!sofort && await env.SPEICHER.get(schl)) return;
+  await env.SPEICHER.put(schl, '1', { expirationTtl: 40 * 86400 });
+  const ab = new Date(Date.UTC(vorvor[0], vorvor[1] - 1, 1));
+  const l = await holeVerkaeufe(token, ab);
+  const monat = ([jj, mm]) => l.filter(v => { const t = berlin(new Date(v.datum)).tag; return t.startsWith(`${jj}-${String(mm).padStart(2, '0')}`); });
+  const a = monat(vor), b = monat(vorvor);
+  const summe = x => x.reduce((s, v) => s + v.preis * v.menge + Number(v.versandEin || 0), 0), stk = x => x.reduce((s, v) => s + v.menge, 0);
+  const ua = summe(a), ub = summe(b);
+  const top = Object.entries(a.reduce((o, v) => { o[v.titel] = (o[v.titel] || 0) + v.menge; return o; }, {})).sort((p, q) => q[1] - p[1])[0];
+  const name = new Date(Date.UTC(vor[0], vor[1] - 1, 15)).toLocaleDateString('de-DE', { month: 'long', timeZone: 'Europe/Berlin' });
+  const eur = n => n.toFixed(2).replace('.', ',') + ' €';
+  const trend = ub ? ` (${ua >= ub ? '▲' : '▼'} ${Math.abs(Math.round((ua - ub) / ub * 100))} % zum Vormonat)` : '';
+  await anAlleSenden(env, { titel: `📊 Dein ${name}`, text: `${stk(a)} Stück verkauft, ${eur(ua)} Umsatz${trend}.${top ? ` Bestseller: ${top[0].slice(0, 40)} (${top[1]}×).` : ''} Details: Mehr → Steuer-Export`, tag: 'monat-' + vor.join('-'), ziel: '/#steuer' });
 }
 
 async function bewertungsBitten(env, token) {

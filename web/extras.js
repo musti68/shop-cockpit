@@ -185,28 +185,48 @@ async function titelVorschlag(aid, knopf) {
 }
 
 // ---------- Nachbestell-Liste ----------
-function nachbestellMenge(a) {
-  const grenze = Date.now() - 30 * 864e5;
-  const verkauft = S.daten.verkaeufe.filter(v => v.sku === a.sku && new Date(v.datum) >= grenze).reduce((s, v) => s + v.menge, 0);
-  return Math.max(a.mindest * 2 - a.bestand, verkauft - a.bestand, 1);
+// Verkaufstempo der letzten 30 Tage → wie viele Tage reicht der Bestand noch?
+function verkauft30(a) { const g = Date.now() - 30 * 864e5; return S.daten.verkaeufe.filter(v => v.sku === a.sku && new Date(v.datum) >= g).reduce((s, v) => s + v.menge, 0); }
+function reichweite(a) { const n = verkauft30(a); return a.bestand <= 0 ? 0 : n ? Math.floor(a.bestand / (n / 30)) : null; }
+function nachbestellMenge(a) { return Math.max(a.mindest * 2 - a.bestand, verkauft30(a) - a.bestand, 1); }
+// Unter Mindestbestand ODER reicht beim aktuellen Tempo keine 14 Tage mehr
+function nachbestellListe() {
+  const ids = new Set(niedrig().map(a => a.id));
+  return S.daten.artikel.filter(a => ids.has(a.id) || (reichweite(a) !== null && reichweite(a) < 14));
+}
+// Abgehakt = schon bestellt. Haken verschwindet von selbst, sobald der Bestand steigt (Ware ist da) oder nach 30 Tagen.
+function nbHaken() {
+  const h = S.nbHaken || (S.nbHaken = {});
+  for (const [sku, x] of Object.entries(h)) { const a = S.daten.artikel.find(y => y.sku === sku); if (!a || a.bestand > x.bestand || Date.now() - x.zeit > 30 * 864e5) delete h[sku]; }
+  return h;
 }
 function nachbestellSeite() {
-  const k = kosten();
-  const l = niedrig();
+  const k = kosten(), haken = nbHaken();
+  const alle = nachbestellListe().sort((a, b) => (reichweite(a) ?? 999) - (reichweite(b) ?? 999));
+  const l = alle.filter(a => !haken[a.sku]), erledigt = alle.filter(a => haken[a.sku]);
   const gruppen = {};
   l.forEach(a => { const n = (k.lief[a.sku] || '').trim() || 'Ohne Lieferant'; (gruppen[n] = gruppen[n] || []).push(a); });
   const namen = [...new Set(Object.values(k.lief).map(s => String(s).trim()).filter(Boolean))];
+  const info = a => { const r = reichweite(a); return `Bestand ${a.bestand} · Mindest ${a.mindest} · ${a.bestand <= 0 ? '<span class="rot-text">ausverkauft</span>' : r === null ? 'kein Verkauf in 30 T.' : `<span class="${r < 7 ? 'rot-text' : 'gelb-text'}">reicht ~${r} Tag${r === 1 ? '' : 'e'}</span>`}`; };
   $inhalt.innerHTML = `${mehrKopf('Nachbestell-Liste')}
     ${l.length ? Object.entries(gruppen).sort(([a], [b]) => a === 'Ohne Lieferant' ? 1 : b === 'Ohne Lieferant' ? -1 : a.localeCompare(b)).map(([name, arts]) => `
-      <div class="karte"><h3>🚚 ${esc(name)}</h3><table>${arts.map(a => `<tr><td>${titelZelle(a.titel, a.bild, `Bestand ${a.bestand} · Mindest ${a.mindest}`)}
+      <div class="karte"><h3>🚚 ${esc(name)}</h3><table>${arts.map(a => `<tr><td>${titelZelle(a.titel, a.bild, info(a))}
         <input class="lief-feld" data-lief="${esc(a.sku)}" list="lief-namen" placeholder="Lieferant eintragen" value="${esc(k.lief[a.sku] || '')}" style="margin-top:6px"></td>
-        <td class="zahl"><b>${nachbestellMenge(a)} Stk.</b></td></tr>`).join('')}</table></div>`).join('')
+        <td class="zahl"><b>${nachbestellMenge(a)} Stk.</b><label class="nb-haken"><input type="checkbox" data-haken="${esc(a.sku)}"> bestellt</label></td></tr>`).join('')}</table></div>`).join('')
       : '<div class="karte"><div class="leer">Nichts nachzubestellen ✓</div></div>'}
+    ${erledigt.length ? `<div class="karte"><h3>✅ Schon bestellt (${erledigt.length})</h3><table>${erledigt.map(a => `<tr class="nb-erledigt"><td>${titelZelle(a.titel, a.bild, info(a) + ' · bestellt am ' + new Date(haken[a.sku].zeit).toLocaleDateString('de-DE'))}</td>
+      <td class="zahl"><label class="nb-haken"><input type="checkbox" checked data-haken="${esc(a.sku)}"> bestellt</label></td></tr>`).join('')}</table>
+      <p class="hinweis" style="margin-bottom:0">Verschwindet von selbst, sobald du den Bestand erhöhst.</p></div>` : ''}
     <datalist id="lief-namen">${namen.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${l.length ? '<button class="btn" id="nb-teilen">📤 Liste teilen / kopieren</button>' : ''}
-    <p class="hinweis">Menge = Vorschlag für ca. 30 Tage. Lieferant gilt für alle Geräte.</p>`;
+    <p class="hinweis">Auf der Liste: unter Mindestbestand oder reicht beim Verkaufstempo der letzten 30 Tage keine 14 Tage mehr. Menge = Vorschlag für ca. 30 Tage. Lieferant gilt für alle Geräte.</p>`;
   mehrKopfVerbinden();
   $inhalt.querySelectorAll('[data-lief]').forEach(i => i.onchange = () => { kosten().lief[i.dataset.lief] = i.value.trim(); kostenGeaendert('lief:' + i.dataset.lief); zeichnen(); });
+  $inhalt.querySelectorAll('[data-haken]').forEach(i => i.onchange = () => {
+    const sku = i.dataset.haken, a = S.daten.artikel.find(x => x.sku === sku);
+    if (i.checked && a) haken[sku] = { bestand: a.bestand, zeit: Date.now() }; else delete haken[sku];
+    speichern(); zeichnen();
+  });
   const t = document.getElementById('nb-teilen');
   if (t) t.onclick = async () => {
     const text = 'Nachbestellen (' + new Date().toLocaleDateString('de-DE') + ')\n' + Object.entries(gruppen).map(([name, arts]) =>
