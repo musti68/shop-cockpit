@@ -193,6 +193,9 @@ dialog::backdrop{background:rgba(20,22,40,.35)}
 .art-titel{font-size:14.5px;font-weight:600;line-height:1.3;letter-spacing:-.01em;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .art-meta{font-size:12.5px;color:var(--grau);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .art-meta b{color:var(--text);font-weight:600}
+.preis-knopf{border:0;background:rgba(47,107,255,.09);color:var(--blau);border-radius:8px;padding:1px 6px;font:inherit;font-weight:700;cursor:pointer}
+.preis-vari{display:grid;grid-template-columns:1fr 130px;gap:6px 10px;align-items:center;max-height:50vh;overflow:auto}
+.preis-vari label{margin:0}
 .rot-text{color:var(--rot);font-weight:600}.gruen-text{color:var(--gruen);font-weight:600}.gelb-text{color:#c27803;font-weight:600}
 .art-bestand{flex-shrink:0;text-align:center}
 .art-bestand button{border:0;background:rgba(47,107,255,.09);color:var(--blau);border-radius:14px;padding:6px 10px;min-width:58px;font:inherit;font-size:20px;font-weight:800;letter-spacing:-.03em;cursor:pointer;line-height:1.1}

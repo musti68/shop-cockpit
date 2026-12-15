@@ -510,6 +510,47 @@ function bestandAendern(aid) {
   });
 }
 
+// Preis eines eingestellten Angebots ändern – bei Varianten je Variante; geändert wird erst nach „Bei eBay speichern“
+async function preisAendern(aid) {
+  const a = S.daten.artikel.find(x => x.id === aid);
+  if (!a) return;
+  let info;
+  try { toast('Lade Preise von eBay …'); info = await api('/api/preise-laden', { itemId: a.id }); }
+  catch (e) { return toast('Preise nicht geladen: ' + e.message); }
+  const vari = info.varianten || [];
+  const feld = (name, wert) => `<div class="mit-einheit"><input name="${name}" type="number" min="0.99" step="0.01" inputmode="decimal" value="${(+wert || 0).toFixed(2)}" required><span>€</span></div>`;
+  dialog(`<h3>Preis ändern</h3><p class="hinweis">${esc(a.titel)}</p>
+    ${vari.length ? `<div class="preis-vari"><span><button type="button" class="btn ghost klein" id="p-alle">Für alle übernehmen →</button></span>${feld('alle', '')}${vari.map((v, i) => `<label>${esc(v.werte.map(w => w.wert).join(' / ') || v.sku || 'Variante ' + (i + 1))} <span class="hinweis">(${v.bestand} Stück)</span></label>${feld('p' + i, v.preis)}`).join('')}</div>`
+      : `<label>Neuer Preis (aktuell ${euro(info.preis || a.preis)})</label>${feld('preis', info.preis || a.preis)}`}
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
+  async f => {
+    const zahl = w => Math.round(parseFloat(String(w).replace(',', '.')) * 100) / 100;
+    let body, anzeige;
+    if (vari.length) {
+      const neu = vari.map((v, i) => ({ ...v, preis: zahl(f['p' + i]) }));
+      const geaendert = neu.filter((v, i) => v.preis !== vari[i].preis);
+      if (!geaendert.length) return toast('Keine Änderung');
+      if (geaendert.some(v => !(v.preis >= 0.99))) return toast('Bitte Preise ab 0,99 € angeben');
+      body = { itemId: a.id, varianten: geaendert };
+      anzeige = Math.min(...neu.map(v => v.preis));
+    } else {
+      const preis = zahl(f.preis);
+      if (!(preis >= 0.99)) return toast('Bitte einen Preis ab 0,99 € angeben');
+      if (preis === (info.preis || a.preis)) return toast('Keine Änderung');
+      body = { itemId: a.id, preis }; anzeige = preis;
+    }
+    try {
+      toast('Ändere Preis bei eBay …');
+      await api('/api/preis', body);
+      a.preis = anzeige; speichern(); bestand();
+      toast(vari.length ? `✓ ${body.varianten.length} Variante${body.varianten.length === 1 ? '' : 'n'} bei eBay geändert` : `✓ Preis bei eBay jetzt ${euro(anzeige)}`);
+    } catch (e) { toast('Nicht geändert: ' + e.message); }
+  });
+  const pa = document.getElementById('p-alle');
+  if (pa) pa.onclick = () => { const w = document.querySelector('#dialog [name="alle"]').value; if (!w) return; document.querySelectorAll('#dialog .preis-vari input:not([name="alle"])').forEach(i => i.value = w); };
+  const alleFeld = document.querySelector('#dialog [name="alle"]'); if (alleFeld) { alleFeld.required = false; alleFeld.placeholder = 'Preis'; alleFeld.value = ''; }
+}
+
 // Sortierung im Bestand: Spaltenkopf antippen (nochmal = umgekehrt). Standard: dringendste zuerst.
 let bestandSort = { feld: 'dringend', auf: true };
 const SORT_WERT = {
@@ -610,7 +651,7 @@ function bestand() {
           ${a.bild ? `<img class="art-bild" src="${esc(a.bild)}" alt="" loading="lazy">` : '<div class="art-bild leer-bild">📦</div>'}
           <div class="art-text">
             <div class="art-titel">${esc(a.titel)}</div>
-            <div class="art-meta"><b>${euro(a.preis)}</b>${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}</div>
+            <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}</div>
           </div>
           <div class="art-bestand">${live() ? `<button data-nach="${a.id}" title="Bestand ändern">${a.bestand}<small>Stück ✎</small></button>` : `<input class="mini" type="number" min="0" data-feld="bestand" data-id="${a.id}" value="${a.bestand}"><small>Stück</small>`}</div>
         </div>
@@ -624,6 +665,7 @@ function bestand() {
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
+  $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
   $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
     bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;

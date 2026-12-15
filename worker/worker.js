@@ -284,6 +284,18 @@ export default {
         return json({ ok: true, menge });
       }
 
+      // --- Preis eines eingestellten Angebots: aktuelle Preise laden (bei Varianten je Variante) ---
+      if (url.pathname === '/api/preise-laden' && req.method === 'POST') {
+        const b = await req.json();
+        if (!/^\d+$/.test(String(b.itemId || ''))) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
+        return json(await preiseLaden(await zugang(env), String(b.itemId)));
+      }
+      // --- Preis bei eBay ändern (erst nach Bestätigung in der App) ---
+      if (url.pathname === '/api/preis' && req.method === 'POST') {
+        const b = await req.json();
+        return json(await preisAendern(await zugang(env), b));
+      }
+
       if (url.pathname === '/api/preisvorschlag' && req.method === 'POST') {
         const b = await req.json();
         const aktion = { annehmen: 'Accept', ablehnen: 'Decline', gegen: 'Counter' }[b.aktion];
@@ -592,6 +604,43 @@ async function holeArtikel(token) {
     seit: wert(teil(it, 'ListingDetails'), 'StartTime') || null,
     bild: entx(wert(teil(it, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
   }));
+}
+
+// Preise eines Angebots (bei Varianten: jede Variante mit Preis, Bestand und Merkmalen)
+async function preiseLaden(token, itemId) {
+  const xml = await trading(token, 'GetItem', `<ItemID>${x(itemId)}</ItemID><IncludeVariations>true</IncludeVariations>`);
+  const item = teil(xml, 'Item');
+  const varianten = alle(teil(item, 'Variations'), 'Variation').map(v => {
+    const menge = Number(wert(v, 'Quantity') || 0), verkauft = Number(wert(teil(v, 'SellingStatus'), 'QuantitySold') || 0);
+    return { sku: entx(wert(v, 'SKU')), preis: Number(wert(v, 'StartPrice') || 0), menge, bestand: Math.max(0, menge - verkauft),
+      werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), wert: entx(wert(n, 'Value')) })) };
+  });
+  return { itemId, preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
+}
+
+// Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),
+// Varianten ohne Art.-Nr. über ReviseFixedPriceItem (Variante über ihre Merkmale erkannt, Stückzahl bleibt gleich)
+async function preisAendern(token, b) {
+  const itemId = String(b.itemId || '');
+  if (!/^\d+$/.test(itemId)) throw new Error('Ungültige Artikelnummer');
+  const ok = p => Number.isFinite(p) && p >= 0.99 && p <= 100000;
+  const geld = p => `<StartPrice currencyID="EUR">${p.toFixed(2)}</StartPrice>`;
+  if (!Array.isArray(b.varianten) || !b.varianten.length) {
+    const preis = Math.round(Number(b.preis) * 100) / 100;
+    if (!ok(preis)) throw new Error('Bitte einen Preis ab 0,99 € angeben');
+    await trading(token, 'ReviseInventoryStatus', `<InventoryStatus><ItemID>${x(itemId)}</ItemID>${geld(preis)}</InventoryStatus>`);
+    return { ok: true, geaendert: 1 };
+  }
+  const liste = b.varianten.slice(0, 250).map(v => ({ sku: String(v.sku || '').trim(), preis: Math.round(Number(v.preis) * 100) / 100, menge: Math.floor(Number(v.menge)),
+    werte: (Array.isArray(v.werte) ? v.werte : []).map(w => ({ name: String(w.name || ''), wert: String(w.wert || '') })).filter(w => w.name && w.wert) }));
+  if (liste.some(v => !ok(v.preis))) throw new Error('Bitte bei jeder Variante einen Preis ab 0,99 € angeben');
+  const mitSku = liste.filter(v => v.sku), ohneSku = liste.filter(v => !v.sku);
+  if (ohneSku.some(v => !v.werte.length || !(v.menge >= 0))) throw new Error('Variante nicht erkannt – bitte die Artikel neu laden');
+  for (let i = 0; i < mitSku.length; i += 4)
+    await trading(token, 'ReviseInventoryStatus', mitSku.slice(i, i + 4).map(v => `<InventoryStatus><ItemID>${x(itemId)}</ItemID><SKU>${x(v.sku)}</SKU>${geld(v.preis)}</InventoryStatus>`).join(''));
+  if (ohneSku.length)
+    await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations></Item>`);
+  return { ok: true, geaendert: liste.length };
 }
 
 // Angebote, bei denen es Interessenten gibt (beobachtet oder im Warenkorb) – Negotiation API, 30 Min. zwischengespeichert
