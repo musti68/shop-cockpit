@@ -535,6 +535,25 @@ tr.verkauf-zeile:active td { opacity: .6; }
 .tage-wahl button { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--grau); padding: 5px 12px; border-radius: 8px; cursor: pointer; }
 .tage-wahl button.an { background: var(--karte, #fff); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .dunkel .tage-wahl button.an { background: rgba(255,255,255,.14); }
-.umsatz-diagramm.viele .balken.doppelt { gap: 2px; }
-.umsatz-diagramm.viele .balken .gruppe { gap: 0; }
-.umsatz-diagramm.viele .balken div { border-radius: 3px 3px 1px 1px; }
+
+/* Scrollbares Diagramm: feste Balkenbreite, Euro-Achse bleibt stehen, Datum unter den Balken */
+.balken-scroll { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-behavior: auto; }
+.balken-scroll::-webkit-scrollbar { display: none; }
+.balken-scroll.wischbar { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px); mask-image: linear-gradient(90deg, transparent 0, #000 18px); }
+.balken-innen { min-width: 100%; }
+.balken-scroll .balken { margin-top: 6px; }
+.balken-scroll.wischbar .balken.doppelt { gap: 4px; }
+.balken .gruppe.heute { box-shadow: inset 0 -3px 0 rgba(47,107,255,.0); }
+.balken .gruppe.heute::before { content: ''; position: absolute; inset: -4px -2px -2px; border-radius: 6px; background: rgba(47,107,255,.08); z-index: -1; }
+.balken .gruppe { position: relative; z-index: 0; }
+.tag-marken { display: flex; gap: 4px; height: 16px; margin-top: 4px; }
+.balken-scroll.wischbar .tag-marken { gap: 4px; }
+.tag-marken span { flex: 1; font-size: 10.5px; color: var(--grau); white-space: nowrap; overflow: visible; min-width: 0; }
+.trend { font-size: 11.5px; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-left: 4px; }
+.trend.hoch { color: var(--gruen); background: rgba(52,199,89,.12); }
+.trend.runter { color: var(--rot); background: rgba(255,59,48,.1); }
+.tage-wahl button { padding: 5px 10px; }
+
+.tag-marken span:last-child { display: flex; justify-content: flex-end; }
+.umsatz-feld b.lang { font-size: 15.5px; }
+.balken-scroll:not(.wischbar) { overflow: hidden; }

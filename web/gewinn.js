@@ -37,12 +37,26 @@ function gewinnVonVerkauf(v, k = kosten()) {
   const etik = typeof v.etikett === 'number' ? v.etikett : k.versandProPaket;
   return wert + vEin - geb - ek * v.menge - etik - verp;
 }
-// Gewinn eines Tages (Verkäufe minus sonstige eBay-Gebühren dieses Tages, z. B. Werbung)
-function gewinnVomTag(d) {
-  const k = kosten(), tag = d.toDateString();
-  const g = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === tag).reduce((s, v) => s + gewinnVonVerkauf(v, k), 0);
-  return g - (S.daten.sonstigeGebuehren || []).filter(x => new Date(x.datum).toDateString() === tag).reduce((s, x) => s + x.betrag, 0);
+// Alle bekannten Verkäufe: die aktuellen (letzte 30 Tage) + die Jahresdaten (seit 1. Januar), ohne doppelte
+function alleVerkaeufe() {
+  const l = [...S.daten.verkaeufe], ids = new Set(l.map(v => v.id));
+  if (live() && jahrDaten) (jahrDaten.verkaeufe || []).forEach(v => { if (!ids.has(v.id)) { ids.add(v.id); l.push(v); } });
+  return l;
 }
+function alleSonstigen() {
+  const l = [...(S.daten.sonstigeGebuehren || [])], s = new Set(l.map(g => g.datum + '|' + g.betrag + '|' + g.art));
+  if (live() && jahrDaten) (jahrDaten.sonstigeGebuehren || []).forEach(g => { const k = g.datum + '|' + g.betrag + '|' + g.art; if (!s.has(k)) { s.add(k); l.push(g); } });
+  return l;
+}
+// Verkäufe/Umsatz/Gewinn je Kalendertag (schnell: einmal gruppieren)
+function tageswerte() {
+  const k = kosten(), m = new Map(), tag = iso => new Date(iso).toDateString();
+  alleVerkaeufe().forEach(v => { const t = tag(v.datum), x = m.get(t) || { u: 0, g: 0, n: 0 }; x.u += v.preis * v.menge; x.g += gewinnVonVerkauf(v, k); x.n++; m.set(t, x); });
+  alleSonstigen().forEach(g => { const t = tag(g.datum), x = m.get(t) || { u: 0, g: 0, n: 0 }; x.g -= g.betrag; m.set(t, x); });
+  return m;
+}
+// Gewinn eines Tages (Verkäufe minus sonstige eBay-Gebühren dieses Tages, z. B. Werbung)
+function gewinnVomTag(d) { return (tageswerte().get(d.toDateString()) || { g: 0 }).g; }
 
 function gewinnRechnung(tage) {
   const k = kosten();

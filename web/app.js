@@ -178,16 +178,26 @@ function balkenMitAchse(werte, tipp) {
   const stufe = 10 ** Math.floor(Math.log10(roh));
   const max = [1, 2, 2.5, 5, 10].map(f => f * stufe).find(x => x >= roh);
   const zahl = x => Math.round(x).toLocaleString('de-DE') + ' €';
+  if (mitGewinn) {
+    // Feste Balkenbreite: bei vielen Tagen wird seitwärts gewischt (startet bei heute), die Euro-Achse bleibt stehen
+    const heuteS = heute().toDateString(), viele = werte.length > 14;
+    // Datum unter den Balken: „heute“ ganz rechts, sonst Montage (bzw. jeder 2. Tag) – nicht direkt vor „heute“, damit nichts überlappt
+    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : i >= werte.length - 3 ? '' : (viele ? t.d.getDay() === 1 : (i % Math.ceil(werte.length / 7) === 0)) ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+    return `<div class="diagramm scroll-diagramm">
+    <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
+    <div class="balken-scroll${viele ? ' wischbar' : ''}"><div class="balken-innen" style="${viele ? `width:${werte.length * 22}px` : ''}">
+      <div class="balken doppelt">${werte.map(t => `<div class="gruppe${t.d.toDateString() === heuteS ? ' heute' : ''}" data-tag="${t.d.toISOString()}"><div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}"></div><div class="${t.g < 0 ? 'verlust' : 'gewinn'}" style="height:${(Math.abs(t.g) / max) * 100}%" data-t="${esc(datum(t.d.toISOString()) + ': ' + (t.g < 0 ? 'Verlust ' : 'Gewinn ') + euro(t.g))}"></div></div>`).join('')}</div>
+      <div class="tag-marken">${werte.map((t, i) => `<span>${marke(t, i)}</span>`).join('')}</div>
+    </div></div></div>`;
+  }
   return `<div class="diagramm">
     <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
-    <div class="balken${mitGewinn ? ' doppelt' : ''}">${werte.map(t => mitGewinn
-      ? `<div class="gruppe" data-tag="${t.d.toISOString()}"><div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}"></div><div class="${t.g < 0 ? 'verlust' : 'gewinn'}" style="height:${(Math.abs(t.g) / max) * 100}%" data-t="${esc(datum(t.d.toISOString()) + ': ' + (t.g < 0 ? 'Verlust ' : 'Gewinn ') + euro(t.g))}"></div></div>`
-      : `<div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}" data-tag="${t.d.toISOString()}"></div>`).join('')}</div></div>`;
+    <div class="balken">${werte.map(t => `<div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}" data-tag="${t.d.toISOString()}"></div>`).join('')}</div></div>`;
 }
 // Antippen eines Balkens: Verkäufe dieses Tages anzeigen
 function tagDetails(iso) {
   const d = new Date(iso);
-  const l = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === d.toDateString()).sort((a, b) => new Date(a.datum) - new Date(b.datum));
+  const l = alleVerkaeufe().filter(v => new Date(v.datum).toDateString() === d.toDateString()).sort((a, b) => new Date(a.datum) - new Date(b.datum));
   const summe = l.reduce((s, v) => s + v.preis * v.menge, 0);
   const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   dialog(`<h3>${esc(tag)}</h3>
@@ -203,8 +213,9 @@ document.addEventListener('click', ev => {
   const z = ev.target.closest('[data-verkauf]'); if (z) verkaufDetails(z.dataset.verkauf);
 });
 function verkaufDetails(vid) {
-  const v = S.daten.verkaeufe.find(x => x.id === vid); if (!v) return;
-  const alle = S.daten.verkaeufe.filter(x => v.bestellnr ? x.bestellnr === v.bestellnr : x.id === v.id);
+  const quelle = alleVerkaeufe();
+  const v = quelle.find(x => x.id === vid); if (!v) return;
+  const alle = quelle.filter(x => v.bestellnr ? x.bestellnr === v.bestellnr : x.id === v.id);
   const k = kosten(), zeile = (n, w, extra = '') => `<tr><td>${n}</td><td class="zahl"${extra}>${w}</td></tr>`;
   const datumZeit = iso => new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const status = v.zugestellt ? `✅ Zugestellt (${datum(v.zugestellt)})` : v.status === 'versendet' ? `🚚 Unterwegs${v.lieferungBis ? ' · Ankunft bis ' + datum(v.lieferungBis) : ''}` : '📦 Bezahlt – noch zu versenden';
@@ -384,13 +395,22 @@ function uebersicht() {
   const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
   const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
   const tage = [];
-  const dTage = [7, 14, 30].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // Zeitraum im Diagramm (wählbar)
+  const dTage = [7, 14, 30, 90].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // Zeitraum im Diagramm (wählbar)
+  const tw = tageswerte();
+  const tagWert = d => tw.get(d.toDateString()) || { u: 0, g: 0, n: 0 };
   for (let t = dTage - 1; t >= 0; t--) {
-    const d = heute(); d.setDate(d.getDate() - t);
-    const k = d.toDateString();
-    const u = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === k).reduce((s, v) => s + v.preis * v.menge, 0);
-    tage.push({ d, u, g: gewinnVomTag(d) });
+    const d = heute(); d.setDate(d.getDate() - t); d.setHours(12, 0, 0, 0);
+    const x = tagWert(d);
+    tage.push({ d, u: x.u, g: x.g, n: x.n });
   }
+  // Vergleich mit dem gleich langen Zeitraum davor (nur wenn die Daten so weit zurückreichen)
+  const reicht = !live() ? dTage * 2 <= 30 : (dTage * 2 <= 30 || !!jahrDaten);
+  let vorher = null;
+  if (reicht) { vorher = 0; for (let t = dTage * 2 - 1; t >= dTage; t--) { const d = heute(); d.setDate(d.getDate() - t); vorher += tagWert(d).u; } }
+  const summeU = tage.reduce((s, t) => s + t.u, 0), summeG = tage.reduce((s, t) => s + t.g, 0);
+  const trend = vorher ? Math.round((summeU - vorher) / vorher * 100) : null;
+  const laedtAlt = live() && dTage > 30 && !jahrDaten;
+  if (laedtAlt) jahrLaden();
   const max = Math.max(1, ...tage.map(t => t.u));
   const top = {};
   S.daten.verkaeufe.forEach(v => { top[v.titel] = (top[v.titel] || 0) + v.menge; });
@@ -399,13 +419,15 @@ function uebersicht() {
     <h2>Übersicht</h2>
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
-        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b>${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
+        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
       </div>
-      <div class="umsatz-diagramm${dTage > 14 ? ' viele' : ''}">
-        <div class="tage-wahl">${[7, 14, 30].map(n => `<button data-dtage="${n}" class="${n === dTage ? 'an' : ''}">${n} Tage</button>`).join('')}</div>
+      <div class="umsatz-diagramm">
+        <div class="tage-wahl">${[7, 14, 30, 90].map(n => `<button data-dtage="${n}" class="${n === dTage ? 'an' : ''}">${n} T.</button>`).join('')}</div>
+        ${laedtAlt ? '<p class="hinweis" style="margin:0 0 6px">Lade ältere Verkäufe von eBay …</p>' : ''}
         ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
-        <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>heute</span></div>
-        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span><i class="gruen"></i>Gewinn <b style="color:${tage.reduce((s, t) => s + t.g, 0) < 0 ? 'var(--rot)' : 'inherit'}">${euro(tage.reduce((s, t) => s + t.g, 0))}</b></span><span class="hinweis">letzte ${dTage} Tage</span></div></div>
+        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(summeU)}</b>${trend !== null ? ` <span class="trend ${trend >= 0 ? 'hoch' : 'runter'}" title="im Vergleich zu den ${dTage} Tagen davor">${trend >= 0 ? '▲' : '▼'} ${Math.abs(trend)} %</span>` : ''}</span>
+          <span><i class="gruen"></i>Gewinn <b style="color:${summeG < 0 ? 'var(--rot)' : 'inherit'}">${euro(summeG)}</b></span>
+          <span class="hinweis">Ø ${euro(summeU / dTage)} pro Tag · letzte ${dTage} Tage</span></div></div>
     </div>
     <div class="kacheln start-wischen">
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
@@ -433,6 +455,7 @@ function uebersicht() {
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
   $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
+  $inhalt.querySelectorAll('.balken-scroll.wischbar').forEach(el => { el.scrollLeft = el.scrollWidth; });
   const gk = document.getElementById('g-kachel'); if (gk) gk.onclick = () => { tab = 'einstellungen'; zeichnen(); document.getElementById('e-google')?.scrollIntoView({ block: 'center' }); };
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => {
     if (b.dataset.detail === 'gewinn') gewinnTage = b.dataset.jahr ? 'jahr' : 30;

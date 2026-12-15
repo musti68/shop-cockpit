@@ -8,3 +8,6 @@
 - Geheime Werte (Schlüssel, Passwörter) nie in Dateien schreiben – sie liegen nur bei Cloudflare.
 - Kundenantworten, Angebote, Preis-/Bestandsänderungen bei eBay nur nach Bestätigung durch den Nutzer in der App.
 - Versandetiketten kauft der Nutzer direkt bei eBay – keine DHL/Sendcloud-Anbindung bauen.
+- **Selbstständig mitdenken:** Beim Bauen passende kleine Verbesserungen gleich mit einbauen (z. B. Beschriftungen, Summen, Vergleichswerte, Hell/Dunkel prüfen) und danach kurz sagen, was dazukam. Größeres oder alles, was bei eBay etwas ändert, vorher fragen.
+- **Hochladen:** Fertige Änderungen ohne Nachfrage auf `main` hochladen (der Nutzer will das so).
+- Antworten und Erklärungen immer auf Deutsch.
