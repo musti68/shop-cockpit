@@ -512,3 +512,16 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 .umsatz-feld:first-child { background: linear-gradient(135deg, rgba(47,107,255,.16), rgba(124,58,237,.12)); }
 .umsatz-diagramm { margin-top: 14px; }
 .umsatz-diagramm .achse span:nth-child(2) { color: var(--grau); }
+
+/* Diagramm mit Umsatz (blau) + Gewinn (grün) je Tag */
+.balken.doppelt { gap: 5px; }
+.balken .gruppe { flex: 1; display: flex; align-items: flex-end; gap: 1px; height: 100%; background: none !important; border-radius: 0 !important; min-height: 0 !important; animation: none !important; }
+.balken .gruppe:hover::after { display: none; }
+.balken .gruppe > div { flex: 1; }
+.balken .gruppe > div.gewinn { background: linear-gradient(180deg, #4ade80, var(--gruen, #16a34a)) !important; }
+.balken .gruppe > div.verlust { background: linear-gradient(180deg, #f87171, var(--rot, #dc2626)) !important; }
+.legende { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12.5px; margin-top: 10px; }
+.legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.legende i.blau { background: var(--blau); }
+.legende i.gruen { background: var(--gruen, #16a34a); }
+.legende .hinweis { margin: 0 0 0 auto; }

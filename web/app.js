@@ -171,14 +171,18 @@ function pruefeBestellungen() {
 
 // Öffnet die eBay-Bestellseite, dort gibt es „Versandetikett erstellen“.
 // Balkendiagramm mit Euro-Beträgen an der Y-Achse (oben runder Höchstwert, Mitte, 0)
+// Mit t.g (Gewinn) je Tag zwei Balken: Umsatz (blau) und Gewinn (grün, Verlust rot)
 function balkenMitAchse(werte, tipp) {
-  const roh = Math.max(1, ...werte.map(t => t.u));
+  const mitGewinn = werte.some(t => typeof t.g === 'number');
+  const roh = Math.max(1, ...werte.map(t => Math.max(t.u, mitGewinn ? Math.abs(t.g || 0) : 0)));
   const stufe = 10 ** Math.floor(Math.log10(roh));
   const max = [1, 2, 2.5, 5, 10].map(f => f * stufe).find(x => x >= roh);
   const zahl = x => Math.round(x).toLocaleString('de-DE') + ' €';
   return `<div class="diagramm">
     <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
-    <div class="balken">${werte.map(t => `<div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}" data-tag="${t.d.toISOString()}"></div>`).join('')}</div></div>`;
+    <div class="balken${mitGewinn ? ' doppelt' : ''}">${werte.map(t => mitGewinn
+      ? `<div class="gruppe" data-tag="${t.d.toISOString()}"><div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}"></div><div class="${t.g < 0 ? 'verlust' : 'gewinn'}" style="height:${(Math.abs(t.g) / max) * 100}%" data-t="${esc(datum(t.d.toISOString()) + ': ' + (t.g < 0 ? 'Verlust ' : 'Gewinn ') + euro(t.g))}"></div></div>`
+      : `<div style="height:${(t.u / max) * 100}%" data-t="${esc(tipp(t))}" data-tag="${t.d.toISOString()}"></div>`).join('')}</div></div>`;
 }
 // Antippen eines Balkens: Verkäufe dieses Tages anzeigen
 function tagDetails(iso) {
@@ -187,7 +191,7 @@ function tagDetails(iso) {
   const summe = l.reduce((s, v) => s + v.preis * v.menge, 0);
   const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   dialog(`<h3>${esc(tag)}</h3>
-    <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b></p>
+    <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b> · Gewinn ca. <b style="color:${gewinnVomTag(d) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVomTag(d))}</b></p>
     ${l.length ? `<table>${l.map(v => `<tr><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.zugestellt ? 'zugestellt' : v.status === 'versendet' ? 'unterwegs' : 'offen'}`)}</td>
       <td class="zahl" style="white-space:nowrap">${v.menge > 1 ? v.menge + '× ' : ''}<b>${euro(v.preis * v.menge)}</b></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
@@ -340,7 +344,7 @@ function uebersicht() {
     const d = heute(); d.setDate(d.getDate() - t);
     const k = d.toDateString();
     const u = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === k).reduce((s, v) => s + v.preis * v.menge, 0);
-    tage.push({ d, u });
+    tage.push({ d, u, g: gewinnVomTag(d) });
   }
   const max = Math.max(1, ...tage.map(t => t.u));
   const top = {};
@@ -350,10 +354,11 @@ function uebersicht() {
     <h2>Übersicht</h2>
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
-        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b>${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} Verkäuf${x.anzahl === 1 ? '' : 'e'}</span></button>`).join('')}
+        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b>${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
       </div>
       <div class="umsatz-diagramm">${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
-        <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>letzte 14 Tage: <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span>heute</span></div></div>
+        <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>heute</span></div>
+        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span><i class="gruen"></i>Gewinn <b>${euro(tage.reduce((s, t) => s + t.g, 0))}</b></span><span class="hinweis">letzte 14 Tage</span></div></div>
     </div>
     <div class="kacheln start-wischen">
       <button class="kachel" data-detail="gewinn"><div class="lbl">Gewinn 30 Tage</div><div class="wert" style="color:${g.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(g.gewinn)}</div><div class="lbl">nach allen Abzügen${g.ekFehlt.length ? ' ⚠️' : ''}</div></button>

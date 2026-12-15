@@ -28,6 +28,22 @@ async function jahrLaden() {
 }
 
 // tage: Zahl (letzte X Tage) oder 'jahr' (seit 1. Januar)
+// Gewinn eines einzelnen Verkaufs (gleiche Rechnung wie pro Artikel): Verkauf + Versand − Gebühr − Einkauf − Etikett − Verpackung
+function gewinnVonVerkauf(v, k = kosten()) {
+  const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
+  const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix;
+  const ek = ekVon(v.sku) || 0;
+  const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
+  const etik = typeof v.etikett === 'number' ? v.etikett : k.versandProPaket;
+  return wert + vEin - geb - ek * v.menge - etik - verp;
+}
+// Gewinn eines Tages (Verkäufe minus sonstige eBay-Gebühren dieses Tages, z. B. Werbung)
+function gewinnVomTag(d) {
+  const k = kosten(), tag = d.toDateString();
+  const g = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === tag).reduce((s, v) => s + gewinnVonVerkauf(v, k), 0);
+  return g - (S.daten.sonstigeGebuehren || []).filter(x => new Date(x.datum).toDateString() === tag).reduce((s, x) => s + x.betrag, 0);
+}
+
 function gewinnRechnung(tage) {
   const k = kosten();
   const grenze = heute(); grenze.setHours(0, 0, 0, 0);
