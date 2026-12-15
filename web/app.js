@@ -825,7 +825,7 @@ function anbieten() {
     <div class="karte"><h3>2. Was verkaufst du?</h3>
       <label for="a-angaben">Stichworte (Marke, Modell, Besonderheiten, Mängel …)</label>
       <textarea id="a-angaben" style="min-height:80px" placeholder="z. B. Bluetooth-Kopfhörer Sony WH-1000XM4, schwarz, kaum benutzt, mit Etui und Kabel">${esc(A.angaben)}</textarea>
-      <div class="zeile" style="margin-top:6px;gap:8px"><button type="button" class="btn ghost klein sprech-knopf${sprache.laeuft ? ' an' : ''}" id="a-sprechen">${sprache.laeuft ? '⏹ Fertig' : '🎤 Sprechen'}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${sprache.laeuft ? 'Ich höre zu …' : 'Einfach erzählen, was du verkaufst'}</span></div>
+      <div class="zeile" style="margin-top:6px;gap:8px"><button type="button" class="btn ghost klein sprech-knopf${sprache.laeuft ? ' an' : ''}" id="a-sprechen" ${sprache.schreibt ? 'disabled' : ''}>${sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : '🎤 Sprechen'}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${sprache.laeuft ? '🔴 Aufnahme läuft …' : sprache.schreibt ? 'Google schreibt ab …' : 'Einfach erzählen, was du verkaufst'}</span></div>
       <div class="raster2">
         <div><label for="a-zustand">Zustand</label><select id="a-zustand">${ZUSTAENDE.map(([v, n]) => `<option value="${v}" ${v === A.zustand ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         ${variAn(A) ? '' : `<div><label for="a-preis">Preis (€, Sofort-Kaufen)</label><input id="a-preis" type="number" min="0" step="0.01" value="${esc(A.preis)}"></div>
@@ -1234,44 +1234,25 @@ function variMengenSetzen(A, e, neu) {
 }
 
 // ---------- Spracheingabe für die Stichworte ----------
-// Weg 1: Handy schreibt direkt mit (SpeechRecognition, z. B. Chrome). Weg 2 (sonst/bei Fehler): Aufnahme → Google schreibt ab.
-var sprache = { laeuft: false, erkennung: null, rec: null, stopp: null };
-function sprachStatus(text, an) {
+// Aufnahme → Google schreibt ab (zuverlässig auf iPhone und Android, beliebig oft hintereinander)
+var sprache = { laeuft: false, schreibt: false, stopp: null };
+function sprachStatus(text) {
   const st = document.getElementById('a-sprech-status'), kn = document.getElementById('a-sprechen');
-  if (st) st.textContent = text;
-  if (kn) { kn.textContent = an ? '⏹ Fertig' : '🎤 Sprechen'; kn.classList.toggle('an', !!an); }
+  if (st && text !== undefined) st.textContent = text;
+  if (kn) { kn.textContent = sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : '🎤 Sprechen'; kn.classList.toggle('an', sprache.laeuft); kn.disabled = sprache.schreibt; }
 }
 function textAnhaengen(A, neu) {
   neu = String(neu || '').trim(); if (!neu) return;
-  A.angaben = (A.angaben || '').replace(/\s+$/, '') + (A.angaben && A.angaben.trim() ? (/[.,;:]$/.test(A.angaben.trim()) ? ' ' : ', ') : '') + neu;
+  const el = document.getElementById('a-angaben');
+  const alt = (el ? el.value : A.angaben || '').replace(/\s+$/, '');
+  A.angaben = alt + (alt ? (/[.,;:]$/.test(alt) ? ' ' : ', ') : '') + neu;
   A.geprueft = null; speichern();
-  const el = document.getElementById('a-angaben'); if (el) el.value = A.angaben;
+  if (el) el.value = A.angaben;
 }
 function sprechenUmschalten(A) {
-  if (sprache.laeuft) { sprache.stopp && sprache.stopp(); return; }
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR && !sprache.srKaputt) direktMitschreiben(A, SR); else aufnehmen(A);
-}
-function direktMitschreiben(A, SR) {
-  const r = new SR(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true;
-  let fertigText = '', gehoert = false, wechsel = false;
-  sprache = { ...sprache, laeuft: true, erkennung: r, stopp: () => r.stop() };
-  r.onresult = e => {
-    gehoert = true; let zwischen = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) { textAnhaengen(A, t); fertigText += t; } else zwischen += t; }
-    sprachStatus(zwischen ? '… ' + zwischen : 'Ich höre zu …', true);
-  };
-  r.onerror = e => {
-    // Handy erlaubt direktes Mitschreiben nicht (z. B. iPhone-App) → Aufnahme über Google
-    if (!gehoert && /not-allowed|service-not-allowed|network|language-not-supported/.test(e.error)) { sprache.srKaputt = true; wechsel = e.error !== 'not-allowed'; }
-    if (e.error === 'not-allowed' && !wechsel) toast('Mikrofon nicht erlaubt – bitte in den Einstellungen des Handys erlauben');
-  };
-  r.onend = () => {
-    sprache.laeuft = false; sprachStatus(fertigText ? '✓ Übernommen – du kannst den Text noch ändern' : 'Einfach erzählen, was du verkaufst', false);
-    if (wechsel) aufnehmen(A);
-  };
-  try { r.start(); sprachStatus('Ich höre zu … (zum Beenden „Fertig“ tippen)', true); }
-  catch (e) { sprache.laeuft = false; sprache.srKaputt = true; aufnehmen(A); }
+  if (sprache.schreibt) return;
+  if (sprache.laeuft) { if (sprache.stopp) sprache.stopp(); return; }
+  aufnehmen(A);
 }
 async function aufnehmen(A) {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return toast('Dieses Handy kann hier nicht aufnehmen – bitte das 🎤 der Tastatur nutzen');
@@ -1279,16 +1260,21 @@ async function aufnehmen(A) {
   let strom;
   try { strom = await navigator.mediaDevices.getUserMedia({ audio: true }); }
   catch (e) { return toast('Mikrofon nicht erlaubt – bitte in den Einstellungen des Handys erlauben'); }
-  const typ = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
-  const rec = new MediaRecorder(strom, typ ? { mimeType: typ } : undefined), teile = [];
-  let uhr = null;
-  sprache = { ...sprache, laeuft: true, rec, stopp: () => { if (rec.state !== 'inactive') rec.stop(); } };
-  rec.ondataavailable = e => { if (e.data && e.data.size) teile.push(e.data); };
-  rec.onstop = async () => {
-    clearTimeout(uhr); strom.getTracks().forEach(t => t.stop());
-    sprache.laeuft = false; sprachStatus('Google schreibt ab …', false);
-    const blob = new Blob(teile, { type: rec.mimeType || typ || 'audio/webm' });
-    if (blob.size < 2000) return sprachStatus('Nichts gehört – bitte nochmal', false);
+  const typ = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
+  let rec;
+  try { rec = new MediaRecorder(strom, typ ? { mimeType: typ } : undefined); }
+  catch (e) { strom.getTracks().forEach(t => t.stop()); return toast('Aufnahme nicht möglich: ' + e.message); }
+  const teile = [];
+  let uhr = null, beendet = false;
+  const mikroAus = () => strom.getTracks().forEach(t => t.stop());
+  // Beenden: Zustand sofort zurücksetzen (nicht auf das Handy warten), Mikrofon freigeben
+  const fertig = async () => {
+    if (beendet) return; beendet = true;
+    clearTimeout(uhr); mikroAus();
+    sprache.laeuft = false; sprache.stopp = null;
+    const blob = new Blob(teile, { type: (rec.mimeType || typ || 'audio/webm').split(';')[0] });
+    if (blob.size < 1500) return sprachStatus('Nichts gehört – bitte nochmal');
+    sprache.schreibt = true; sprachStatus('Google schreibt ab …');
     try {
       let text;
       if (!live()) { await new Promise(r => setTimeout(r, 600)); text = 'Demo: Bluetooth-Kopfhörer, schwarz, 5 Stück'; }
@@ -1296,14 +1282,23 @@ async function aufnehmen(A) {
         const b64 = await new Promise((ok, f) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(',')[1]); l.onerror = f; l.readAsDataURL(blob); });
         text = (await api('/api/sprache', { b64, typ: blob.type })).text;
       }
-      if (!text) return sprachStatus('Nichts verstanden – bitte nochmal', false);
+      sprache.schreibt = false;
+      if (!text) return sprachStatus('Nichts verstanden – bitte nochmal');
       textAnhaengen(A, text);
-      sprachStatus('✓ Übernommen – du kannst den Text noch ändern', false);
-    } catch (e) { sprachStatus('', false); toast('Nicht abgeschrieben: ' + e.message); }
+      sprachStatus('✓ Übernommen – nochmal 🎤 tippen für mehr');
+    } catch (e) { sprache.schreibt = false; sprachStatus(''); toast('Nicht abgeschrieben: ' + e.message); }
   };
-  rec.start(1000);
-  uhr = setTimeout(() => sprache.stopp(), 120000); // höchstens 2 Minuten
-  sprachStatus('🔴 Aufnahme läuft … (zum Beenden „Fertig“ tippen)', true);
+  rec.ondataavailable = e => { if (e.data && e.data.size) teile.push(e.data); };
+  rec.onstop = fertig;
+  rec.onerror = () => { try { rec.state !== 'inactive' && rec.stop(); } catch (e) {} fertig(); };
+  sprache.laeuft = true;
+  sprache.stopp = () => {
+    try { if (rec.state !== 'inactive') rec.stop(); else fertig(); } catch (e) { fertig(); }
+    setTimeout(fertig, 2500); // falls das Handy „fertig“ nicht meldet
+  };
+  try { rec.start(1000); } catch (e) { sprache.laeuft = false; mikroAus(); return toast('Aufnahme nicht möglich: ' + e.message); }
+  uhr = setTimeout(() => sprache.stopp && sprache.stopp(), 120000); // höchstens 2 Minuten
+  sprachStatus('🔴 Aufnahme läuft … (zum Beenden „Fertig“ tippen)');
 }
 
 // ---------- „Alles automatisch“: Foto + Stichworte → fertiges, von eBay geprüftes Angebot (Einstellen bestätigt der Nutzer) ----------
