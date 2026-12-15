@@ -906,7 +906,8 @@ function anbieten() {
         <label for="a-m${i}">${esc(m.name)}${m.pflicht ? ' *' : ''}</label>
         ${m.nurAuswahl ? `<select id="a-m${i}" data-merkmal="${i}"><option value=""></option>${m.werte.map(w => `<option ${w === m.wert ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>`
           : `<input id="a-m${i}" data-merkmal="${i}" value="${esc(m.wert || '')}" list="a-ml${i}"><datalist id="a-ml${i}">${m.werte.map(w => `<option value="${esc(w)}">`).join('')}</datalist>`}</div>`).join('')}</div>` : ''}</div>
-      <div class="zeile" style="justify-content:space-between;align-items:flex-end;margin-top:14px"><label style="margin:0">Beschreibung</label><button class="btn ghost klein" id="a-beschr-knopf">${beschrOffen ? '✓ Fertig' : '✏️ Text ändern'}</button></div>
+      <div class="zeile" style="justify-content:space-between;align-items:flex-end;margin-top:14px"><label style="margin:0">Beschreibung</label><div class="zeile" style="gap:6px">${A.beschreibung ? '<button class="btn ghost klein" id="a-anpassen" title="Beschreibung an geänderte Merkmale, Varianten oder Stichworte anpassen">🔄 An Änderungen anpassen</button>' : ''}<button class="btn ghost klein" id="a-beschr-knopf">${beschrOffen ? '✓ Fertig' : '✏️ Text ändern'}</button></div></div>
+      ${A.beschreibung && A.datenGeaendert ? '<p class="hinweis" id="a-anpassen-hinweis" style="margin:4px 0 0;background:#fef3c7;color:#92400e;padding:6px 10px;border-radius:8px">Du hast Angaben geändert – tippe „🔄 An Änderungen anpassen“, damit die Beschreibung wieder stimmt.</p>' : ''}
       ${beschrOffen ? `<textarea id="a-beschr" style="min-height:160px;margin-top:6px">${esc(A.beschreibung)}</textarea>` : ''}
       <div id="a-vorschau-box">${A.beschreibung ? '' : '<p class="hinweis">Kommt mit ✨ Vorschlag erstellen.</p>'}<div class="vorschau-html${A.beschreibung ? '' : ' hidden'}" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>
     </div>
@@ -1111,7 +1112,7 @@ function variantenVerbinden(A) {
   };
   if (!variAn(A)) return;
   const V = variNorm(A);
-  const neu = fokus => { variSync(A); speichern(); anbieten(); if (fokus) document.getElementById(fokus)?.focus(); };
+  const neu = fokus => { variSync(A); angabenGeaendert(A); speichern(); anbieten(); if (fokus) document.getElementById(fokus)?.focus(); };
   [0, 1].forEach(i => {
     const n = document.getElementById('v-n' + i);
     if (n) n.onchange = () => { V.namen[i] = n.value.trim().slice(0, 40); if (!V.namen[i]) V.werte[i] = []; neu(V.namen[i] ? 'v-w' + i : ''); };
@@ -1164,7 +1165,12 @@ function anbietenVerbinden() {
     document.getElementById('a-vorschau').classList.toggle('hidden', !el.value.trim());
   });
   feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); 
-  $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); });
+  $inhalt.querySelectorAll('[data-merkmal]').forEach(el => {
+    el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); };
+    // Wert fertig geändert → Technische Daten sofort angleichen und an „Anpassen“ erinnern
+    el.onchange = () => { el.oninput(); angabenGeaendert(A); };
+  });
+  const anp = document.getElementById('a-anpassen'); if (anp) anp.onclick = () => { A.datenGeaendert = false; beschreibungAnpassen(A); };
   const kat = document.getElementById('a-kat');
   kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
   document.getElementById('a-beschr-knopf').onclick = () => { beschrOffen = !beschrOffen; anbieten(); if (beschrOffen) document.getElementById('a-beschr')?.focus(); };
@@ -1285,6 +1291,52 @@ function variMengenSetzen(A, e, neu) {
     const n = karten[0][z.w0] || karten[1][z.w1] || (neu ? allgemein : 0);
     if (n > 0) z.menge = String(n);
   });
+}
+
+// ---------- Beschreibung an geänderte Angaben anpassen ----------
+// Kostenlos & sofort: „Technische Daten“ übernehmen Werte gleichnamiger Merkmale; Varianten-Eigenschaften zeigen alle Werte
+function datenAbgleichen(A) {
+  const W = A.werbung; if (!W || !Array.isArray(W.daten)) return false;
+  const gleich = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  let geaendert = false;
+  const vari = variAn(A) ? variNorm(A) : null;
+  W.daten.forEach(d => {
+    let neu = null;
+    if (vari) vari.namen.forEach((n, i) => { if (n && gleich(n, d.name) && (vari.werte[i] || []).length) neu = vari.werte[i].join(', '); });
+    if (neu == null) { const m = (A.merkmale || []).find(m => gleich(m.name, d.name) && String(m.wert || '').trim()); if (m) neu = String(m.wert).trim(); }
+    if (neu != null && neu !== d.wert) { d.wert = neu.slice(0, 40); geaendert = true; }
+  });
+  if (geaendert) { const t = document.getElementById('w-daten'); if (t) t.value = W.daten.map(d => d.name + ': ' + d.wert).join('\n'); if (typeof beschreibungVorschau === 'function') beschreibungVorschau(); }
+  return geaendert;
+}
+// Nach einer Änderung durch den Nutzer: Daten angleichen und (falls schon eine Beschreibung da ist) ans Anpassen erinnern
+function angabenGeaendert(A) {
+  datenAbgleichen(A);
+  if (!A.beschreibung || A.datenGeaendert) return;
+  A.datenGeaendert = true; speichern();
+  const k = document.getElementById('a-anpassen'); if (!k || document.getElementById('a-anpassen-hinweis')) return;
+  k.closest('.zeile').parentElement.insertAdjacentHTML('afterend', '<p class="hinweis" id="a-anpassen-hinweis" style="margin:4px 0 0;background:#fef3c7;color:#92400e;padding:6px 10px;border-radius:8px">Du hast Angaben geändert – tippe „🔄 An Änderungen anpassen“, damit die Beschreibung wieder stimmt.</p>');
+}
+// Mit Claude: Beschreibung + Werbetexte an die aktuellen Angaben anpassen (nur was nicht mehr stimmt)
+async function beschreibungAnpassen(A) {
+  const k = document.getElementById('a-anpassen');
+  if (k) { k.disabled = true; k.textContent = '🔄 Passe an …'; }
+  try {
+    const V = variAn(A) ? variNorm(A) : null;
+    const daten = { titel: A.titel, angaben: A.angaben, beschreibung: A.beschreibung, werbung: A.werbung,
+      merkmale: (A.merkmale || []).filter(m => String(m.wert || '').trim()).map(m => ({ name: m.name, wert: m.wert })),
+      varianten: V ? V.namen.map((n, i) => ({ name: n, werte: V.werte[i] || [] })).filter(v => v.name && v.werte.length) : [] };
+    let r;
+    if (!live()) { await new Promise(x => setTimeout(x, 500)); r = { beschreibung: A.beschreibung + '<p>[Demo: angepasst]</p>', werbung: A.werbung }; }
+    else r = await api('/api/beschreibung-anpassen', daten);
+    A.beschreibung = r.beschreibung || A.beschreibung;
+    if (r.werbung) A.werbung = werbungAus(r.werbung);
+    datenAbgleichen(A);
+    A.geprueft = null; A.angepasst = true; speichern();
+    // Werbebilder mit den neuen Texten neu gestalten (falls schon welche da sind)
+    if (stilAktiv(A) && angebotBilder.some(b => String(b.serie || '').startsWith('w-'))) await werbungUebernehmen(true).catch(() => {});
+    anbieten(); toast('✓ Beschreibung angepasst – bitte kurz prüfen');
+  } catch (e) { toast('Nicht angepasst: ' + e.message); if (k) { k.disabled = false; k.textContent = '🔄 An Änderungen anpassen'; } }
 }
 
 // ---------- Spracheingabe (Stichworte beim Anbieten, Antworten auf Nachrichten) ----------
