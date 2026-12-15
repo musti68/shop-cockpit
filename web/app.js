@@ -1659,6 +1659,7 @@ async function angebotAbschicken(wirklich) {
       angebotBilder = []; S.angebot = leeresAngebot(); S.angebot.plz = A.plz; speichern();
       dialog(`<h3>🎉 Eingestellt!</h3><p>„${esc(A.titel)}“ ist jetzt bei eBay online.</p>
         ${r.link ? `<p><a href="${esc(r.link)}" target="_blank" rel="noopener">Angebot bei eBay ansehen</a></p>` : '<p class="hinweis">Demo: Der Artikel steht jetzt im Bestand.</p>'}
+        ${r.link ? `<p>Einstellgebühr laut eBay: <b>${euro(r.einstellgebuehr || 0)}</b>${gebuehrAufteilung(r)}${r.einstellgebuehr ? '' : ' ✓ kostenlos'}</p>` : ''}
         ${r.mengenrabatt === 'ok' ? '<p>✓ Mengenrabatt ist angelegt.</p>' : ''}
         ${(r.hinweise || []).length ? `<p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p>` : ''}
         <div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
