@@ -539,6 +539,14 @@ async function zugang(env) {
   return t.access_token;
 }
 
+// Lieferadresse kurz für die App (nur für den Versand – bleibt bei Cloudflare/auf dem Handy)
+function adresseAus(z) {
+  if (!z) return undefined;
+  const a = z.contactAddress || {};
+  const zeilen = [z.fullName, a.addressLine1, a.addressLine2, [a.postalCode, a.city].filter(Boolean).join(' '), a.countryCode && a.countryCode !== 'DE' ? a.countryCode : ''].filter(Boolean);
+  return zeilen.length ? zeilen.join('\n') : undefined;
+}
+
 // ---------- Verkäufe (Fulfillment API) ----------
 async function holeVerkaeufe(token, abDatum) {
   const ab = (abDatum || new Date(Date.now() - 30 * 864e5)).toISOString();
@@ -566,6 +574,11 @@ async function holeVerkaeufe(token, abDatum) {
         versandEin: Number(li.deliveryCost?.shippingCost?.value || 0),
         gebuehr: gebuehr === null ? null : Math.round(gebuehr * wertLi / gesamt * 100) / 100,
         kaeufer: o.buyer?.username || '', status: o.orderFulfillmentStatus === 'FULFILLED' ? 'versendet' : 'bezahlt',
+        variante: (li.variationAspects || []).map(a => `${a.name}: ${a.value}`).join(' · ') || undefined,
+        bezahlt: o.paymentSummary?.payments?.[0]?.paymentDate || undefined,
+        notiz: o.buyerCheckoutNotes || undefined,
+        versandart: o.fulfillmentStartInstructions?.[0]?.shippingStep?.shippingServiceCode || undefined,
+        adresse: adresseAus(o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo),
       });
     }
   }

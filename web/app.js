@@ -192,11 +192,55 @@ function tagDetails(iso) {
   const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   dialog(`<h3>${esc(tag)}</h3>
     <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b> · Gewinn ca. <b style="color:${gewinnVomTag(d) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVomTag(d))}</b></p>
-    ${l.length ? `<table>${l.map(v => `<tr><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.zugestellt ? 'zugestellt' : v.status === 'versendet' ? 'unterwegs' : 'offen'}`)}</td>
+    ${l.length ? `<table>${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.zugestellt ? 'zugestellt' : v.status === 'versendet' ? 'unterwegs' : 'offen'}`)}</td>
       <td class="zahl" style="white-space:nowrap">${v.menge > 1 ? v.menge + '× ' : ''}<b>${euro(v.preis * v.menge)}</b></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
 }
 document.addEventListener('click', ev => { const b = ev.target.closest('.balken [data-tag]'); if (b) tagDetails(b.dataset.tag); });
+// Verkauf antippen (nicht auf Knöpfe/Links) → alle Details zu dieser Bestellung
+document.addEventListener('click', ev => {
+  if (ev.target.closest('button, a, input, select, textarea')) return;
+  const z = ev.target.closest('[data-verkauf]'); if (z) verkaufDetails(z.dataset.verkauf);
+});
+function verkaufDetails(vid) {
+  const v = S.daten.verkaeufe.find(x => x.id === vid); if (!v) return;
+  const alle = S.daten.verkaeufe.filter(x => v.bestellnr ? x.bestellnr === v.bestellnr : x.id === v.id);
+  const k = kosten(), zeile = (n, w, extra = '') => `<tr><td>${n}</td><td class="zahl"${extra}>${w}</td></tr>`;
+  const datumZeit = iso => new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const status = v.zugestellt ? `✅ Zugestellt (${datum(v.zugestellt)})` : v.status === 'versendet' ? `🚚 Unterwegs${v.lieferungBis ? ' · Ankunft bis ' + datum(v.lieferungBis) : ''}` : '📦 Bezahlt – noch zu versenden';
+  const chat = S.daten.nachrichten.find(n => (n.kaeufer || '').toLowerCase() === (v.kaeufer || '').toLowerCase() && !n.angebot);
+  const posten = alle.map(x => {
+    const wert = x.preis * x.menge, vEin = Number(x.versandEin || 0), ek = ekVon(x.sku);
+    const geb = typeof x.gebuehr === 'number' ? x.gebuehr : (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix;
+    const etik = typeof x.etikett === 'number' ? x.etikett : k.versandProPaket;
+    const verp = k.verp[x.sku] !== undefined ? Number(k.verp[x.sku]) : k.verpackung, g = gewinnVonVerkauf(x, k);
+    return `<div class="karte" style="margin:10px 0;padding:12px">${titelZelle(x.titel, bildVon(x), [x.variante ? esc(x.variante) : '', x.sku && x.sku !== x.artikelNr ? 'Art.-Nr. ' + esc(x.sku) : ''].filter(Boolean).join(' · '))}
+      <table style="margin-top:8px">${zeile(`${x.menge} × ${euro(x.preis)}`, euro(wert))}${vEin ? zeile('Versand vom Käufer', '+ ' + euro(vEin)) : ''}
+        ${zeile('eBay-Gebühr' + (typeof x.gebuehr === 'number' ? '' : ' (geschätzt)'), '− ' + euro(geb))}
+        ${zeile('Einkauf' + (ek === null ? ' <span class="rot-text">(EK fehlt)</span>' : ''), '− ' + euro((ek || 0) * x.menge))}
+        ${zeile('Versandetikett' + (typeof x.etikett === 'number' ? '' : ' (geschätzt)'), '− ' + euro(etik))}${zeile('Verpackung', '− ' + euro(verp))}
+        ${zeile('<b>Gewinn</b>', `<b>${euro(g)}</b>`, ` style="color:${g < 0 ? 'var(--rot)' : 'var(--gruen)'}"`)}</table></div>`;
+  }).join('');
+  dialog(`<h3>Verkauf an ${esc(v.kaeufer || 'Käufer')}</h3>
+    <p class="hinweis" style="margin-top:0">${datumZeit(v.datum)}${v.bestellnr ? ' · Bestellung ' + esc(v.bestellnr) : ''}</p>
+    <p style="margin:6px 0"><b>${status}</b>${v.sendungsnr ? `<br><span class="hinweis">${esc(v.versender || 'Sendung')}: ${esc(v.sendungsnr)}</span>` : ''}</p>
+    <div class="vd-liste" style="max-height:52vh;overflow:auto;outline:none">${posten}
+      ${alle.length > 1 ? `<p style="margin:4px 0"><b>Bestellung gesamt: ${euro(alle.reduce((s, x) => s + x.preis * x.menge + Number(x.versandEin || 0), 0))}</b></p>` : ''}
+      ${v.adresse ? `<h4 class="vari-h">📍 Lieferadresse</h4><p style="white-space:pre-line;margin:4px 0 8px">${esc(v.adresse)}</p>` : ''}
+      ${v.versandart ? `<p class="hinweis" style="margin:0 0 6px">Versandart: ${esc(v.versandart)}</p>` : ''}
+      ${v.notiz ? `<h4 class="vari-h">💬 Notiz vom Käufer</h4><div class="blase">${esc(v.notiz)}</div>` : ''}
+      ${v.bezahlt ? `<p class="hinweis">Bezahlt am ${datumZeit(v.bezahlt)}</p>` : ''}
+    </div>
+    <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+      ${v.status === 'bezahlt' ? `<button type="button" class="btn klein" id="vd-etikett">🏷️ Etikett</button><button type="button" class="btn klein ghost" id="vd-versand">✓ Verschickt</button>` : ''}
+      ${chat ? '<button type="button" class="btn klein ghost" id="vd-chat">💬 Nachrichten</button>' : ''}
+      ${v.bestellnr && live() ? `<a class="btn klein ghost" href="https://www.ebay.de/sh/ord/details?orderid=${encodeURIComponent(v.bestellnr)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
+      <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
+  const zu = () => document.getElementById('dialog').close();
+  const e = document.getElementById('vd-etikett'); if (e) e.onclick = () => { zu(); etikettOeffnen(v.id); };
+  const vs = document.getElementById('vd-versand'); if (vs) vs.onclick = () => { zu(); setTimeout(() => versendetMarkieren(v.id), 50); };
+  const c = document.getElementById('vd-chat'); if (c) c.onclick = () => { zu(); offenesDetail = null; tab = 'nachrichten'; offeneNachricht = chat.id; zeichnen(); window.scrollTo(0, 0); };
+}
 function etikettOeffnen(vid) {
   const v = S.daten.verkaeufe.find(x => x.id === vid);
   if (!v) return;
@@ -371,7 +415,7 @@ function uebersicht() {
       <button class="kachel" data-detail="versendet"><div class="lbl">Versendet</div><div class="wert">${S.daten.verkaeufe.filter(v => v.status === 'versendet').length}</div><div class="lbl">letzte 30 Tage</div></button>
     </div>
     ${zuVersenden.length ? `<div class="karte"><h3>📦 Zu versenden (${zuVersenden.length})</h3><table>
-      ${zuVersenden.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
+      ${zuVersenden.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
     </table></div>` : ''}
     ${angebote.length ? `<div class="karte"><h3>💶 Preisvorschläge (${angebote.length})</h3><table>
       ${angebote.map(n => `<tr class="angebot-zeile" data-angebot="${esc(n.id)}" style="cursor:pointer"><td>${titelZelle(n.angebot.titel || n.betreff, bildVon({ itemId: n.angebot.itemId, titel: n.angebot.titel }), `${esc(n.kaeufer)}${n.angebot.ablauf ? ' · bis ' + zeit(n.angebot.ablauf) : ''}`)}</td>
@@ -448,7 +492,7 @@ function uebersichtDetail(art) {
     </div>
     <div class="karte"><h3>Alle Verkäufe (${l.length})</h3>
       ${l.length ? `<table>
-      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
+      ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>`;
   zurueckVerbinden(); etikettKnoepfeVerbinden();
@@ -466,7 +510,7 @@ function versandDetail() {
       <div class="kachel ${alt >= 2 ? 'warn' : ''}"><div class="lbl">Älteste wartet seit</div><div class="wert">${l.length ? (alt ? alt + ' Tag' + (alt > 1 ? 'en' : '') : 'heute') : '–'}</div></div>
     </div>
     <div class="karte">${l.length ? `<table>
-      ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}`)}</td>
+      ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${etikettKnopf(v)}</td></tr>`; }).join('')}</table>` : '<div class="leer">Alles versendet 🎉</div>'}
     </div>
     <p class="hinweis">Älteste oben · rot = wartet ab 2 Tagen</p>`;
@@ -486,7 +530,7 @@ function versendetDetail() {
     <h2 style="margin-top:12px">Versendet (${l.length})</h2>
     ${live() ? `<p class="hinweis">📬 ${zu} zugestellt · 🚚 ${l.length - zu} unterwegs</p>` : ''}
     <div class="karte">${l.length ? `<table>
-      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${typeof v.etikett === 'number' ? ' · 🏷️ ' + euro(v.etikett) : ''}`)}<div style="margin-top:4px">${versandTag(v)}</div></td>
+      ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${typeof v.etikett === 'number' ? ' · 🏷️ ' + euro(v.etikett) : ''}`)}<div style="margin-top:4px">${versandTag(v)}</div></td>
         <td class="zahl">${euro(v.preis * v.menge)}${v.bestellnr && live() ? `<div><a class="hinweis" href="https://www.ebay.de/sh/ord/details?orderid=${encodeURIComponent(v.bestellnr)}" target="_blank" rel="noopener">bei eBay ›</a></div>` : ''}</td></tr>`).join('')}</table>`
       : '<div class="leer">In den letzten 30 Tagen nichts versendet</div>'}</div>`;
   zurueckVerbinden();
@@ -1542,7 +1586,7 @@ function verkaeufe() {
   const l = [...S.daten.verkaeufe].sort((a, b) => b.datum.localeCompare(a.datum));
   $inhalt.innerHTML = `<h2>Verkäufe</h2>
     <div class="karte" style="padding:6px 12px">${l.length ? `<table>
-      ${l.map(v => `<tr><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}`)}</td>
+      ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px;white-space:nowrap">${euro(v.preis * v.menge)}</div>
         ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}
     </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>`;

@@ -525,3 +525,7 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 .legende i.blau { background: var(--blau); }
 .legende i.gruen { background: var(--gruen, #16a34a); }
 .legende .hinweis { margin: 0 0 0 auto; }
+
+/* Verkäufe antippbar */
+tr.verkauf-zeile { cursor: pointer; }
+tr.verkauf-zeile:active td { opacity: .6; }
