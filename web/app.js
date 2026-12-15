@@ -52,6 +52,7 @@ function laden() {
            daten: demoDaten(), mindestLive: {}, gemeldet: {} };
   if (!s.gesehen) s.gesehen = s.daten.verkaeufe.map(v => v.id); // alte Bestellungen nicht als neu melden
   if (!s.neu) s.neu = [];
+  if (!s.entwuerfeLeer) { (s.daten.nachrichten || []).forEach(n => { n.entwurf = ''; }); s.entwuerfeLeer = true; } // einmalig: alte (KI-)Texte aus den Antwortfeldern entfernen
   if (!s.einst.plz) s.einst.plz = STANDARD_PLZ; // Artikelstandort für alle Angebote (änderbar in den Einstellungen)
   return s;
 }
@@ -1547,8 +1548,7 @@ function nachrichtDetail(nid) {
       <h3>Deine Antwort</h3>
       <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><div class="zeile" style="gap:6px"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div></div>
       <p class="hinweis" id="ki-diktat-status" style="margin:2px 0 6px">🎤 Sag, was du antworten willst – z. B. „Bedank dich, schreib dass es morgen rausgeht“. Claude schreibt die Nachricht daraus.</p>
-      <textarea id="antwort" placeholder="Antwort schreiben oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || n.kiEntwurf || '')}</textarea>
-      ${!n.entwurf && n.kiEntwurf ? '<p class="hinweis" style="margin:4px 0 0">✨ Von der KI vorbereitet – bitte prüfen, dann senden.</p>' : ''}
+      <textarea id="antwort" placeholder="Antwort schreiben, 🎤 diktieren oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || '')}</textarea>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
@@ -1567,9 +1567,11 @@ function nachrichtDetail(nid) {
   document.getElementById('ki-vorschlag').onclick = async ev => {
     const k = ev.currentTarget;
     if (ta.value.trim() && !confirm('Deinen bisherigen Text durch den KI-Vorschlag ersetzen?')) return;
+    // Im Hintergrund schon vorbereiteter Entwurf: beim ersten Tippen sofort nehmen (kostet nichts extra)
+    if (n.kiEntwurf && !ta.value.trim() && !n.kiEntwurfGenutzt) { ta.value = n.kiEntwurf; n.kiEntwurfGenutzt = true; ta.focus(); return toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen'); }
     k.disabled = true; k.textContent = '✨ Schreibt …'; ta.classList.add('ki-laedt');
     try {
-      ta.value = n.entwurf = await kiAntwort(''); speichern(); ta.focus();
+      ta.value = await kiAntwort(''); ta.focus();
       toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
     } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
@@ -1579,7 +1581,7 @@ function nachrichtDetail(nid) {
     fertig: async anweisung => {
       sprachStatus(`Du: „${anweisung}“ – Claude schreibt …`); ta.classList.add('ki-laedt');
       try {
-        ta.value = n.entwurf = await kiAntwort(anweisung); speichern();
+        ta.value = await kiAntwort(anweisung);
         sprachStatus(`✓ Nach deiner Vorgabe geschrieben: „${anweisung}“ – bitte prüfen. Für Änderungen nochmal 🎤 (z. B. „kürzer“).`);
       } finally { ta.classList.remove('ki-laedt'); }
     } });
