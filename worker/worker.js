@@ -179,6 +179,20 @@ export default {
         for (const abo of abos) status.push([new URL(abo.endpoint).host, await pushSenden(env, abo, { titel: '✅ Test-Meldung', text: 'Meldungen vom Shop-Cockpit funktionieren.', tag: 'test' }).catch(e => 'Fehler: ' + e.message)]);
         return json({ ok: true, geraete: abos.length, gesendet: status.filter(s => s[1] >= 200 && s[1] < 300).length, status });
       }
+      // Sicherung der App-Einstellungen (ohne Schlüssel) – für neues Handy oder nach dem Löschen der App
+      if (url.pathname === '/api/sicherung') {
+        if (req.method === 'POST') {
+          const text = await req.text();
+          if (text.length > 300000) return json({ fehler: 'Sicherung zu groß' }, 400);
+          const b = JSON.parse(text || '{}');
+          if (!b.daten || typeof b.daten !== 'object') return json({ fehler: 'Keine Daten' }, 400);
+          if (b.daten.einst) { delete b.daten.einst.appSchluessel; delete b.daten.einst.workerUrl; }
+          const zeit = new Date().toISOString();
+          await env.SPEICHER.put('sicherung', JSON.stringify({ zeit, geraet: String(b.geraet || '').slice(0, 60), daten: b.daten }));
+          return json({ ok: true, zeit });
+        }
+        return json(await env.SPEICHER.get('sicherung', 'json') || { leer: true });
+      }
       if (url.pathname === '/api/einstellungen' && req.method === 'POST') {
         const b = await req.json();
         const alt = await env.SPEICHER.get('einst', 'json') || { mindest: {}, standard: 3 };

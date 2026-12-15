@@ -56,7 +56,7 @@ function laden() {
   if (!s.einst.plz) s.einst.plz = STANDARD_PLZ; // Artikelstandort für alle Angebote (änderbar in den Einstellungen)
   return s;
 }
-function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); }
+function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); sicherungPlanen(); }
 
 // ---------- Google-Guthaben (geschätzt): Betrag selbst eintragen, App zieht die Kosten jedes KI-Bilds/Diktats ab ----------
 const GUTHABEN_WARNUNG = 2;
@@ -117,6 +117,62 @@ const live = () => S.einst.modus === 'live';
 const aufWorker = () => location.hostname.endsWith('.workers.dev');
 function workerAdresse() { return (S.einst.workerUrl || (aufWorker() ? location.origin : '')).replace(/\/$/, ''); }
 
+// ---------- Sicherung (Einstellungen beim Worker, ohne Schlüssel) ----------
+const OHNE_SICHERUNG = ['appSchluessel', 'workerUrl', 'modus'];
+function sicherungDaten() {
+  const einst = {}; Object.entries(S.einst).forEach(([k, v]) => { if (!OHNE_SICHERUNG.includes(k)) einst[k] = v; });
+  return { einst, nbHaken: S.nbHaken || {}, mindestLive: S.mindestLive || {} };
+}
+function kurzHash(t) { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); }
+let sicherungTimer;
+// Automatisch sichern: höchstens alle 10 Minuten und nur, wenn sich etwas geändert hat
+function sicherungPlanen() {
+  if (!live() || !S.einst.appSchluessel || !workerAdresse()) return;
+  clearTimeout(sicherungTimer);
+  const warte = Math.max(60e3, 10 * 60e3 - (Date.now() - (S.sicherung?.versucht || 0)));
+  sicherungTimer = setTimeout(() => sicherungSenden().catch(() => {}), warte);
+}
+async function sicherungSenden(immer) {
+  const daten = sicherungDaten(), h = kurzHash(JSON.stringify(daten));
+  S.sicherung = S.sicherung || {};
+  if (!immer && S.sicherung.hash === h) return S.sicherung.zeit;
+  S.sicherung.versucht = Date.now();
+  const r = await api('/api/sicherung', { daten, geraet: (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Mac/) || ['Gerät'])[0] });
+  Object.assign(S.sicherung, { hash: h, zeit: r.zeit });
+  localStorage.setItem(SPEICHER, JSON.stringify(S));
+  return r.zeit;
+}
+function sicherungUebernehmen(b) {
+  const d = b.daten || {};
+  const behalten = {}; OHNE_SICHERUNG.forEach(k => { if (k in S.einst) behalten[k] = S.einst[k]; });
+  S.einst = { ...S.einst, ...(d.einst || {}), ...behalten };
+  if (d.nbHaken) S.nbHaken = d.nbHaken;
+  if (d.mindestLive) { S.mindestLive = { ...S.mindestLive, ...d.mindestLive }; S.daten.artikel.forEach(a => { if (S.mindestLive[a.sku] != null) a.mindest = S.mindestLive[a.sku]; }); }
+  S.sicherung = { ...(S.sicherung || {}), hash: kurzHash(JSON.stringify(sicherungDaten())), zeit: b.zeit };
+  speichern(); designAnwenden(); zeichnen();
+  toast('✓ Sicherung vom ' + datumZeit(b.zeit) + ' übernommen');
+}
+const datumZeit = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function sicherungFragen(b, neuesGeraet) {
+  dialog(`<h3>💾 Sicherung ${neuesGeraet ? 'gefunden' : 'wiederherstellen'}</h3>
+    <p>${neuesGeraet ? 'Für dein Konto gibt es eine gespeicherte Sicherung' : 'Letzte Sicherung'} vom <b>${datumZeit(b.zeit)}</b>${b.geraet ? ` (${esc(b.geraet)})` : ''}.</p>
+    <p class="hinweis">Übernommen werden: Design, PLZ, Gruß, Versand-Angaben, KI-/Werbebild-Einstellungen, Shop-Name, Google-Guthaben, Mindestbestände und „bestellt“-Haken. Worker-Adresse und App-Schlüssel bleiben wie sie sind.</p>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>${neuesGeraet ? 'Nein, danke' : 'Abbrechen'}</button><button class="btn" value="ja">Übernehmen</button></div>`,
+    () => sicherungUebernehmen(b));
+}
+// Neues Gerät / App neu installiert: einmalig Sicherung anbieten
+async function sicherungPruefen() {
+  if (!live() || (S.sicherung && S.sicherung.geprueft)) return;
+  try {
+    const b = await api('/api/sicherung');
+    S.sicherung = { ...(S.sicherung || {}), geprueft: true };
+    if (b.leer || !b.daten) { localStorage.setItem(SPEICHER, JSON.stringify(S)); return sicherungSenden().catch(() => {}); }
+    if (kurzHash(JSON.stringify(b.daten)) === kurzHash(JSON.stringify(sicherungDaten()))) { S.sicherung.hash = kurzHash(JSON.stringify(sicherungDaten())); S.sicherung.zeit = b.zeit; localStorage.setItem(SPEICHER, JSON.stringify(S)); return; }
+    localStorage.setItem(SPEICHER, JSON.stringify(S));
+    sicherungFragen(b, true);
+  } catch (e) {}
+}
+
 async function synchronisieren() {
   if (!live()) { pruefeBestand(); zeichnen(); toast('Demo-Daten geladen'); return; }
   try {
@@ -132,6 +188,7 @@ async function synchronisieren() {
     delete d.gelesen;
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen(); toast('Daten aktualisiert');
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
+    sicherungPruefen();
   } catch (e) { toast('Verbindung fehlgeschlagen: ' + e.message); }
 }
 
@@ -1948,6 +2005,12 @@ function einstellungen() {
     <div class="karte"><h3>📦 Bestand</h3>
       <label style="margin-top:0">Standard-Mindestbestand (darunter gibt es eine Warnung)</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
     </div>
+    <div class="karte" id="e-sicherung"><h3>💾 Sicherung</h3>
+      ${live() ? `<p class="hinweis" style="margin-top:0">Deine Einstellungen werden automatisch bei deinem Worker gesichert (ohne App-Schlüssel). Bei neuem Handy einfach verbinden – die App bietet die Sicherung dann an.</p>
+      <p style="margin:0 0 10px">Letzte Sicherung: <b id="e-s-zeit">${S.sicherung?.zeit ? datumZeit(S.sicherung.zeit) : 'noch keine'}</b></p>
+      <div class="zeile" style="gap:8px"><button class="btn klein" id="e-s-jetzt">Jetzt sichern</button><button class="btn ghost klein" id="e-s-zurueck">Wiederherstellen</button></div>`
+      : '<p class="hinweis" style="margin:0">Nur im Live-Modus (mit Worker).</p>'}
+    </div>
     <div class="karte"><h3>Daten</h3><button class="btn ghost klein" id="e-reset">Demo-Daten zurücksetzen</button></div>`;
   const m = document.getElementById('e-modus'); m.value = e.modus;
   const lf = document.getElementById('live-felder'); lf.classList.toggle('hidden', e.modus !== 'live');
@@ -1993,6 +2056,18 @@ function einstellungen() {
   document.getElementById('p-test').onclick = async () => {
     try { const r = await api('/api/push-test', {}); toast(r.gesendet ? 'Test-Meldung gesendet' : 'Noch kein Gerät angemeldet – zuerst „Meldungen aktivieren“'); }
     catch (err) { toast('Fehler: ' + err.message); }
+  };
+  const sj = document.getElementById('e-s-jetzt');
+  if (sj) sj.onclick = async () => {
+    sj.disabled = true;
+    try { const z = await sicherungSenden(true); document.getElementById('e-s-zeit').textContent = datumZeit(z); toast('✓ Gesichert'); }
+    catch (err) { toast('Sichern fehlgeschlagen: ' + err.message); }
+    sj.disabled = false;
+  };
+  const sz = document.getElementById('e-s-zurueck');
+  if (sz) sz.onclick = async () => {
+    try { const b = await api('/api/sicherung'); if (b.leer || !b.daten) return toast('Noch keine Sicherung vorhanden'); sicherungFragen(b, false); }
+    catch (err) { toast('Laden fehlgeschlagen: ' + err.message); }
   };
   document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
 }
