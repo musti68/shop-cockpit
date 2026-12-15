@@ -1370,7 +1370,6 @@ async function kiVorschlag(auto) {
     if (auto) { await Promise.all([preisVorschlagLaden(), merkmaleKi(true)]); return true; }
     preisVorschlagLaden();
     merkmaleKi(true);
-    if (A.stilAn !== false && angebotBilder.some(b => !b.serie)) await werbungUebernehmen(true).catch(() => {});
   } catch (err) { if (auto) throw err; toast('Kein Vorschlag: ' + err.message); if (knopf) knopf.disabled = false; if (status) status.textContent = ''; }
 }
 
@@ -1522,7 +1521,7 @@ async function aufnehmen(o) {
 
 // ---------- „Alles automatisch“: Foto + Stichworte → fertiges, von eBay geprüftes Angebot (Einstellen bestätigt der Nutzer) ----------
 let autoStand = null; // { nr, text, fehler } – nur im Speicher
-const AUTO_SCHRITTE = 6;
+const AUTO_SCHRITTE = 4;
 function autoBox() {
   if (!autoStand) return '';
   const p = Math.round(100 * Math.min(autoStand.nr, AUTO_SCHRITTE) / AUTO_SCHRITTE);
@@ -1537,7 +1536,7 @@ async function allesAutomatisch() {
   const A = S.angebot;
   if (autoStand && !autoStand.fertig && !autoStand.fehler) return;
   if (!angebotBilder.some(b => !b.serie)) return toast('Bitte zuerst ein Foto hinzufügen');
-  if ((A.titel || A.beschreibung) && !confirm('Alles neu automatisch erstellen? Titel, Beschreibung und Werbebilder werden ersetzt.')) return;
+  if ((A.titel || A.beschreibung) && !confirm('Alles neu automatisch erstellen? Titel und Beschreibung werden ersetzt.')) return;
   try {
     // 1) Text, Kategorie, Merkmale (+ Preisvorschlag läuft mit)
     autoZeigen(1, 'Claude schreibt Titel, Beschreibung und sucht die Kategorie …');
@@ -1550,35 +1549,23 @@ async function allesAutomatisch() {
       else if (!(+A.preis > 0)) A.preis = String(pv.normal);
     }
     speichern();
-    // 3) KI-Bilder (Freisteller, In Benutzung, Wohnraum, Perspektive, Nahaufnahme, Studio-Look) – daraus entstehen die Werbebilder
-    let kiHinweis = '';
-    if (live() && kiBilderOk === false) kiHinweis = 'Keine KI-Bilder: Google-Schlüssel (GEMINI_API_KEY) fehlt bei Cloudflare.';
-    else if (!angebotBilder.some(b => b.ki)) {
-      autoZeigen(3, 'Google erstellt KI-Bilder … (ca. 20–40 Sekunden)');
-      A.ki = { ...(A.ki || {}), wahl: ['freisteller', 'benutzung', 'wohnraum', 'perspektive', 'detail', 'studio'], eigen: (A.ki || {}).eigen || '' };
-      const k = await kiSzenenErstellen(A) || {};
-      if (!k.fertig) kiHinweis = 'Keine KI-Bilder: ' + (k.fehler || 'unbekannter Fehler');
-    }
-    // 4) Werbebilder (falls nicht schon mit den KI-Bildern erstellt)
-    autoZeigen(4, 'Werbebilder gestalten …');
-    if (A.stilAn !== false && !angebotBilder.some(b => String(b.serie || '').startsWith('w-'))) await werbungUebernehmen(true).catch(() => {});
-    // 5) Versand, Rücknahme, Zahlung: Standard-Richtlinien
-    autoZeigen(5, 'Versand und Zahlung eintragen …');
+    // 3) Versand, Rücknahme, Zahlung: Standard-Richtlinien (KI-Bilder & Werbebilder nur, wenn der Nutzer sie selbst antippt)
+    autoZeigen(3, 'Versand und Zahlung eintragen …');
     const R = await richtlinienLaden();
     const std = l => (l.find(p => p.standard) || l[0] || {}).id || '';
     if (!A.versand) A.versand = std(R.versand); if (!A.ruecknahme) A.ruecknahme = std(R.ruecknahme); if (!A.zahlung) A.zahlung = std(R.zahlung);
     speichern();
-    // 6) eBay prüft alles (nichts wird eingestellt)
-    autoZeigen(6, 'eBay prüft das Angebot …');
+    // 4) eBay prüft alles (nichts wird eingestellt)
+    autoZeigen(4, 'eBay prüft das Angebot …');
     anbieten();
     await angebotAbschicken(false);
     if (!S.angebot.geprueft) {
       const f = document.getElementById('a-fehler')?.textContent || 'Bitte die markierten Angaben ergänzen.';
-      autoZeigen(6, 'Fast fertig – ' + f + (kiHinweis ? ' · ' + kiHinweis : ''), { fehler: true });
+      autoZeigen(4, 'Fast fertig – ' + f, { fehler: true });
       document.getElementById('a-pruef')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    autoZeigen(AUTO_SCHRITTE, `Fertig! Einstellgebühr ${euro(S.angebot.geprueft.einstellgebuehr)}. Bitte kurz ansehen und dann „Bei eBay einstellen“ tippen.${kiHinweis ? ' ⚠️ ' + kiHinweis : ''}`, { fertig: true });
+    autoZeigen(AUTO_SCHRITTE, `Fertig! Einstellgebühr ${euro(S.angebot.geprueft.einstellgebuehr)}. Bitte kurz ansehen und dann „Bei eBay einstellen“ tippen. KI-Bilder und Werbebilder kannst du unten selbst dazunehmen.`, { fertig: true });
     ebayVorschau();
   } catch (e) {
     autoZeigen(autoStand ? autoStand.nr : 1, 'Abgebrochen: ' + e.message, { fehler: true });
