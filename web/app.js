@@ -759,7 +759,7 @@ async function bilderLaden() {
 let richtlinien = null;
 let beschrOffen = false, katSuche = false; // nur im Speicher: aufgeklappte Felder beim Anbieten
 function leeresAngebot() {
-  return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
+  return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: S.einst.plz || (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
     kategorie: '', kategorien: [], merkmale: [], kiMerkmale: [], versand: '', ruecknahme: '', zahlung: '', geprueft: null };
 }
 
@@ -809,6 +809,7 @@ function anbieten() {
   bilderMerken();
   if (!S.angebot) S.angebot = leeresAngebot();
   const A = S.angebot;
+  if (!A.plz && S.einst.plz) A.plz = S.einst.plz; // PLZ wird dauerhaft gemerkt
   const R = richtlinien;
   const opt = (liste, gewaehlt) => liste.map(p => `<option value="${esc(p.id)}" ${p.id === gewaehlt ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   $inhalt.innerHTML = `
@@ -863,10 +864,10 @@ function anbieten() {
       ${R ? (R.versand.length && R.ruecknahme.length && R.zahlung.length ? `<div class="raster2">
         <div><label for="a-versand">Versand</label><select id="a-versand">${opt(R.versand, A.versand)}</select></div>
         <div><label for="a-rueck">Rücknahme</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div>
-        <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div>
-        <div><label for="a-plz">PLZ Artikelstandort</label><input id="a-plz" inputmode="numeric" maxlength="5" value="${esc(A.plz)}"></div></div>`
+        <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div></div>`
         : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und hier neu laden.</p>')
         : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
+      <label for="a-plz">PLZ, wo der Artikel liegt (verlangt eBay – wird gemerkt)</label><input id="a-plz" inputmode="numeric" maxlength="5" placeholder="z. B. 12345" value="${esc(A.plz)}" style="max-width:160px">
     </div>
 
     <div class="karte" id="a-pruef">${A.geprueft ? `<h3>✅ Geprüft – eBay hat nichts zu beanstanden</h3>
@@ -1109,7 +1110,7 @@ function anbietenVerbinden() {
     beschreibungVorschau();
     document.getElementById('a-vorschau').classList.toggle('hidden', !el.value.trim());
   });
-  feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz');
+  feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz', el => { const v = el.value.trim(); if (/^\d{5}$/.test(v)) { S.einst.plz = v; speichern(); } });
   $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); });
   const kat = document.getElementById('a-kat');
   kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
@@ -1379,7 +1380,7 @@ async function angebotAbschicken(wirklich) {
     if (akt.some(z => !(+z.preis > 0))) fehlt.push('Preis bei allen Varianten');
     if (akt.length && !akt.some(z => +z.menge > 0)) fehlt.push('Stückzahl bei den Varianten');
   }
-  if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ');
+  if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ (unten bei „4. Versand & Standort“)');
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
   if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
   if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
