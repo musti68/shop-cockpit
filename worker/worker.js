@@ -1262,6 +1262,7 @@ Regeln:
 - suchbegriff: 2–5 Wörter, die die Produktart beschreiben, um die passende eBay-Kategorie zu finden.
 - stueckzahl: Anzahl verfügbarer Exemplare, NUR wenn der Händler sie in seinen Angaben nennt (z. B. „10 Stück“, „Menge 5“, „habe 3 davon“, „x20“); sonst 0. Nicht mit Packungsinhalt verwechseln (z. B. „2er-Set“ = 1 Stück).
 - varianten: Nur wenn der Händler in seinen Angaben ausdrücklich mehrere Ausführungen nennt (z. B. „in Schwarz, Weiß und Blau“, „Größen S–XL“): je Eigenschaft name (z. B. „Farbe“, „Größe“) und alle Werte einzeln ausgeschrieben (S–XL → S, M, L, XL). Höchstens 2 Eigenschaften. Sonst leere Liste.
+  stueckzahlen: gleich lang wie werte, je Wert die verfügbare Stückzahl, NUR wenn der Händler sie für diesen Wert nennt (z. B. „Schwarz 5 Stück, Weiß 3“ → [5, 3]); sonst 0. Nennt er eine Zahl für alle („je 10 Stück“, „jeweils 10“, „10 Stück pro Farbe“), setze stattdessen stueckzahl auf diese Zahl und hier 0.
 - merkmale: typische eBay-Artikelmerkmale (z. B. Marke, Modell, Produktart, Farbe, Material, Größe), nur wenn sie erkennbar oder angegeben sind. Unbekannte Marke: „Markenlos“ nur, wenn klar keine Marke erkennbar ist.
 - eigenschaften: 3–5 der wichtigsten sichtbaren Produktmerkmale als sehr kurze Stichworte (höchstens 4 Wörter, z. B. „USB-C-Anschluss“), für Beschriftungen auf einem Produktbild.
 - werbung: kurze Werbetexte für gestaltete Produktbilder im Stil moderner Markenshops (alles Deutsch, knackig, ohne Ausrufezeichen-Ketten, ohne Lücken in Klammern – was unbekannt ist, weglassen):
@@ -1282,7 +1283,7 @@ Regeln:
       titel: { type: 'string' }, beschreibung: { type: 'string' }, suchbegriff: { type: 'string' },
       eigenschaften: { type: 'array', items: { type: 'string' } },
       stueckzahl: { type: 'integer' },
-      varianten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'werte'], properties: { name: { type: 'string' }, werte: { type: 'array', items: { type: 'string' } } } } },
+      varianten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'werte', 'stueckzahlen'], properties: { name: { type: 'string' }, werte: { type: 'array', items: { type: 'string' } }, stueckzahlen: { type: 'array', items: { type: 'integer' } } } } },
       merkmale: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'wert'], properties: { name: { type: 'string' }, wert: { type: 'string' } } } },
       werbung: { type: 'object', additionalProperties: false, required: ['headline', 'unterzeile', 'badges', 'vorteile', 'slogan', 'daten', 'lieferumfang', 'hinweis'],
         properties: {
@@ -1312,7 +1313,11 @@ Regeln:
   if (j.stop_reason === 'max_tokens') throw new Error('Claude-Antwort war zu lang – bitte erneut versuchen.');
   const e = JSON.parse((j.content || []).filter(c => c.type === 'text').map(c => c.text).join(''));
   e.titel = String(e.titel || '').slice(0, 80);
-  e.varianten = (e.varianten || []).map(v => ({ name: String(v.name || '').trim().slice(0, 40), werte: [...new Set((v.werte || []).map(w => String(w).trim().slice(0, 50)).filter(Boolean))].slice(0, 30) })).filter(v => v.name && v.werte.length).slice(0, 2);
+  e.varianten = (e.varianten || []).map(v => {
+    const werte = [], stueckzahlen = [];
+    (v.werte || []).forEach((w, i) => { w = String(w).trim().slice(0, 50); if (!w || werte.includes(w) || werte.length >= 30) return; werte.push(w); const n = Math.round(Number((v.stueckzahlen || [])[i]) || 0); stueckzahlen.push(n > 0 && n <= 9999 ? n : 0); });
+    return { name: String(v.name || '').trim().slice(0, 40), werte, stueckzahlen };
+  }).filter(v => v.name && v.werte.length).slice(0, 2);
   const w = e.werbung || {}, k = (s, n) => String(s || '').trim().slice(0, n);
   e.werbung = { headline: k(w.headline, 40), unterzeile: k(w.unterzeile, 60), slogan: k(w.slogan, 36), hinweis: k(w.hinweis, 60),
     badges: (w.badges || []).map(s => k(s, 16)).filter(Boolean).slice(0, 3),

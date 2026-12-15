@@ -971,7 +971,7 @@ function variSync(A) {
   const neu = [];
   for (const a of V.werte[0]) for (const b of (zwei ? V.werte[1] : [''])) {
     const z = alt.get(a + '|' + b) || alt.get(a + '|');
-    neu.push(z ? { ...z, w0: a, w1: b } : { w0: a, w1: b, preis: vorlage.preis || A.preis || '', menge: vorlage.menge ?? 1, sku: '', aus: false });
+    neu.push(z ? { ...z, w0: a, w1: b } : { w0: a, w1: b, preis: vorlage.preis || A.preis || '', menge: vorlage.menge ?? (+A.menge > 0 ? String(+A.menge) : 1), sku: '', aus: false });
   }
   V.liste = neu; A.geprueft = null;
 }
@@ -1151,7 +1151,8 @@ async function kiVorschlag(auto) {
     if ((e.varianten || []).length && e.varianten.reduce((n, v) => n * v.werte.length, 1) >= 2 && !variAn(A)) {
       A.varianten = { an: true, namen: [e.varianten[0].name, e.varianten[1]?.name || ''], werte: [e.varianten[0].werte, e.varianten[1]?.werte || []], fotos: {}, liste: [] };
       variSync(A);
-    }
+      variMengenSetzen(A, e, true);
+    } else if (variAn(A)) variMengenSetzen(A, e, false);
     speichern(); if (!auto) toast('Vorschlag erstellt – bitte prüfen');
     await merkmaleLaden();
     if (auto) { await Promise.all([preisVorschlagLaden(), merkmaleKi(true)]); return true; }
@@ -1161,6 +1162,32 @@ async function kiVorschlag(auto) {
   } catch (err) { if (auto) throw err; toast('Kein Vorschlag: ' + err.message); if (knopf) knopf.disabled = false; if (status) status.textContent = ''; }
 }
 
+
+// Stückzahlen aus den Stichworten in die Varianten-Tabelle übernehmen:
+// je Wert (z. B. „Schwarz 5 Stück“) – sonst die allgemeine Stückzahl („je 10 Stück“) für alle neuen Zeilen
+function variMengeAusText(text, wert) {
+  if (!text || !wert || /^\d+$/.test(wert)) return 0;
+  const w = wert.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), st = '(?:x|×|stück|stk\\.?)';
+  const m = text.match(new RegExp(`(?:^|[^\\wäöüß])${w}\\s*[:=\\-–(]?\\s*(\\d+)\\s*(?:${st}|(?=[,;)\\n]|$))`, 'i'))
+    || text.match(new RegExp(`(\\d+)\\s*${st}\\s*${w}(?![\\wäöüß])`, 'i'));
+  const n = m ? +m[1] : 0;
+  return n > 0 && n <= 9999 ? n : 0;
+}
+function variMengenSetzen(A, e, neu) {
+  const V = variNorm(A), karten = [0, 1].map(i => {
+    const ev = (e.varianten || [])[i], k = {};
+    (V.werte[i] || []).forEach(w => {
+      const j = ev ? ev.werte.findIndex(x => x.toLowerCase() === String(w).toLowerCase()) : -1;
+      k[w] = (j >= 0 && +(ev.stueckzahlen || [])[j] > 0 ? +ev.stueckzahlen[j] : 0) || variMengeAusText(A.angaben, String(w));
+    });
+    return k;
+  });
+  const allgemein = +A.menge > 0 ? +A.menge : 0;
+  V.liste.forEach(z => {
+    const n = karten[0][z.w0] || karten[1][z.w1] || (neu ? allgemein : 0);
+    if (n > 0) z.menge = String(n);
+  });
+}
 
 // ---------- „Alles automatisch“: Foto + Stichworte → fertiges, von eBay geprüftes Angebot (Einstellen bestätigt der Nutzer) ----------
 let autoStand = null; // { nr, text, fehler } – nur im Speicher
