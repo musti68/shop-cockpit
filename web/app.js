@@ -1822,7 +1822,7 @@ function angebotVerbinden(n, nid) {
 // Hell / Dunkel / Automatisch (folgt der iPhone-Einstellung)
 const dunkelAbfrage = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 // Edle Designs: Gold & Smaragd sind dunkel, Roségold ist hell
-const EDLE_DESIGNS = { gold: { dunkel: true, farbe: '#17130b' }, smaragd: { dunkel: true, farbe: '#06281d' }, rose: { dunkel: false, farbe: '#b76e79' } };
+const EDLE_DESIGNS = { gold: { dunkel: true, farbe: '#17130b' }, smaragd: { dunkel: true, farbe: '#06281d' }, rose: { dunkel: false, farbe: '#9c4555' } };
 function designAnwenden() {
   const m = S.einst.design || 'auto', edel = EDLE_DESIGNS[m];
   const dunkel = edel ? edel.dunkel : m === 'dunkel' || (m === 'auto' && !!dunkelAbfrage?.matches);
