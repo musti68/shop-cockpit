@@ -41,14 +41,16 @@ export default {
       if (!gleich(url.searchParams.get('k'), await meldungsSchluessel(env))) return new Response('nein', { status: 403 });
       const soap = await req.text();
       const ereignis = (soap.match(/<NotificationEventName>([^<]+)</) || [])[1] || '?';
-      await env.SPEICHER.put('meldung:letzte', JSON.stringify({ ereignis, zeit: new Date().toISOString() }));
+      await env.SPEICHER.put('meldung:letzte', JSON.stringify({ ereignis, zeit: new Date().toISOString(), artikel: (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1] || '', tx: (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '' }));
       ctx?.waitUntil((async () => {
         // Verkauf: sofort melden (Titel aus der eBay-Meldung) – die Bestell-Schnittstelle kennt neue Bestellungen oft erst Minuten später
         if (/FixedPriceTransaction|ItemSold|AuctionCheckoutComplete/.test(ereignis)) {
           const itemId = (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1];
           const tx = (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '';
           const titel = entx((soap.match(/<Title>([^<]{1,200})<\/Title>/) || [])[1] || '');
-          if (itemId && !(await env.SPEICHER.get('sofort:' + itemId + ':' + tx))) {
+          // Nur echte Verkäufe mit Transaktionsnummer sofort melden. Meldungen ohne Nummer (z. B. „ItemSold“ zusätzlich zu
+          // „FixedPriceTransaction“) führten zu doppelten oder falschen „Verkauft!“-Meldungen – echte Bestellungen meldet sonst die Prüfung kurz danach.
+          if (itemId && tx && tx !== '0' && !(await env.SPEICHER.get('sofort:' + itemId + ':' + tx))) {
             await env.SPEICHER.put('sofort:' + itemId + ':' + tx, '1', { expirationTtl: 3 * 86400 });
             await env.SPEICHER.put('sofort:artikel:' + itemId, String(Date.now()), { expirationTtl: 86400 });
             await anAlleSenden(env, { titel: '🛒 Verkauft!', text: (titel || 'Artikel ' + itemId) + ' – Etikett erstellen', tag: 'verkauf-' + itemId + '-' + tx, ziel: '/#uebersicht' });
