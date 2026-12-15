@@ -273,6 +273,7 @@ export default {
         return json({ merkmale: await holeMerkmale(await zugang(env), String(b.kategorie || '')) });
       }
       if (url.pathname === '/api/richtlinien') return json(await holeRichtlinien(await zugang(env), env));
+      if (url.pathname === '/api/versandarten') return json(await versandarten(await zugang(env), env));
       if (url.pathname === '/api/bild' && req.method === 'POST') {
         const b = await req.json();
         return json({ url: await bildHochladen(await zugang(env), b.b64, b.typ) });
@@ -1083,6 +1084,22 @@ async function holeMerkmale(token, kategorie) {
     }));
 }
 
+// Versandarten für eBay.de (für Angebote ohne Geschäftsrichtlinien), 7 Tage gemerkt
+async function versandarten(token, env) {
+  const gemerkt = await env.SPEICHER.get('versandarten', 'json');
+  if (gemerkt && Date.now() - gemerkt.zeit < 7 * 864e5) return gemerkt.liste;
+  const xml = await trading(token, 'GeteBayDetails', '<DetailName>ShippingServiceDetails</DetailName>');
+  const liste = alle(xml, 'ShippingServiceDetails')
+    .filter(d => wert(d, 'ValidForSellingFlow') === 'true' && wert(d, 'InternationalService') !== 'true' && wert(d, 'ShippingService'))
+    .map(d => ({ code: wert(d, 'ShippingService'), name: entx(wert(d, 'Description') || wert(d, 'ShippingService')) }))
+    .filter((v, i, l) => l.findIndex(w => w.code === v.code) === i);
+  // Gängige zuerst
+  const rang = v => /dhl.*paket/i.test(v.name) ? 0 : /hermes/i.test(v.name) ? 1 : /dpd|gls/i.test(v.name) ? 2 : /dhl|post|brief|warensendung/i.test(v.name) ? 3 : 5;
+  liste.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'de'));
+  if (liste.length) await env.SPEICHER.put('versandarten', JSON.stringify({ zeit: Date.now(), liste }));
+  return liste;
+}
+
 // Versand-, Rückgabe- und Zahlungsrichtlinien des Verkäufers (Geschäftsrichtlinien)
 // Zuerst über die Account API (neu), sonst über die alte Trading-Funktion GetUserPreferences
 async function holeRichtlinien(token, env) {
@@ -1176,7 +1193,21 @@ async function angebotSenden(token, b, wirklich) {
   const mitVarianten = !!(b.varianten && (b.varianten.liste || []).length);
   if (!b.titel || !b.kategorie || (!mitVarianten && (!(preis > 0) || !(menge > 0)))) throw new Error('Titel, Kategorie, Preis und Menge sind nötig');
   if (!b.plz) throw new Error('Bitte die Postleitzahl des Artikelstandorts angeben');
-  if (!b.versand || !b.ruecknahme || !b.zahlung) throw new Error('Bitte Versand-, Rückgabe- und Zahlungsrichtlinie wählen');
+  // Mit Geschäftsrichtlinien (falls vorhanden), sonst Versand & Rücknahme direkt im Angebot
+  const mitProfilen = !!(b.versand && b.ruecknahme && b.zahlung);
+  const d = b.direkt || {};
+  const kosten = Number(String(d.kosten ?? '').replace(',', '.'));
+  if (!mitProfilen) {
+    if (!d.dienst) throw new Error('Bitte eine Versandart wählen');
+    if (!(kosten >= 0) || String(d.kosten ?? '').trim() === '') throw new Error('Bitte die Versandkosten für den Käufer angeben (0 = kostenlos)');
+  }
+  const tage = Math.min(30, Math.max(0, parseInt(d.tage, 10) || 1));
+  const rueck = ['14', '30', '60'].includes(String(d.rueckgabe)) ? String(d.rueckgabe) : d.rueckgabe === 'keine' ? 'keine' : '30';
+  const direktXml = mitProfilen ? '' : `<ShippingDetails><ShippingType>Flat</ShippingType><ShippingServiceOptions><ShippingServicePriority>1</ShippingServicePriority>
+      <ShippingService>${x(d.dienst)}</ShippingService><ShippingServiceCost currencyID="EUR">${kosten.toFixed(2)}</ShippingServiceCost>${kosten === 0 ? '<FreeShipping>true</FreeShipping>' : ''}</ShippingServiceOptions></ShippingDetails>
+    <DispatchTimeMax>${tage}</DispatchTimeMax>
+    <ReturnPolicy>${rueck === 'keine' ? '<ReturnsAcceptedOption>ReturnsNotAccepted</ReturnsAcceptedOption>'
+      : `<ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption><ReturnsWithinOption>Days_${rueck}</ReturnsWithinOption><ShippingCostPaidByOption>${d.rueckPorto === 'Seller' ? 'Seller' : 'Buyer'}</ShippingCostPaidByOption>`}</ReturnPolicy>`;
   const vari = mitVarianten ? variantenXml(b.varianten) : null;
   const cdata = s => '<![CDATA[' + String(s).replace(/]]>/g, ']]]]><![CDATA[>') + ']]>';
   // Eigenschaften, nach denen sich die Varianten unterscheiden, dürfen nicht zusätzlich als Artikelmerkmal stehen
@@ -1207,11 +1238,11 @@ async function angebotSenden(token, b, wirklich) {
     ${bilder ? `<PictureDetails>${bilder}</PictureDetails>` : ''}
     ${merkmale ? `<ItemSpecifics>${merkmale}</ItemSpecifics>` : ''}
     ${bo ? `<BestOfferDetails><BestOfferEnabled>true</BestOfferEnabled></BestOfferDetails>${bo.annehmen || bo.ablehnen ? `<ListingDetails>${bo.annehmen ? `<BestOfferAutoAcceptPrice currencyID="EUR">${bo.annehmen.toFixed(2)}</BestOfferAutoAcceptPrice>` : ''}${bo.ablehnen ? `<MinimumBestOfferPrice currencyID="EUR">${bo.ablehnen.toFixed(2)}</MinimumBestOfferPrice>` : ''}</ListingDetails>` : ''}` : ''}
-    <SellerProfiles>
+    ${mitProfilen ? `<SellerProfiles>
       <SellerShippingProfile><ShippingProfileID>${x(b.versand)}</ShippingProfileID></SellerShippingProfile>
       <SellerReturnProfile><ReturnProfileID>${x(b.ruecknahme)}</ReturnProfileID></SellerReturnProfile>
       <SellerPaymentProfile><PaymentProfileID>${x(b.zahlung)}</PaymentProfileID></SellerPaymentProfile>
-    </SellerProfiles>
+    </SellerProfiles>` : direktXml}
   </Item>`;
   const xml = await trading(token, wirklich ? 'AddFixedPriceItem' : 'VerifyAddFixedPriceItem', item);
   // „ListingFee“ ist die Summe aller Einstellgebühren (Verkaufsprovision kommt erst beim Verkauf dazu)

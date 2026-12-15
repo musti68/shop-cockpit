@@ -971,6 +971,35 @@ async function richtlinienLaden() {
   return richtlinien;
 }
 
+// Ohne Geschäftsrichtlinien: Versand & Rücknahme direkt im Angebot (gilt für alle Artikel, wird gemerkt)
+let versandListe = null;
+function vd() { return S.einst.versandDirekt || (S.einst.versandDirekt = { dienst: '', kosten: '', tage: '1', rueckgabe: '30', rueckPorto: 'Buyer' }); }
+const ohneRichtlinien = () => { const R = richtlinien || richtlinienLeer; return !!R && !(R.versand.length && R.ruecknahme.length && R.zahlung.length); };
+async function versandListeLaden() {
+  if (versandListe) return versandListe;
+  versandListe = !live() ? [{ code: 'DE_DHLPaket', name: 'DHL Paket (Demo)' }, { code: 'DE_HermesPaket', name: 'Hermes Paket (Demo)' }, { code: 'DE_DeutschePostBrief', name: 'Deutsche Post Brief (Demo)' }]
+    : await api('/api/versandarten');
+  return versandListe;
+}
+function versandDirektForm() {
+  const v = vd(), L = versandListe;
+  return `<p class="hinweis" style="margin-top:0">Ohne Geschäftsrichtlinien – Versand und Rücknahme gelten für alle Artikel und werden gemerkt.</p>
+    <div class="raster2">
+      <div><label for="vd-dienst">Versandart</label>${L ? `<select id="vd-dienst"><option value="">– bitte wählen –</option>${L.map(s => `<option value="${esc(s.code)}" ${s.code === v.dienst ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '<p class="hinweis" id="vd-laedt">Lade Versandarten von eBay …</p>'}</div>
+      <div><label for="vd-kosten">Versandkosten für Käufer (€, 0 = kostenlos)</label><input id="vd-kosten" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(v.kosten)}" placeholder="z. B. 4,99"></div>
+      <div><label for="vd-tage">Versand innerhalb (Werktage)</label><select id="vd-tage">${['1', '2', '3', '5'].map(t => `<option ${t === String(v.tage) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label for="vd-rueck">Rücknahme</label><select id="vd-rueck">${[['14', '14 Tage'], ['30', '30 Tage'], ['60', '60 Tage'], ['keine', 'Keine Rücknahme']].map(([w, t]) => `<option value="${w}" ${w === String(v.rueckgabe) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      ${v.rueckgabe === 'keine' ? '' : `<div><label for="vd-porto">Rückversand zahlt</label><select id="vd-porto"><option value="Buyer" ${v.rueckPorto !== 'Seller' ? 'selected' : ''}>Käufer</option><option value="Seller" ${v.rueckPorto === 'Seller' ? 'selected' : ''}>Ich (Verkäufer)</option></select></div>`}
+    </div>
+    <p class="hinweis" style="margin:8px 0 0">Bezahlt wird über eBay. Gewerbliche Verkäufer müssen eine Rücknahme anbieten (Widerrufsrecht).</p>`;
+}
+function versandDirektVerbinden() {
+  const v = vd(), $ = i => document.getElementById(i);
+  const setz = (id, k, neuZeichnen) => { const el = $(id); if (el) el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => { v[k] = el.value; if (S.angebot) S.angebot.geprueft = null; speichern(); if (neuZeichnen) anbieten(); }; };
+  setz('vd-dienst', 'dienst'); setz('vd-kosten', 'kosten'); setz('vd-tage', 'tage'); setz('vd-rueck', 'rueckgabe', true); setz('vd-porto', 'rueckPorto');
+  if ($('vd-laedt')) versandListeLaden().then(() => { if (tab === 'anbieten') anbieten(); }).catch(e => { const s = $('vd-laedt'); if (s) s.textContent = 'Versandarten nicht geladen: ' + e.message; });
+}
+
 function anbieten() {
   bilderMerken();
   if (!S.angebot) S.angebot = leeresAngebot();
@@ -1033,8 +1062,7 @@ function anbieten() {
         <div><label for="a-versand">Versand</label><select id="a-versand">${opt(R.versand, A.versand)}</select></div>
         <div><label for="a-rueck">Rücknahme</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div>
         <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div></div>`
-        : R.brauchtRecht ? '<p class="hinweis" style="background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px">eBay liefert deine Versand-, Rücknahme- und Zahlungs-Einstellungen nur noch über ein neues Recht. Bitte einmal: Mehr → Einstellungen → „eBay-Konto verbinden“ – danach hier neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>'
-        : '<p class="hinweis">' + (R.fehler ? 'eBay-Fehler: ' + esc(R.fehler) + '. ' : '') + 'Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und dann neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>')
+        : versandDirektForm())
         : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
       <p class="hinweis" style="margin:10px 0 0">📍 Artikelstandort: PLZ <b>${esc(A.plz || '–')}</b> (ändern unter Einstellungen)</p>
     </div>
@@ -1046,6 +1074,7 @@ function anbieten() {
       <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn gruen" id="a-einstellen">Bei eBay einstellen …</button></div>
     </div>`;
   anbietenVerbinden();
+  if (ohneRichtlinien()) versandDirektVerbinden();
   const rn = document.getElementById('a-r-neu'); if (rn) rn.onclick = () => { richtlinienLeer = null; anbieten(); };
   if (!R) richtlinienLaden().then(r => {
     if (!A.versand) A.versand = (r.versand.find(p => p.standard) || r.versand[0] || {}).id || '';
@@ -1597,6 +1626,8 @@ async function angebotAbschicken(wirklich) {
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
   if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
   if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
+  if (ohneRichtlinien()) { const v = vd(); if (!v.dienst) fehlt.push('Versandart'); if (String(v.kosten).trim() === '' || !(+String(v.kosten).replace(',', '.') >= 0)) fehlt.push('Versandkosten'); }
+  else if (live() && !(A.versand && A.ruecknahme && A.zahlung)) fehlt.push('Versand/Rücknahme (bitte kurz warten, bis sie geladen sind)');
   fehlt.push(...extrasFehler(A));
   const fehlerZeigen = t => { const f = document.getElementById('a-fehler'); if (f) { f.textContent = t; f.classList.toggle('hidden', !t); } };
   fehlerZeigen('');
@@ -1616,7 +1647,7 @@ async function angebotAbschicken(wirklich) {
       }
       toast(wirklich ? 'Stelle bei eBay ein …' : 'eBay prüft das Angebot …');
       r = await api('/api/angebot', { modus: wirklich ? 'einstellen' : 'pruefen', titel: A.titel.trim(), beschreibung: stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung), kategorie: A.kategorie,
-        preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung,
+        preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, ...(ohneRichtlinien() ? { direkt: vd() } : { versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung }),
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: bilderFuerEbay().map(b => b.ebayUrl),
         preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
         mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,
