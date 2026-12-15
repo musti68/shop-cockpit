@@ -1033,7 +1033,8 @@ function anbieten() {
         <div><label for="a-versand">Versand</label><select id="a-versand">${opt(R.versand, A.versand)}</select></div>
         <div><label for="a-rueck">Rücknahme</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div>
         <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div></div>`
-        : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und dann neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>')
+        : R.brauchtRecht ? '<p class="hinweis" style="background:#fef3c7;color:#92400e;padding:8px 10px;border-radius:8px">eBay liefert deine Versand-, Rücknahme- und Zahlungs-Einstellungen nur noch über ein neues Recht. Bitte einmal: Mehr → Einstellungen → „eBay-Konto verbinden“ – danach hier neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>'
+        : '<p class="hinweis">' + (R.fehler ? 'eBay-Fehler: ' + esc(R.fehler) + '. ' : '') + 'Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und dann neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>')
         : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
       <p class="hinweis" style="margin:10px 0 0">📍 Artikelstandort: PLZ <b>${esc(A.plz || '–')}</b> (ändern unter Einstellungen)</p>
     </div>

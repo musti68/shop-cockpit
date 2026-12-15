@@ -20,6 +20,7 @@ const SCOPES = [
   'https://api.ebay.com/oauth/api_scope/sell.inventory',
   'https://api.ebay.com/oauth/api_scope/sell.finances',
   'https://api.ebay.com/oauth/api_scope/sell.marketing',
+  'https://api.ebay.com/oauth/api_scope/sell.account.readonly',
 ].join(' ');
 
 const CORS = {
@@ -271,7 +272,7 @@ export default {
         const b = await req.json();
         return json({ merkmale: await holeMerkmale(await zugang(env), String(b.kategorie || '')) });
       }
-      if (url.pathname === '/api/richtlinien') return json(await holeRichtlinien(await zugang(env)));
+      if (url.pathname === '/api/richtlinien') return json(await holeRichtlinien(await zugang(env), env));
       if (url.pathname === '/api/bild' && req.method === 'POST') {
         const b = await req.json();
         return json({ url: await bildHochladen(await zugang(env), b.b64, b.typ) });
@@ -1083,7 +1084,25 @@ async function holeMerkmale(token, kategorie) {
 }
 
 // Versand-, Rückgabe- und Zahlungsrichtlinien des Verkäufers (Geschäftsrichtlinien)
-async function holeRichtlinien(token) {
+// Zuerst über die Account API (neu), sonst über die alte Trading-Funktion GetUserPreferences
+async function holeRichtlinien(token, env) {
+  const voll = r => r.versand.length && r.ruecknahme.length && r.zahlung.length;
+  const hatRecht = String(await env.SPEICHER.get('scopes') || '').includes('sell.account');
+  let fehler = '';
+  if (hatRecht) {
+    try {
+      const hol = async (pfad, feld, idFeld) => {
+        const r = await fetch(`${EBAY}/sell/account/v1/${pfad}?marketplace_id=EBAY_DE`, { headers: { Authorization: 'Bearer ' + token, 'Accept-Language': 'de-DE' } });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error((j.errors?.[0]?.message || 'Fehler') + ' (HTTP ' + r.status + ')');
+        return (j[feld] || []).map((p, i) => ({ id: String(p[idFeld]), name: p.name || ('Richtlinie ' + (i + 1)), standard: i === 0 }));
+      };
+      const [versand, ruecknahme, zahlung] = await Promise.all([hol('fulfillment_policy', 'fulfillmentPolicies', 'fulfillmentPolicyId'),
+        hol('return_policy', 'returnPolicies', 'returnPolicyId'), hol('payment_policy', 'paymentPolicies', 'paymentPolicyId')]);
+      const r = { versand, ruecknahme, zahlung };
+      if (voll(r)) return r;
+    } catch (e) { fehler = e.message; }
+  }
   const xml = await trading(token, 'GetUserPreferences', '<ShowSellerProfilePreferences>true</ShowSellerProfilePreferences>');
   const r = { versand: [], ruecknahme: [], zahlung: [] };
   const art = { SHIPPING: 'versand', RETURN_POLICY: 'ruecknahme', PAYMENT: 'zahlung' };
@@ -1091,30 +1110,40 @@ async function holeRichtlinien(token) {
     const ziel = r[art[wert(p, 'ProfileType')]];
     if (ziel) ziel.push({ id: wert(p, 'ProfileID'), name: entx(wert(p, 'ProfileName')), standard: wert(p, 'IsDefault') === 'true' });
   }
+  if (!voll(r)) { if (!hatRecht) r.brauchtRecht = true; if (fehler) r.fehler = fehler; }
   return r;
 }
 
-// Ein Foto zu eBay hochladen, liefert die Bild-Adresse für das Angebot
+// Ein Foto zu eBay hochladen, liefert die Bild-Adresse für das Angebot.
+// Seit Herbst 2026 über die Media API (die alte Trading-Funktion UploadSiteHostedPictures hat eBay abgeschaltet).
+const MEDIA = 'https://apim.ebay.com/commerce/media/v1_beta';
 async function bildHochladen(token, b64, typ) {
   if (!b64) throw new Error('Kein Bild');
   const daten = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-  const form = new FormData();
-  form.append('XML Payload', `<?xml version="1.0" encoding="utf-8"?><UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents"><PictureName>foto</PictureName><PictureSet>Supersize</PictureSet></UploadSiteHostedPicturesRequest>`);
-  form.append('bild', new Blob([daten], { type: typ || 'image/jpeg' }), 'foto.jpg');
-  let xml = '', url = '';
-  for (let versuch = 1; versuch <= 2 && !url; versuch++) {
+  const endung = /png/i.test(typ || '') ? 'png' : /webp/i.test(typ || '') ? 'webp' : 'jpg';
+  const recht = 'eBay-Foto: Die App braucht ein neues eBay-Recht – bitte in der App unter Einstellungen „eBay-Konto verbinden“ einmal ausführen.';
+  let r, text = '';
+  for (let versuch = 1; versuch <= 2; versuch++) {
     if (versuch > 1) await new Promise(res => setTimeout(res, 1500));
-    const r = await fetch(EBAY + '/ws/api.dll', {
-      method: 'POST',
-      headers: { 'X-EBAY-API-CALL-NAME': 'UploadSiteHostedPictures', 'X-EBAY-API-SITEID': SITE_ID, 'X-EBAY-API-COMPATIBILITY-LEVEL': '1193', 'X-EBAY-API-IAF-TOKEN': token },
-      body: form,
-    });
-    xml = await r.text();
-    if (wert(xml, 'Ack') === 'Failure') throw new Error('eBay-Foto: ' + fehlerText(xml));
-    url = wert(teil(xml, 'SiteHostedPictureDetails'), 'FullURL');
-    if (!url && versuch === 2) throw new Error('eBay-Foto: keine Adresse erhalten – bitte gleich nochmal versuchen. ' + ebayRoh(r, xml));
+    const form = new FormData();
+    form.append('image', new Blob([daten], { type: typ || 'image/jpeg' }), 'foto.' + endung);
+    r = await fetch(MEDIA + '/image/create_image_from_file', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form });
+    text = await r.text();
+    if (r.status === 401 || r.status === 403) throw new Error(recht);
+    if (r.ok) break;
+    if (r.status < 500 && r.status !== 429) break; // echter Fehler → nicht nochmal
   }
-  return entx(url);
+  let j = {}; try { j = JSON.parse(text || '{}'); } catch {}
+  if (!r.ok) throw new Error('eBay-Foto: ' + (j.errors?.[0]?.longMessage || j.errors?.[0]?.message || '') + ' ' + ebayRoh(r, j.errors ? '' : text));
+  if (j.imageUrl) return j.imageUrl;
+  // Adresse steht nicht in der Antwort → über die Bild-ID (Location) nachfragen
+  const ort = r.headers.get('Location') || r.headers.get('location');
+  if (ort) {
+    const g = await fetch(ort.startsWith('http') ? ort : MEDIA + '/image/' + ort.split('/').pop(), { headers: { Authorization: 'Bearer ' + token } });
+    const gj = await g.json().catch(() => ({}));
+    if (gj.imageUrl) return gj.imageUrl;
+  }
+  throw new Error('eBay-Foto: keine Adresse erhalten ' + ebayRoh(r, text));
 }
 
 // Angebot prüfen (VerifyAddFixedPriceItem, kostet nichts) oder wirklich einstellen (AddFixedPriceItem)
