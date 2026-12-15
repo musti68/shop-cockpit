@@ -384,7 +384,8 @@ function uebersicht() {
   const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
   const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
   const tage = [];
-  for (let t = 13; t >= 0; t--) {
+  const dTage = [7, 14, 30].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // Zeitraum im Diagramm (wählbar)
+  for (let t = dTage - 1; t >= 0; t--) {
     const d = heute(); d.setDate(d.getDate() - t);
     const k = d.toDateString();
     const u = S.daten.verkaeufe.filter(v => new Date(v.datum).toDateString() === k).reduce((s, v) => s + v.preis * v.menge, 0);
@@ -400,12 +401,13 @@ function uebersicht() {
       <div class="umsatz-reihe">
         ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b>${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
       </div>
-      <div class="umsatz-diagramm">${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
+      <div class="umsatz-diagramm${dTage > 14 ? ' viele' : ''}">
+        <div class="tage-wahl">${[7, 14, 30].map(n => `<button data-dtage="${n}" class="${n === dTage ? 'an' : ''}">${n} Tage</button>`).join('')}</div>
+        ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
         <div class="achse"><span>${datum(tage[0].d.toISOString())}</span><span>heute</span></div>
-        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span><i class="gruen"></i>Gewinn <b>${euro(tage.reduce((s, t) => s + t.g, 0))}</b></span><span class="hinweis">letzte 14 Tage</span></div></div>
+        <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(tage.reduce((s, t) => s + t.u, 0))}</b></span><span><i class="gruen"></i>Gewinn <b style="color:${tage.reduce((s, t) => s + t.g, 0) < 0 ? 'var(--rot)' : 'inherit'}">${euro(tage.reduce((s, t) => s + t.g, 0))}</b></span><span class="hinweis">letzte ${dTage} Tage</span></div></div>
     </div>
     <div class="kacheln start-wischen">
-      <button class="kachel" data-detail="gewinn"><div class="lbl">Gewinn 30 Tage</div><div class="wert" style="color:${g.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(g.gewinn)}</div><div class="lbl">nach allen Abzügen${g.ekFehlt.length ? ' ⚠️' : ''}</div></button>
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
@@ -430,6 +432,7 @@ function uebersicht() {
       <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
+  $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
   const gk = document.getElementById('g-kachel'); if (gk) gk.onclick = () => { tab = 'einstellungen'; zeichnen(); document.getElementById('e-google')?.scrollIntoView({ block: 'center' }); };
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => {
     if (b.dataset.detail === 'gewinn') gewinnTage = b.dataset.jahr ? 'jahr' : 30;

@@ -529,3 +529,12 @@ html.dunkel .vari-chips { border-color: rgba(255, 255, 255, .1); }
 /* Verkäufe antippbar */
 tr.verkauf-zeile { cursor: pointer; }
 tr.verkauf-zeile:active td { opacity: .6; }
+
+/* Diagramm-Zeitraum wählbar */
+.tage-wahl { display: flex; gap: 4px; background: rgba(120,120,128,.12); border-radius: 10px; padding: 3px; margin-bottom: 10px; width: fit-content; }
+.tage-wahl button { border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--grau); padding: 5px 12px; border-radius: 8px; cursor: pointer; }
+.tage-wahl button.an { background: var(--karte, #fff); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.dunkel .tage-wahl button.an { background: rgba(255,255,255,.14); }
+.umsatz-diagramm.viele .balken.doppelt { gap: 2px; }
+.umsatz-diagramm.viele .balken .gruppe { gap: 0; }
+.umsatz-diagramm.viele .balken div { border-radius: 3px 3px 1px 1px; }
