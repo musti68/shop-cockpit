@@ -403,7 +403,7 @@ const MEHR = [
   ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
-  ['schwach', 'Schwache Artikel', 'Lange ohne Verkauf – mit KI-Titel-Vorschlag', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
+  ['schwach', 'Ladenhüter', 'Lange ohne Verkauf – Tipps, neuer Titel, Preis, Angebot', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
   ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
   ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
 ];

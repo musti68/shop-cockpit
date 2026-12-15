@@ -723,3 +723,7 @@ html.thema-rose .tabs button.aktiv{background:linear-gradient(120deg,rgba(169,79
 .nb-haken { display: flex; gap: 5px; align-items: center; justify-content: flex-end; font-size: 12.5px; color: var(--grau); margin-top: 6px; white-space: nowrap; }
 .nb-haken input { width: auto; margin: 0; }
 tr.nb-erledigt td { opacity: .6; }
+
+.lh-tipps { margin: 8px 0 10px; padding-left: 18px; font-size: 13.5px; color: var(--text); }
+.lh-tipps li { margin: 3px 0; }
+.karte.ladenhueter { padding: 14px; margin-bottom: 10px; }

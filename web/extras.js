@@ -141,22 +141,42 @@ function preisSeite() {
   const nb = document.getElementById('pr-neu'); if (nb) nb.onclick = () => preiseLaden(true);
 }
 
-// ---------- Schwache Artikel ----------
+// ---------- Ladenhüter (Schwache Artikel) ----------
+// Tipp je Artikel aus Aufrufen, Beobachtern und Online-Dauer – mit passenden Knöpfen
+function ladenhueterTipp(a) {
+  const t = [];
+  if (a.beobachter) t.push(`★ ${a.beobachter} ${a.beobachter === 1 ? 'Person beobachtet' : 'Personen beobachten'} den Artikel → schick ein Angebot mit Rabatt`);
+  if (typeof a.aufrufe === 'number' && a.aufrufe < 10) t.push('Kaum gefunden → besserer Titel mit Suchbegriffen, gutes erstes Foto');
+  else if (typeof a.aufrufe === 'number' && a.aufrufe >= 30) t.push('Wird oft angeschaut, aber nicht gekauft → Preis wahrscheinlich zu hoch (Preis-Assistent vergleichen)');
+  if (!t.length) t.push('Titel und Preis prüfen – kleine Preissenkung bringt oft den ersten Verkauf');
+  return t;
+}
 function schwachSeite() {
   const grenze = Date.now() - 30 * 864e5;
   const verkauftSku = new Set(S.daten.verkaeufe.filter(v => new Date(v.datum) >= grenze).map(v => v.sku));
   const tageOnline = a => a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null;
   const l = S.daten.artikel.filter(a => !verkauftSku.has(a.sku) && a.bestand > 0 && (tageOnline(a) === null || tageOnline(a) > 30))
     .sort((a, b) => (a.aufrufe ?? 1e9) - (b.aufrufe ?? 1e9));
-  $inhalt.innerHTML = `${mehrKopf('Schwache Artikel')}
-    <p class="hinweis">Seit 30 Tagen nicht verkauft. Ein besserer Titel hilft oft, gefunden zu werden.</p>
-    ${l.length ? `<div class="karte"><table>${l.map(a => {
+  const gebunden = l.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0);
+  $inhalt.innerHTML = `${mehrKopf('Ladenhüter')}
+    <p class="hinweis">Seit 30 Tagen nicht verkauft${l.length ? ` – ${l.length} Artikel${gebunden ? `, darin stecken ca. <b>${euro(gebunden)}</b> Einkaufswert` : ''}` : ''}. Mit den Knöpfen kommt Bewegung rein.</p>
+    ${l.length ? l.map(a => {
       const t = tageOnline(a);
-      const info = [typeof a.aufrufe === 'number' ? `👁 ${a.aufrufe}` : '', a.beobachter ? `★ ${a.beobachter}` : '', t !== null ? `${t} Tage online` : '', euro(a.preis)].filter(Boolean).join(' · ');
-      return `<tr><td>${titelZelle(a.titel, a.bild, info)}</td><td class="zahl"><button class="btn klein ki-knopf" data-ktitel="${esc(a.id)}">✨ Titel</button></td></tr>`;
-    }).join('')}</table></div>` : '<div class="karte"><div class="leer">Alle Artikel haben sich in den letzten 30 Tagen verkauft ✓</div></div>'}`;
+      const info = [typeof a.aufrufe === 'number' ? `👁 ${a.aufrufe}` : '', a.beobachter ? `★ ${a.beobachter}` : '', t !== null ? `${t} Tage online` : '', `${a.bestand} Stk.`, euro(a.preis)].filter(Boolean).join(' · ');
+      return `<div class="karte ladenhueter">${titelZelle(a.titel, a.bild, info)}
+        <ul class="lh-tipps">${ladenhueterTipp(a).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        <div class="zeile" style="gap:6px">
+          <button class="btn klein ki-knopf" data-ktitel="${esc(a.id)}">✨ Neuer Titel</button>
+          ${live() ? `<button class="btn klein ghost" data-lhpreis="${esc(a.id)}">💶 Preis ändern</button>` : ''}
+          ${a.beobachter || a.interessenten ? `<button class="btn klein ghost" data-lhangebot="${esc(a.id)}">💌 Angebot an Beobachter</button>` : ''}
+          <button class="btn klein ghost" data-lhvorlage="${esc(a.id)}">📋 Als Vorlage</button>
+        </div></div>`;
+    }).join('') : '<div class="karte"><div class="leer">Alle Artikel haben sich in den letzten 30 Tagen verkauft ✓</div></div>'}`;
   mehrKopfVerbinden();
   $inhalt.querySelectorAll('[data-ktitel]').forEach(b => b.onclick = () => titelVorschlag(b.dataset.ktitel, b));
+  $inhalt.querySelectorAll('[data-lhpreis]').forEach(b => b.onclick = () => preisAendern(b.dataset.lhpreis));
+  $inhalt.querySelectorAll('[data-lhangebot]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.lhangebot));
+  $inhalt.querySelectorAll('[data-lhvorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.lhvorlage));
 }
 async function titelVorschlag(aid, knopf) {
   const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
