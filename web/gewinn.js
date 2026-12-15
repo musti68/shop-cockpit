@@ -29,9 +29,12 @@ async function jahrLaden() {
 
 // tage: Zahl (letzte X Tage) oder 'jahr' (seit 1. Januar)
 // Gewinn eines einzelnen Verkaufs (gleiche Rechnung wie pro Artikel): Verkauf + Versand − Gebühr − Einkauf − Etikett − Verpackung
+// eBay-Gebühr eines Verkaufs: echte Gebühr von eBay, sonst (fehlt oder noch 0 € bei frischen Bestellungen) geschätzt
+function gebuehrEcht(v) { return typeof v.gebuehr === 'number' && v.gebuehr > 0; }
+function gebuehrVon(v, k = kosten()) { return gebuehrEcht(v) ? v.gebuehr : (v.preis * v.menge + Number(v.versandEin || 0)) * k.gebuehrProzent / 100 + k.gebuehrFix; }
 function gewinnVonVerkauf(v, k = kosten()) {
   const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
-  const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix;
+  const geb = gebuehrVon(v, k);
   const ek = ekVon(v.sku) || 0;
   const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
   const etik = typeof v.etikett === 'number' ? v.etikett : k.versandProPaket;
@@ -74,7 +77,7 @@ function gewinnRechnung(tage) {
   const pakete = {}; // Bestellung → echte Etikett-Kosten von eBay (oder null = geschätzt)
   l.forEach(v => {
     const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
-    const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (r.geschaetzt = true, (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix);
+    const geb = gebuehrEcht(v) ? v.gebuehr : (r.geschaetzt = true, gebuehrVon(v, k));
     const ek = ekVon(v.sku);
     const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
     const echt = typeof v.etikett === 'number';
@@ -88,7 +91,7 @@ function gewinnRechnung(tage) {
     const etik = echt ? v.etikett : k.versandProPaket;
     p.menge += v.menge; p.umsatz += wert + vEin;
     p.verkauf += wert; p.versandEin += vEin; p.geb += geb; p.etikett += etik; p.verp += verp; p.ek += (ek || 0) * v.menge;
-    if (typeof v.gebuehr !== 'number') p.gebGeschaetzt = true;
+    if (!gebuehrEcht(v)) p.gebGeschaetzt = true;
     if (!echt) p.etikettGeschaetzt = true;
     p.verkaeufe.push(v);
     // Echter Etikett-Preis von eBay (anteilig); fehlt er, grob 1 Paket pro Verkauf zum Standardpreis
@@ -139,7 +142,7 @@ function artikelGewinnDetail(sku) {
     </table>
     <h3 style="margin-top:14px">Einzelne Verkäufe</h3>
     <table>${p.verkaeufe.sort((a, b) => b.datum.localeCompare(a.datum)).map(v => `<tr><td>${datum(v.datum)} · ${esc(v.kaeufer)}${v.menge > 1 ? ` · ${v.menge} Stück` : ''}
-      <div class="hinweis">Gebühr ${typeof v.gebuehr === 'number' ? euro(v.gebuehr) : '?'} · Etikett ${typeof v.etikett === 'number' ? euro(v.etikett) : '?'}</div></td>
+      <div class="hinweis">Gebühr ${gebuehrEcht(v) ? euro(v.gebuehr) : 'ca. ' + euro(gebuehrVon(v))} · Etikett ${typeof v.etikett === 'number' ? euro(v.etikett) : '?'}</div></td>
       <td class="zahl">${euro(v.preis * v.menge)}</td></tr>`).join('')}</table>
     <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
 }

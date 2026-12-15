@@ -17,7 +17,7 @@ function steuerZeilen(zr) {
   const paketGezaehlt = new Set();
   const zeilen = l.map(v => {
     const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
-    const geb = typeof v.gebuehr === 'number' ? v.gebuehr : (wert + vEin) * k.gebuehrProzent / 100 + k.gebuehrFix;
+    const geb = gebuehrVon(v, k);
     const b = v.bestellnr || v.id;
     let etik = 0;
     if (typeof v.etikett === 'number') etik = v.etikett;
