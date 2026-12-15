@@ -32,6 +32,20 @@ async function jahrLaden() {
 // eBay-Gebühr eines Verkaufs: echte Gebühr von eBay, sonst (fehlt oder noch 0 € bei frischen Bestellungen) geschätzt
 function gebuehrEcht(v) { return typeof v.gebuehr === 'number' && v.gebuehr > 0; }
 function gebuehrVon(v, k = kosten()) { return gebuehrEcht(v) ? v.gebuehr : (v.preis * v.menge + Number(v.versandEin || 0)) * k.gebuehrProzent / 100 + k.gebuehrFix; }
+// Anzeigen-/Werbegebühren, die zu diesem Verkauf gehören (über Bestellnummer, sonst gleicher Artikel am gleichen Tag)
+// Nur zur Anzeige je Verkauf – in den Tages-/Zeitraumsummen stecken sie schon als „sonstige Gebühren“.
+const KEINE_ANZEIGE = /SUBSCRIPTION|STORE/i;
+function werbungVon(v) {
+  const tag = new Date(v.datum).toDateString(), alle = alleVerkaeufe();
+  return alleSonstigen().filter(g => !KEINE_ANZEIGE.test(g.art)).reduce((s, g) => {
+    let gruppe;
+    if (g.bestellnr) { if (g.bestellnr !== v.bestellnr) return s; gruppe = alle.filter(x => x.bestellnr === v.bestellnr && (!g.itemId || x.artikelNr === g.itemId)); }
+    else { if (!g.itemId || g.itemId !== v.artikelNr || new Date(g.datum).toDateString() !== tag) return s; gruppe = alle.filter(x => x.artikelNr === g.itemId && new Date(x.datum).toDateString() === tag); }
+    if (!gruppe.some(x => x.id === v.id)) return s;
+    const summe = gruppe.reduce((t, x) => t + x.preis * x.menge, 0) || 1;
+    return s + g.betrag * (v.preis * v.menge) / summe;
+  }, 0);
+}
 function gewinnVonVerkauf(v, k = kosten()) {
   const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0);
   const geb = gebuehrVon(v, k);

@@ -199,14 +199,15 @@ function tagDetails(iso) {
   const d = new Date(iso);
   const l = alleVerkaeufe().filter(v => new Date(v.datum).toDateString() === d.toDateString()).sort((a, b) => new Date(a.datum) - new Date(b.datum));
   const summe = l.reduce((s, v) => s + v.preis * v.menge, 0), k = kosten();
-  const gebSumme = l.reduce((s, v) => s + gebuehrVon(v, k), 0), geschaetzt = l.some(v => !gebuehrEcht(v));
+  const werbSumme = l.reduce((s, v) => s + werbungVon(v), 0), gebSumme = l.reduce((s, v) => s + gebuehrVon(v, k), 0), geschaetzt = l.some(v => !gebuehrEcht(v));
   const tag = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   dialog(`<h3>${esc(tag)}</h3>
-    <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b> · <span style="white-space:nowrap">eBay-Gebühren ${geschaetzt ? 'ca. ' : ''}<b>− ${euro(gebSumme)}</b></span> · Gewinn ca. <b style="color:${gewinnVomTag(d) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVomTag(d))}</b></p>
+    <p class="hinweis" style="margin-top:0">${l.length} Verkäufe · ${l.reduce((s, v) => s + v.menge, 0)} Stück · <b>${euro(summe)}</b> · <span style="white-space:nowrap">eBay-Gebühren ${geschaetzt ? 'ca. ' : ''}<b>− ${euro(gebSumme)}</b></span>${werbSumme ? ` · <span style="white-space:nowrap">Anzeigen <b>− ${euro(werbSumme)}</b></span>` : ''} · Gewinn ca. <b style="color:${gewinnVomTag(d) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVomTag(d))}</b></p>
     ${l.length ? `<table>${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel, bildVon(v), `${new Date(v.datum).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr${v.kaeufer ? ' · ' + esc(v.kaeufer) : ''} · ${v.zugestellt ? 'zugestellt' : v.status === 'versendet' ? 'unterwegs' : 'offen'}`)}</td>
       <td class="zahl" style="white-space:nowrap">${v.menge > 1 ? v.menge + '× ' : ''}<b>${euro(v.preis * v.menge)}</b>
         <div class="hinweis">Gebühr ${gebuehrEcht(v) ? '' : 'ca. '}− ${euro(gebuehrVon(v, k))}</div>
-        <div class="hinweis">Gewinn <b style="color:${gewinnVonVerkauf(v, k) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVonVerkauf(v, k))}</b></div></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
+        ${werbungVon(v) ? `<div class="hinweis">Anzeige − ${euro(werbungVon(v))}</div>` : ''}
+        <div class="hinweis">Gewinn <b style="color:${gewinnVonVerkauf(v, k) - werbungVon(v) < 0 ? 'var(--rot)' : 'var(--gruen)'}">${euro(gewinnVonVerkauf(v, k) - werbungVon(v))}</b></div></td></tr>`).join('')}</table>` : '<div class="leer">An diesem Tag nichts verkauft</div>'}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="nein">Schließen</button></div>`);
 }
 document.addEventListener('click', ev => { const b = ev.target.closest('.balken [data-tag]'); if (b) tagDetails(b.dataset.tag); });
@@ -227,10 +228,11 @@ function verkaufDetails(vid) {
     const wert = x.preis * x.menge, vEin = Number(x.versandEin || 0), ek = ekVon(x.sku);
     const geb = gebuehrVon(x, k);
     const etik = typeof x.etikett === 'number' ? x.etikett : k.versandProPaket;
-    const verp = k.verp[x.sku] !== undefined ? Number(k.verp[x.sku]) : k.verpackung, g = gewinnVonVerkauf(x, k);
+    const verp = k.verp[x.sku] !== undefined ? Number(k.verp[x.sku]) : k.verpackung, werb = werbungVon(x), g = gewinnVonVerkauf(x, k) - werb;
     return `<div class="karte" style="margin:10px 0;padding:12px">${titelZelle(x.titel, bildVon(x), [x.variante ? esc(x.variante) : '', x.sku && x.sku !== x.artikelNr ? 'Art.-Nr. ' + esc(x.sku) : ''].filter(Boolean).join(' · '))}
       <table style="margin-top:8px">${zeile(`${x.menge} × ${euro(x.preis)}`, euro(wert))}${vEin ? zeile('Versand vom Käufer', '+ ' + euro(vEin)) : ''}
         ${zeile('eBay-Gebühr' + (gebuehrEcht(x) ? '' : ' (geschätzt)'), '− ' + euro(geb))}
+        ${werb ? zeile('Anzeigen-Gebühr (Werbung)', '− ' + euro(werb)) : ''}
         ${zeile('Einkauf' + (ek === null ? ' <span class="rot-text">(EK fehlt)</span>' : ''), '− ' + euro((ek || 0) * x.menge))}
         ${zeile('Versandetikett' + (typeof x.etikett === 'number' ? '' : ' (geschätzt)'), '− ' + euro(etik))}${zeile('Verpackung', '− ' + euro(verp))}
         ${zeile('<b>Gewinn</b>', `<b>${euro(g)}</b>`, ` style="color:${g < 0 ? 'var(--rot)' : 'var(--gruen)'}"`)}</table></div>`;

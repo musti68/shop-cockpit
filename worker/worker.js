@@ -83,7 +83,7 @@ export default {
         await env.SPEICHER.put('refresh_token', t.refresh_token);
         await env.SPEICHER.put('scopes', SCOPES);
         await env.SPEICHER.delete('aufrufe');
-        await env.SPEICHER.delete('finanzen3');
+        await env.SPEICHER.delete('finanzen4');
         await env.SPEICHER.put('access_token', t.access_token, { expirationTtl: Math.max(60, t.expires_in - 120) });
         return seite('✅ eBay-Konto ist verbunden!');
       }
@@ -764,7 +764,7 @@ async function signiert(env, url, kopf) {
 // Alle Geldbewegungen seit 1. Januar des Vorjahres-Monats (max. ~13 Monate) aus der Finances API, 30 Min. zwischengespeichert:
 // Versandetiketten und Verkaufsgebühren je Bestellung sowie sonstige eBay-Gebühren (Anzeige-, Werbegebühren …).
 async function holeFinanzen(token, env) {
-  const gemerkt = await env.SPEICHER.get('finanzen3', 'json');
+  const gemerkt = await env.SPEICHER.get('finanzen4', 'json');
   if (gemerkt && Date.now() - gemerkt.zeit < 60 * 6e4) return gemerkt;
   const jetzt = new Date(), ab = new Date(Math.min(Date.now() - 32 * 864e5, Date.UTC(jetzt.getUTCFullYear(), 0, 1))).toISOString();
   const etikett = {}, gebuehr = {}, sonstige = [];
@@ -797,7 +797,7 @@ async function holeFinanzen(token, env) {
       }
       else if (t.transactionType === 'NON_SALE_CHARGE') {
         const art = t.feeType || t.transactionMemo || 'Gebühr';
-        sonstige.push({ datum: t.transactionDate, betrag: Math.round(betrag * vz * 100) / 100, art, itemId: (t.references || []).find(x => x.referenceType === 'ITEM_ID')?.referenceId || '' });
+        sonstige.push({ datum: t.transactionDate, betrag: Math.round(betrag * vz * 100) / 100, art, itemId: (t.references || []).find(x => x.referenceType === 'ITEM_ID')?.referenceId || '', bestellnr: bestellung || '' });
       }
     }
     const n = (j.transactions || []).length;
@@ -806,7 +806,7 @@ async function holeFinanzen(token, env) {
   }
   }
   const daten = { zeit: Date.now(), etikett, gebuehr, sonstige, gelesen, gesamt };
-  await env.SPEICHER.put('finanzen3', JSON.stringify(daten));
+  await env.SPEICHER.put('finanzen4', JSON.stringify(daten));
   return daten;
 }
 // Bestellungen mit echten Werten aus den Finanzen ergänzen (anteilig nach Artikelwert, wenn mehrere Artikel in einer Bestellung)
