@@ -920,7 +920,7 @@ let richtlinien = null, richtlinienLeer = null; // Leer-Ergebnis nur zum Anzeige
 let beschrOffen = false, katSuche = false; // nur im Speicher: aufgeklappte Felder beim Anbieten
 function leeresAngebot() {
   return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: S.einst.plz || (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
-    kategorie: '', kategorien: [], merkmale: [], kiMerkmale: [], versand: '', ruecknahme: '', zahlung: '', geprueft: null };
+    kategorie: '', kategorien: [], merkmale: [], kiMerkmale: [], versand: '', ruecknahme: '', zahlung: '', geprueft: null, ...(S.einst.stilAus ? { stilAn: false } : {}) };
 }
 
 // Nur harmlose Formatierung in der Beschreibung zulassen

@@ -236,7 +236,10 @@ function kiSzenenBox(A) {
   if (!A.ki) A.ki = { wahl: ['freisteller', 'benutzung', 'perspektive', 'detail'], eigen: '', laeuft: false };
   const K = A.ki;
   if (live() && kiBilderOk === false) return `<div class="ki-box"><b>🤖 KI-Szenen</b><p class="hinweis" style="margin:6px 0 0">Noch nicht eingerichtet: Es fehlt der Google-Schlüssel (GEMINI_API_KEY) bei Cloudflare.</p></div>`;
-  return `<div class="ki-box"><b>🤖 KI-Szenen aus deinem Foto</b>
+  const kopf = `<div class="zeile" style="justify-content:space-between"><b>🤖 KI-Szenen aus deinem Foto</b>
+    <label style="display:flex;gap:6px;align-items:center;color:var(--text);margin:0"><input type="checkbox" id="ki-an" style="width:auto" ${S.einst.kiAus ? '' : 'checked'}> an</label></div>`;
+  if (S.einst.kiAus) return `<div class="ki-box aus">${kopf}<p class="hinweis" style="margin:4px 0 0">Aus: keine KI-Bilder. Zum Einschalten Haken setzen.</p></div>`;
+  return `<div class="ki-box">${kopf}
     <p class="hinweis" style="margin:4px 0 8px">Google macht aus Foto 1 neue Szenen-Bilder.</p>
     <div class="ki-wahl">${KI_SZENEN.map(([k, t]) => `<label><input type="checkbox" data-ki="${k}" ${K.wahl.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
     <input id="ki-eigen" maxlength="200" placeholder="Eigene Idee (optional), z. B. Controller liegt neben PS5 auf dem Schreibtisch" value="${esc(K.eigen)}" style="margin-top:8px">
@@ -244,7 +247,9 @@ function kiSzenenBox(A) {
     <p class="hinweis" style="margin:6px 0 0">Gefällt was nicht? Bild antippen → Wunsch eintippen → ✨ Verbessern.</p></div>`;
 }
 function kiSzenenVerbinden(A) {
-  const K = A.ki; if (!K) return;
+  // An/Aus gilt für alle Artikel (wird gemerkt)
+  const an = document.getElementById('ki-an'); if (an) an.onchange = () => { S.einst.kiAus = !an.checked; speichern(); anbieten(); };
+  const K = A.ki; if (!K || S.einst.kiAus) return;
   document.querySelectorAll('[data-ki]').forEach(el => el.onchange = () => { K.wahl = [...document.querySelectorAll('[data-ki]:checked')].map(x => x.dataset.ki); speichern(); });
   const e = document.getElementById('ki-eigen'); if (e) e.oninput = () => { K.eigen = e.value; speichern(); };
   const k = document.getElementById('ki-los'); if (k) k.onclick = () => kiSzenenErstellen(A);
@@ -341,7 +346,7 @@ function werbungVerbinden(A) {
   const $ = id => document.getElementById(id); if (!$('werbung')) return;
   const W = A.werbung;
   const neu = () => { A.geprueft = null; speichern(); clearTimeout(werbungTimer); werbungTimer = setTimeout(() => { werbungVorschau(); beschreibungVorschau(); }, 300); };
-  $('w-an').onchange = e => { A.stilAn = e.target.checked; A.geprueft = null; speichern(); anbieten(); };
+  $('w-an').onchange = e => { A.stilAn = e.target.checked; S.einst.stilAus = !e.target.checked; A.geprueft = null; speichern(); anbieten(); }; // Wahl auch für neue Artikel merken
   if (A.stilAn === false) return;
 
 

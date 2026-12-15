@@ -717,3 +717,5 @@ html.thema-rose .umsatz-feld:first-child{background:linear-gradient(135deg,rgba(
 html.thema-rose .tage-wahl button.an{background:var(--edel);color:#fff;box-shadow:0 4px 10px -4px rgba(169,79,94,.7)}
 html.thema-rose .tabs button.aktiv{background:linear-gradient(120deg,rgba(169,79,94,.22),rgba(227,154,143,.2))}
 .design-wahl .vs-rose{background:linear-gradient(135deg,#f9e6de 42%,#9c4555 43%,#d27c76 62%,#f3b9a4 75%,#b35d68)}
+
+.ki-box.aus { background: var(--fuell); border-color: var(--linie); }
