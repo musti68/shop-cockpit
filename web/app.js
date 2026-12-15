@@ -1219,12 +1219,12 @@ async function allesAutomatisch() {
       else if (!(+A.preis > 0)) A.preis = String(pv.normal);
     }
     speichern();
-    // 3) KI-Bilder (Freisteller, In Benutzung, Perspektive, Nahaufnahme) – daraus entstehen die Werbebilder
+    // 3) KI-Bilder (Freisteller, In Benutzung, Wohnraum, Perspektive, Nahaufnahme, Studio-Look) – daraus entstehen die Werbebilder
     let kiHinweis = '';
     if (live() && kiBilderOk === false) kiHinweis = 'Keine KI-Bilder: Google-Schlüssel (GEMINI_API_KEY) fehlt bei Cloudflare.';
     else if (!angebotBilder.some(b => b.ki)) {
       autoZeigen(3, 'Google erstellt KI-Bilder … (ca. 20–40 Sekunden)');
-      A.ki = { ...(A.ki || {}), wahl: ['freisteller', 'benutzung', 'perspektive', 'detail'], eigen: (A.ki || {}).eigen || '' };
+      A.ki = { ...(A.ki || {}), wahl: ['freisteller', 'benutzung', 'wohnraum', 'perspektive', 'detail', 'studio'], eigen: (A.ki || {}).eigen || '' };
       const k = await kiSzenenErstellen(A) || {};
       if (!k.fertig) kiHinweis = 'Keine KI-Bilder: ' + (k.fehler || 'unbekannter Fehler');
     }
