@@ -43,6 +43,7 @@ function demoDaten() {
 }
 
 
+const STANDARD_PLZ = '42857';
 let S = laden();
 function laden() {
   let s = null;
@@ -51,6 +52,7 @@ function laden() {
            daten: demoDaten(), mindestLive: {}, gemeldet: {} };
   if (!s.gesehen) s.gesehen = s.daten.verkaeufe.map(v => v.id); // alte Bestellungen nicht als neu melden
   if (!s.neu) s.neu = [];
+  if (!s.einst.plz) s.einst.plz = STANDARD_PLZ; // Artikelstandort für alle Angebote (änderbar in den Einstellungen)
   return s;
 }
 function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); }
@@ -809,7 +811,7 @@ function anbieten() {
   bilderMerken();
   if (!S.angebot) S.angebot = leeresAngebot();
   const A = S.angebot;
-  if (!A.plz && S.einst.plz) A.plz = S.einst.plz; // PLZ wird dauerhaft gemerkt
+  if (S.einst.plz) A.plz = S.einst.plz; // PLZ aus den Einstellungen gilt für alle Artikel
   const R = richtlinien;
   const opt = (liste, gewaehlt) => liste.map(p => `<option value="${esc(p.id)}" ${p.id === gewaehlt ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   $inhalt.innerHTML = `
@@ -867,7 +869,7 @@ function anbieten() {
         <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div></div>`
         : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und hier neu laden.</p>')
         : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
-      <label for="a-plz">PLZ, wo der Artikel liegt (verlangt eBay – wird gemerkt)</label><input id="a-plz" inputmode="numeric" maxlength="5" placeholder="z. B. 12345" value="${esc(A.plz)}" style="max-width:160px">
+      <p class="hinweis" style="margin:10px 0 0">📍 Artikelstandort: PLZ <b>${esc(A.plz || '–')}</b> (ändern unter Einstellungen)</p>
     </div>
 
     <div class="karte" id="a-pruef">${A.geprueft ? `<h3>✅ Geprüft – eBay hat nichts zu beanstanden</h3>
@@ -1110,7 +1112,7 @@ function anbietenVerbinden() {
     beschreibungVorschau();
     document.getElementById('a-vorschau').classList.toggle('hidden', !el.value.trim());
   });
-  feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); feld('a-plz', 'plz', el => { const v = el.value.trim(); if (/^\d{5}$/.test(v)) { S.einst.plz = v; speichern(); } });
+  feld('a-versand', 'versand'); feld('a-rueck', 'ruecknahme'); feld('a-zahl', 'zahlung'); 
   $inhalt.querySelectorAll('[data-merkmal]').forEach(el => el.onchange = el.oninput = () => { A.merkmale[el.dataset.merkmal].wert = el.value; A.geprueft = null; speichern(); pruefKnopf(); const z = document.querySelector('.m-zaehler'); if (z) z.outerHTML = merkmaleZaehler(A); });
   const kat = document.getElementById('a-kat');
   kat.onchange = () => { A.kategorie = kat.value; A.geprueft = null; speichern(); merkmaleLaden(); };
@@ -1380,7 +1382,7 @@ async function angebotAbschicken(wirklich) {
     if (akt.some(z => !(+z.preis > 0))) fehlt.push('Preis bei allen Varianten');
     if (akt.length && !akt.some(z => +z.menge > 0)) fehlt.push('Stückzahl bei den Varianten');
   }
-  if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ (unten bei „4. Versand & Standort“)');
+  if (!angebotBilder.length) fehlt.push('mind. 1 Foto'); if (!/^\d{5}$/.test(A.plz)) fehlt.push('PLZ (in den Einstellungen eintragen)');
   const pflicht = A.merkmale.filter(m => m.pflicht && !String(m.wert || '').trim()).map(m => m.name);
   if (pflicht.length) fehlt.push('Merkmale: ' + pflicht.join(', '));
   if (/\[[^\]]+\]/.test(A.beschreibung)) fehlt.push('Lücken in [Klammern] in der Beschreibung');
@@ -1625,6 +1627,10 @@ function einstellungen() {
       <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
+    <div class="karte"><h3>📍 Artikelstandort</h3>
+      <label for="e-plz" style="margin-top:0">PLZ, wo deine Artikel liegen (gilt für alle neuen Angebote)</label>
+      <input id="e-plz" inputmode="numeric" maxlength="5" value="${esc(e.plz || '')}" placeholder="${STANDARD_PLZ}" style="max-width:160px">
+    </div>
     <div class="karte"><h3>✨ Werbebilder</h3>
       <div class="raster2"><div><label for="e-marke" style="margin-top:0">Shop-Name (oben auf jedem Bild)</label><input id="e-marke" maxlength="24" value="${esc(e.marke || '')}" placeholder="z. B. MK Store"></div>
       <div><label style="margin-top:0">Farben</label><div class="stil-wahl">${Object.entries(STILE).map(([k, s]) => `<button data-stil="${k}" title="${esc(s.name)}" class="${stil() === s ? 'aktiv' : ''}" style="background:linear-gradient(135deg,${s.bg[0]},${s.bg[1]})"><i style="background:${s.akzent}"></i></button>`).join('')}</div></div></div>
@@ -1642,6 +1648,7 @@ function einstellungen() {
   });
   m.onchange = () => { sp('modus', m.value); richtlinien = null; lf.classList.toggle('hidden', m.value !== 'live'); S.gesehen = null; S.neu = []; if (m.value === 'demo') { S.daten = demoDaten(); pruefeBestellungen(); } speichern(); zeichnenKopf(); };
   document.getElementById('e-marke').oninput = ev => sp('marke', ev.target.value);
+  document.getElementById('e-plz').onchange = ev => { const v = ev.target.value.trim(); if (!/^\d{5}$/.test(v)) { ev.target.value = e.plz || ''; return toast('Bitte eine 5-stellige PLZ eingeben'); } sp('plz', v); if (S.angebot) S.angebot.plz = v; toast('✓ PLZ ' + v + ' gespeichert'); };
   $inhalt.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { sp('stil', b.dataset.stil); $inhalt.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); });
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
