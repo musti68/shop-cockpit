@@ -1220,10 +1220,13 @@ async function allesAutomatisch() {
     }
     speichern();
     // 3) KI-Bilder (Freisteller, In Benutzung, Perspektive, Nahaufnahme) – daraus entstehen die Werbebilder
-    if (!(live() && kiBilderOk === false) && !angebotBilder.some(b => b.ki)) {
+    let kiHinweis = '';
+    if (live() && kiBilderOk === false) kiHinweis = 'Keine KI-Bilder: Google-Schlüssel (GEMINI_API_KEY) fehlt bei Cloudflare.';
+    else if (!angebotBilder.some(b => b.ki)) {
       autoZeigen(3, 'Google erstellt KI-Bilder … (ca. 20–40 Sekunden)');
       A.ki = { ...(A.ki || {}), wahl: ['freisteller', 'benutzung', 'perspektive', 'detail'], eigen: (A.ki || {}).eigen || '' };
-      await kiSzenenErstellen(A);
+      const k = await kiSzenenErstellen(A) || {};
+      if (!k.fertig) kiHinweis = 'Keine KI-Bilder: ' + (k.fehler || 'unbekannter Fehler');
     }
     // 4) Werbebilder (falls nicht schon mit den KI-Bildern erstellt)
     autoZeigen(4, 'Werbebilder gestalten …');
@@ -1240,11 +1243,11 @@ async function allesAutomatisch() {
     await angebotAbschicken(false);
     if (!S.angebot.geprueft) {
       const f = document.getElementById('a-fehler')?.textContent || 'Bitte die markierten Angaben ergänzen.';
-      autoZeigen(6, 'Fast fertig – ' + f, { fehler: true });
+      autoZeigen(6, 'Fast fertig – ' + f + (kiHinweis ? ' · ' + kiHinweis : ''), { fehler: true });
       document.getElementById('a-pruef')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    autoZeigen(AUTO_SCHRITTE, `Fertig! Einstellgebühr ${euro(S.angebot.geprueft.einstellgebuehr)}. Bitte kurz ansehen und dann „Bei eBay einstellen“ tippen.`, { fertig: true });
+    autoZeigen(AUTO_SCHRITTE, `Fertig! Einstellgebühr ${euro(S.angebot.geprueft.einstellgebuehr)}. Bitte kurz ansehen und dann „Bei eBay einstellen“ tippen.${kiHinweis ? ' ⚠️ ' + kiHinweis : ''}`, { fertig: true });
     ebayVorschau();
   } catch (e) {
     autoZeigen(autoStand ? autoStand.nr : 1, 'Abgebrochen: ' + e.message, { fehler: true });

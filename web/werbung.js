@@ -259,8 +259,11 @@ async function kiSzenenErstellen(A) {
   const K = A.ki, quelle = angebotBilder.find(b => !b.serie && !b.ki);
   if (!quelle) return toast('Bitte zuerst ein eigenes Produktfoto hinzufügen');
   const auftraege = [...K.wahl.map(s => ({ szene: s })), ...(K.eigen.trim() ? [{ eigen: K.eigen.trim() }] : [])];
-  if (!auftraege.length) return toast('Bitte mindestens eine Szene wählen');
-  if (angebotBilder.filter(b => !b.serie).length + auftraege.length > 12) return toast('Höchstens 12 eigene Fotos – bitte erst welche löschen');
+  if (!auftraege.length) { toast('Bitte mindestens eine Szene wählen'); return { fertig: 0, fehler: 'keine Szene gewählt' }; }
+  // Höchstens 12 eigene Fotos: passen nicht alle KI-Bilder, nur so viele erstellen wie Platz ist (Freisteller zuerst)
+  const frei = 12 - angebotBilder.filter(b => !b.serie).length;
+  if (frei <= 0) { const m = 'schon 12 eigene Fotos – für KI-Bilder bitte erst welche löschen'; toast('Keine KI-Bilder: ' + m); return { fertig: 0, fehler: m }; }
+  const weggelassen = Math.max(0, auftraege.length - frei); if (weggelassen) auftraege.splice(frei);
   kiLaeuft = true;
   const st = () => document.getElementById('ki-status'), kn = document.getElementById('ki-los'); if (kn) kn.disabled = true;
   let fertig = 0, fehler = '';
@@ -279,7 +282,9 @@ async function kiSzenenErstellen(A) {
   // Werbebilder gleich mit den neuen KI-Szenen neu erstellen
   if (fertig && stilAktiv(A)) await werbungUebernehmen(true).catch(() => {});
   if (tab === 'anbieten') anbieten();
+  if (weggelassen && fertig) fehler = fehler || `${weggelassen} weniger, weil höchstens 12 eigene Fotos gehen`;
   toast(fertig ? `${fertig} KI-Bild${fertig === 1 ? '' : 'er'} erstellt – bitte prüfen${fehler ? ' (' + fehler + ')' : ''}` : 'Keine KI-Bilder: ' + fehler);
+  return { fertig, fehler };
 }
 
 // KI-Bild gezielt nachbessern (aus der Großansicht): Wunsch + Originalfoto an Google, Ergebnis ersetzt das Bild
