@@ -60,15 +60,44 @@ function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (ty
 // ---------- Google-Guthaben (geschätzt): Betrag selbst eintragen, App zieht die Kosten jedes KI-Bilds/Diktats ab ----------
 const GUTHABEN_WARNUNG = 2;
 function guthaben() { if (!S.einst.google) S.einst.google = { betrag: null, seit: null, verbraucht: 0, bilder: 0, sprache: 0, leer: false }; return S.einst.google; }
-function googleVerbrauch(betrag, art) {
+// Was wurde gemacht? (für die Verbrauchsliste)
+const SZENE_NAME = { freisteller: 'Freisteller', benutzung: 'In Benutzung', wohnraum: 'Im Wohnraum', perspektive: 'Andere Perspektive', detail: 'Nahaufnahme', studio: 'Studio-Look', eigen: 'Eigene Idee' };
+function googleInfo(pfad, b) {
+  b = b || {};
+  if (pfad === '/api/sprache') return { was: '🎤 Diktat – ' + (b.zweck || 'Text'), wofuer: '' };
+  if (pfad === '/api/ki-szene') return { was: b.aendern ? (b.art === 'werbung' ? '✨ Werbebild verbessert' : '🤖 Bild verbessert') : '🤖 KI-Bild – ' + (SZENE_NAME[b.szene] || (b.eigen ? 'Eigene Idee' : 'Szene')), wofuer: String(b.titel || '').slice(0, 60) };
+  return { was: 'Google', wofuer: '' };
+}
+function googleVerbrauch(betrag, art, info) {
   const g = guthaben(), vorher = guthabenRest(); g.verbraucht = Math.round((g.verbraucht + betrag) * 10000) / 10000;
   if (art === 'bild') g.bilder++; else if (art === 'sprache') g.sprache++;
+  if (!g.liste) g.liste = [];
+  g.liste.unshift({ zeit: new Date().toISOString(), art, kosten: betrag, was: info?.was || art, wofuer: info?.wofuer || '' });
+  if (g.liste.length > 300) g.liste.length = 300;
   g.leer = false; speichern();
   const r = guthabenRest();
   if (vorher != null && vorher >= GUTHABEN_WARNUNG && r < GUTHABEN_WARNUNG) setTimeout(() => toast(`⚠️ Google-Guthaben fast leer: noch ca. ${euro(r)} – bitte bald aufladen`), 1500);
 }
 function guthabenRest() { const g = guthaben(); return g.betrag == null ? null : (g.leer ? 0 : Math.max(0, g.betrag - g.verbraucht)); }
-function guthabenSetzen(betrag) { Object.assign(guthaben(), { betrag, seit: new Date().toISOString(), verbraucht: 0, bilder: 0, sprache: 0, leer: false }); speichern(); }
+function guthabenSetzen(betrag) {
+  const g = guthaben(); Object.assign(g, { betrag, seit: new Date().toISOString(), verbraucht: 0, bilder: 0, sprache: 0, leer: false });
+  if (!g.liste) g.liste = []; g.liste.unshift({ zeit: g.seit, art: 'aufladen', kosten: 0, was: '💳 Guthaben eingetragen: ' + euro(betrag), wofuer: '' });
+  speichern();
+}
+// Verbrauchsliste: Summen je Art seit dem letzten Eintragen + die letzten Einträge
+function verbrauchListe() {
+  const g = guthaben(), l = g.liste || [];
+  if (!l.length) return '<p class="hinweis" style="margin:8px 0 0">Noch nichts verbraucht.</p>';
+  const seit = g.seit || '', neu = l.filter(e => e.art !== 'aufladen' && e.zeit >= seit), summe = {};
+  neu.forEach(e => { const x = summe[e.was] || (summe[e.was] = { n: 0, k: 0 }); x.n++; x.k += e.kosten; });
+  const ct = k => k < 0.01 ? '< 1 ct' : euro(k);
+  return `<details style="margin-top:10px"><summary><b>Verbrauch ansehen</b></summary>
+    ${neu.length ? `<h4 class="vari-h" style="margin-top:10px">Seit dem Eintragen</h4><table>${Object.entries(summe).sort((a, b) => b[1].k - a[1].k).map(([w, x]) => `<tr><td>${esc(w)} <span class="hinweis">× ${x.n}</span></td><td class="zahl">${ct(x.k)}</td></tr>`).join('')}
+      <tr><td><b>Zusammen</b></td><td class="zahl"><b>${ct(neu.reduce((s, e) => s + e.kosten, 0))}</b></td></tr></table>` : ''}
+    <h4 class="vari-h" style="margin-top:12px">Einzeln (neueste zuerst)</h4>
+    <table>${l.slice(0, 100).map(e => `<tr><td>${esc(e.was)}${e.wofuer ? `<div class="hinweis">${esc(e.wofuer)}</div>` : ''}<div class="hinweis">${new Date(e.zeit).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</div></td><td class="zahl">${e.art === 'aufladen' ? '' : ct(e.kosten)}</td></tr>`).join('')}</table>
+    <p class="hinweis">Ungefähre Werte. Claude (Texte, Antworten) läuft über ein anderes Konto und ist hier nicht enthalten.</p></details>`;
+}
 
 // ---------- Verbindung zum Worker (Live-Modus) ----------
 async function api(pfad, body) {
@@ -79,7 +108,7 @@ async function api(pfad, body) {
     if (/Google-Guthaben ist aufgebraucht/.test(j.fehler || '')) { guthaben().leer = true; speichern(); }
     throw new Error(j.fehler || ('Fehler ' + r.status));
   }
-  if (j.googleKosten > 0) googleVerbrauch(j.googleKosten, j.googleArt);
+  if (j.googleKosten > 0) googleVerbrauch(j.googleKosten, j.googleArt, googleInfo(pfad, body));
   return j;
 }
 const live = () => S.einst.modus === 'live';
@@ -848,7 +877,8 @@ function anbieten() {
     <div class="karte"><h3>2. Was verkaufst du?</h3>
       <label for="a-angaben">Stichworte (Marke, Modell, Besonderheiten, Mängel …)</label>
       <textarea id="a-angaben" style="min-height:80px" placeholder="z. B. Bluetooth-Kopfhörer Sony WH-1000XM4, schwarz, kaum benutzt, mit Etui und Kabel">${esc(A.angaben)}</textarea>
-      <div class="zeile" style="margin-top:6px;gap:8px"><button type="button" class="btn ghost klein sprech-knopf${sprache.laeuft ? ' an' : ''}" id="a-sprechen" ${sprache.schreibt ? 'disabled' : ''}>${sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : '🎤 Sprechen'}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${sprache.laeuft ? '🔴 Aufnahme läuft …' : sprache.schreibt ? 'Google schreibt ab …' : 'Einfach erzählen, was du verkaufst'}</span></div>
+      <div class="zeile" style="margin-top:6px;gap:8px">${(() => { const hier = sprache.knopf === 'a-sprechen', l = hier && sprache.laeuft, w = hier && sprache.schreibt;
+        return `<button type="button" class="btn ghost klein sprech-knopf${l ? ' an' : ''}" id="a-sprechen" ${w ? 'disabled' : ''}>${l ? '⏹ Fertig' : w ? '⏳ Moment …' : '🎤 Sprechen'}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${l ? '🔴 Aufnahme läuft …' : w ? 'Google schreibt ab …' : 'Einfach erzählen, was du verkaufst'}</span>`; })()}</div>
       <div class="raster2">
         <div><label for="a-zustand">Zustand</label><select id="a-zustand">${ZUSTAENDE.map(([v, n]) => `<option value="${v}" ${v === A.zustand ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
         ${variAn(A) ? '' : `<div><label for="a-preis">Preis (€, Sofort-Kaufen)</label><input id="a-preis" type="number" min="0" step="0.01" value="${esc(A.preis)}"></div>
@@ -1256,13 +1286,13 @@ function variMengenSetzen(A, e, neu) {
   });
 }
 
-// ---------- Spracheingabe für die Stichworte ----------
+// ---------- Spracheingabe (Stichworte beim Anbieten, Antworten auf Nachrichten) ----------
 // Aufnahme → Google schreibt ab (zuverlässig auf iPhone und Android, beliebig oft hintereinander)
-var sprache = { laeuft: false, schreibt: false, stopp: null };
+var sprache = { laeuft: false, schreibt: false, stopp: null, knopf: 'a-sprechen', status: 'a-sprech-status', ruhe: '🎤 Sprechen' };
 function sprachStatus(text) {
-  const st = document.getElementById('a-sprech-status'), kn = document.getElementById('a-sprechen');
+  const st = document.getElementById(sprache.status), kn = document.getElementById(sprache.knopf);
   if (st && text !== undefined) st.textContent = text;
-  if (kn) { kn.textContent = sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : '🎤 Sprechen'; kn.classList.toggle('an', sprache.laeuft); kn.disabled = sprache.schreibt; }
+  if (kn) { kn.textContent = sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : sprache.ruhe; kn.classList.toggle('an', sprache.laeuft); kn.disabled = sprache.schreibt; }
 }
 function textAnhaengen(A, neu) {
   neu = String(neu || '').trim(); if (!neu) return;
@@ -1273,11 +1303,17 @@ function textAnhaengen(A, neu) {
   if (el) el.value = A.angaben;
 }
 function sprechenUmschalten(A) {
-  if (sprache.schreibt) return;
-  if (sprache.laeuft) { if (sprache.stopp) sprache.stopp(); return; }
-  aufnehmen(A);
+  sprachKnopf({ knopf: 'a-sprechen', status: 'a-sprech-status', ruhe: '🎤 Sprechen', zweck: 'Stichworte', demo: 'Demo: Bluetooth-Kopfhörer, schwarz, 5 Stück',
+    fertig: text => { textAnhaengen(A, text); sprachStatus('✓ Übernommen – nochmal 🎤 tippen für mehr'); } });
 }
-async function aufnehmen(A) {
+// Ein Knopf zum Starten/Beenden. o.fertig(text) bekommt den abgeschriebenen Text (darf async sein).
+function sprachKnopf(o) {
+  if (sprache.schreibt) return;
+  if (sprache.laeuft) { if (sprache.knopf === o.knopf && sprache.stopp) sprache.stopp(); return; }
+  Object.assign(sprache, { knopf: o.knopf, status: o.status, ruhe: o.ruhe });
+  aufnehmen(o);
+}
+async function aufnehmen(o) {
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') return toast('Dieses Handy kann hier nicht aufnehmen – bitte das 🎤 der Tastatur nutzen');
   if (live() && kiBilderOk === false) return toast('Für die Spracheingabe fehlt der Google-Schlüssel bei Cloudflare');
   let strom;
@@ -1300,16 +1336,15 @@ async function aufnehmen(A) {
     sprache.schreibt = true; sprachStatus('Google schreibt ab …');
     try {
       let text;
-      if (!live()) { await new Promise(r => setTimeout(r, 600)); text = 'Demo: Bluetooth-Kopfhörer, schwarz, 5 Stück'; }
+      if (!live()) { await new Promise(r => setTimeout(r, 600)); text = o.demo || 'Demo-Text'; }
       else {
         const b64 = await new Promise((ok, f) => { const l = new FileReader(); l.onload = () => ok(String(l.result).split(',')[1]); l.onerror = f; l.readAsDataURL(blob); });
-        text = (await api('/api/sprache', { b64, typ: blob.type })).text;
+        text = (await api('/api/sprache', { b64, typ: blob.type, zweck: o.zweck })).text;
       }
-      sprache.schreibt = false;
-      if (!text) return sprachStatus('Nichts verstanden – bitte nochmal');
-      textAnhaengen(A, text);
-      sprachStatus('✓ Übernommen – nochmal 🎤 tippen für mehr');
-    } catch (e) { sprache.schreibt = false; sprachStatus(''); toast('Nicht abgeschrieben: ' + e.message); }
+      if (!text) { sprache.schreibt = false; return sprachStatus('Nichts verstanden – bitte nochmal'); }
+      await o.fertig(text);
+    } catch (e) { sprachStatus(''); toast('Nicht geklappt: ' + e.message); }
+    sprache.schreibt = false; sprachStatus();
   };
   rec.ondataavailable = e => { if (e.data && e.data.size) teile.push(e.data); };
   rec.onstop = fertig;
@@ -1510,7 +1545,8 @@ function nachrichtDetail(nid) {
     ${n.angebot ? angebotKarte(n) : ''}
     <div class="karte"${n.angebot ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
-      <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div>
+      <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><div class="zeile" style="gap:6px"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div></div>
+      <p class="hinweis" id="ki-diktat-status" style="margin:2px 0 6px">🎤 Sag, was du antworten willst – z. B. „Bedank dich, schreib dass es morgen rausgeht“. Claude schreibt die Nachricht daraus.</p>
       <textarea id="antwort" placeholder="Antwort schreiben oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || n.kiEntwurf || '')}</textarea>
       ${!n.entwurf && n.kiEntwurf ? '<p class="hinweis" style="margin:4px 0 0">✨ Von der KI vorbereitet – bitte prüfen, dann senden.</p>' : ''}
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
@@ -1519,22 +1555,34 @@ function nachrichtDetail(nid) {
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
-  // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – gesendet wird nur nach deiner Bestätigung
+  // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – optional nach deiner (diktierten) Vorgabe. Gesendet wird nur nach deiner Bestätigung.
+  const kiAntwort = async (anweisung) => {
+    const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
+      .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
+    const bisher = anweisung && ta.value.trim() ? ta.value.trim().slice(0, 3000) : '';
+    return live()
+      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
+      : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! ${anweisung ? '[Demo – deine Vorgabe: „' + anweisung + '“]' : '[Demo: Hier steht im Live-Modus der KI-Vorschlag.]'}\n\n${S.einst.signatur || 'Viele Grüße'}`;
+  };
   document.getElementById('ki-vorschlag').onclick = async ev => {
     const k = ev.currentTarget;
     if (ta.value.trim() && !confirm('Deinen bisherigen Text durch den KI-Vorschlag ersetzen?')) return;
     k.disabled = true; k.textContent = '✨ Schreibt …'; ta.classList.add('ki-laedt');
     try {
-      const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
-        .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
-      const text = live()
-        ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
-        : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! [Demo: Hier steht im Live-Modus der KI-Vorschlag.]\n\n${S.einst.signatur || 'Viele Grüße'}`;
-      ta.value = n.entwurf = text; speichern(); ta.focus();
+      ta.value = n.entwurf = await kiAntwort(''); speichern(); ta.focus();
       toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
     } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
   };
+  document.getElementById('ki-diktat').onclick = () => sprachKnopf({ knopf: 'ki-diktat', status: 'ki-diktat-status', ruhe: '🎤 Diktieren', zweck: 'Nachricht',
+    demo: 'Bedank dich und schreib, dass der Artikel morgen verschickt wird',
+    fertig: async anweisung => {
+      sprachStatus(`Du: „${anweisung}“ – Claude schreibt …`); ta.classList.add('ki-laedt');
+      try {
+        ta.value = n.entwurf = await kiAntwort(anweisung); speichern();
+        sprachStatus(`✓ Nach deiner Vorgabe geschrieben: „${anweisung}“ – bitte prüfen. Für Änderungen nochmal 🎤 (z. B. „kürzer“).`);
+      } finally { ta.classList.remove('ki-laedt'); }
+    } });
   const sendenKnopf = document.getElementById('senden');
   if (sendenKnopf) sendenKnopf.onclick = () => {
     const text = ta.value.trim();
@@ -1653,6 +1701,7 @@ function einstellungen() {
         <p class="hinweis" style="margin:0 0 10px">Seit ${new Date(g.seit).toLocaleDateString('de-DE')} verbraucht: ca. ${euro(g.verbraucht)} · ${g.bilder} KI-Bild${g.bilder === 1 ? '' : 'er'} · ${g.sprache} Diktat${g.sprache === 1 ? '' : 'e'}</p>` : '<p class="hinweis" style="margin-top:0">Trag ein, wie viel Guthaben du bei Google hast. Die App zieht dann die ungefähren Kosten jedes KI-Bilds und Diktats ab.</p>'}
       <label for="e-g-betrag" style="margin-top:0">Guthaben laut Google (nach dem Aufladen neu eintragen)</label>
       <div class="zeile" style="gap:8px"><div class="mit-einheit" style="max-width:160px"><input id="e-g-betrag" type="number" min="0" step="0.01" inputmode="decimal" placeholder="z. B. 20"><span>€</span></div><button class="btn klein" id="e-g-speichern">Speichern</button></div>
+      ${verbrauchListe()}
       <a class="btn ghost klein" href="https://aistudio.google.com/" target="_blank" rel="noopener" style="margin-top:10px;display:inline-block">Echten Stand bei Google ansehen ↗</a>
       <p class="hinweis" style="margin:6px 0 0">Dort: Konto-Menü oder „Abrechnung“. Die Anzeige hier ist eine Schätzung – Google verrät den Kontostand der App nicht.</p>
     </div>`; })()}
