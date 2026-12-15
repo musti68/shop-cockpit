@@ -213,7 +213,7 @@ function balkenMitAchse(werte, tipp, sicht = werte.length) {
     const breite = n > sicht ? (sicht > 14 ? `width:max(${n / sicht * 100}%, ${n * 22}px)` : `width:${n / sicht * 100}%`) : sicht > 14 ? `width:${n * 22}px` : '';
     // Datum unter den Balken, von heute aus zurückgezählt: bei 7 Tagen jeder Tag, bei 14 jeder 2., sonst jede Woche
     const schritt = sicht <= 7 ? 1 : sicht <= 14 ? 2 : 7;
-    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : (n - 1 - i) % schritt === 0 && i < n - schritt ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : (n - 1 - i) % schritt === 0 && i < n - schritt && !(seitenweise && schritt > 1 && (i + 1) % sicht === 0) ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
     return `<div class="diagramm scroll-diagramm">
     <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
     <div class="balken-scroll${wischbar ? ' wischbar' : ''}${seitenweise ? ' seitenweise' : ''}"><div class="balken-innen" style="${breite}">
