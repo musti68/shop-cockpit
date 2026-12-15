@@ -916,7 +916,7 @@ async function bilderLaden() {
     }
   } catch (e) { console.warn('Fotos nicht geladen', e); }
 }
-let richtlinien = null;
+let richtlinien = null, richtlinienLeer = null; // Leer-Ergebnis nur zum Anzeigen (wird nicht gemerkt)
 let beschrOffen = false, katSuche = false; // nur im Speicher: aufgeklappte Felder beim Anbieten
 function leeresAngebot() {
   return { angaben: '', zustand: '1000', preis: '', menge: 1, sku: '', plz: S.einst.plz || (S.angebot && S.angebot.plz) || '', titel: '', beschreibung: '',
@@ -961,7 +961,13 @@ async function richtlinienLaden() {
     versand: [{ id: 'd1', name: 'DHL Paket (Demo)', standard: true }, { id: 'd2', name: 'Warensendung (Demo)', standard: false }],
     ruecknahme: [{ id: 'd3', name: '30 Tage Rücknahme (Demo)', standard: true }],
     zahlung: [{ id: 'd4', name: 'eBay-Zahlungsabwicklung (Demo)', standard: true }] };
-  else richtlinien = await api('/api/richtlinien');
+  else {
+    const r = await api('/api/richtlinien');
+    // Leer = nicht merken, damit „Neu laden“ wirklich neu bei eBay fragt
+    if (!(r.versand.length && r.ruecknahme.length && r.zahlung.length)) { richtlinien = null; richtlinienLeer = r; return r; }
+    richtlinienLeer = null;
+    richtlinien = r;
+  }
   return richtlinien;
 }
 
@@ -970,7 +976,7 @@ function anbieten() {
   if (!S.angebot) S.angebot = leeresAngebot();
   const A = S.angebot;
   if (S.einst.plz) A.plz = S.einst.plz; // PLZ aus den Einstellungen gilt für alle Artikel
-  const R = richtlinien;
+  const R = richtlinien || richtlinienLeer;
   const opt = (liste, gewaehlt) => liste.map(p => `<option value="${esc(p.id)}" ${p.id === gewaehlt ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Artikel anbieten</h2><button class="btn ghost klein" id="a-neu">Neu anfangen</button></div>
@@ -1027,7 +1033,7 @@ function anbieten() {
         <div><label for="a-versand">Versand</label><select id="a-versand">${opt(R.versand, A.versand)}</select></div>
         <div><label for="a-rueck">Rücknahme</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div>
         <div><label for="a-zahl">Zahlung</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div></div>`
-        : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und hier neu laden.</p>')
+        : '<p class="hinweis">Bei eBay sind noch keine Geschäftsrichtlinien (Versand, Rücknahme, Zahlung) angelegt. Bitte bei eBay unter „Mein eBay → Konto → Geschäftsrichtlinien“ anlegen und dann neu laden.</p><button class="btn ghost klein" id="a-r-neu">🔄 Neu laden</button>')
         : '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>'}
       <p class="hinweis" style="margin:10px 0 0">📍 Artikelstandort: PLZ <b>${esc(A.plz || '–')}</b> (ändern unter Einstellungen)</p>
     </div>
@@ -1039,6 +1045,7 @@ function anbieten() {
       <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn gruen" id="a-einstellen">Bei eBay einstellen …</button></div>
     </div>`;
   anbietenVerbinden();
+  const rn = document.getElementById('a-r-neu'); if (rn) rn.onclick = () => { richtlinienLeer = null; anbieten(); };
   if (!R) richtlinienLaden().then(r => {
     if (!A.versand) A.versand = (r.versand.find(p => p.standard) || r.versand[0] || {}).id || '';
     if (!A.ruecknahme) A.ruecknahme = (r.ruecknahme.find(p => p.standard) || r.ruecknahme[0] || {}).id || '';

@@ -1023,14 +1023,17 @@ async function holeArtikelfragen(token) {
 async function trading(token, aufruf, inhalt, authNAuth = false) {
   const kopf = { 'X-EBAY-API-CALL-NAME': aufruf, 'X-EBAY-API-SITEID': SITE_ID, 'X-EBAY-API-COMPATIBILITY-LEVEL': '1193', 'Content-Type': 'text/xml' };
   if (!authNAuth) kopf['X-EBAY-API-IAF-TOKEN'] = token;
-  const r = await fetch(EBAY + '/ws/api.dll', {
-    method: 'POST',
-    headers: kopf,
-    body: `<?xml version="1.0" encoding="utf-8"?><${aufruf}Request xmlns="urn:ebay:apis:eBLBaseComponents">${authNAuth ? `<RequesterCredentials><eBayAuthToken>${x(token)}</eBayAuthToken></RequesterCredentials>` : ''}${inhalt}</${aufruf}Request>`,
-  });
-  const xml = await r.text();
-  if (wert(xml, 'Ack') === 'Failure') throw new Error(`eBay (${aufruf}): ` + fehlerText(xml));
-  return xml;
+  const body = `<?xml version="1.0" encoding="utf-8"?><${aufruf}Request xmlns="urn:ebay:apis:eBLBaseComponents">${authNAuth ? `<RequesterCredentials><eBayAuthToken>${x(token)}</eBayAuthToken></RequesterCredentials>` : ''}${inhalt}</${aufruf}Request>`;
+  // eBay antwortet gelegentlich leer oder mit einer Fehlerseite → einmal kurz warten und neu versuchen
+  for (let versuch = 1; ; versuch++) {
+    const r = await fetch(EBAY + '/ws/api.dll', { method: 'POST', headers: kopf, body });
+    const xml = await r.text();
+    const ack = wert(xml, 'Ack');
+    if (ack === 'Failure') throw new Error(`eBay (${aufruf}): ` + fehlerText(xml));
+    if (ack) return xml;
+    if (versuch >= 2) throw new Error(`eBay (${aufruf}) antwortet nicht richtig – bitte gleich nochmal versuchen. ${ebayRoh(r, xml)}`);
+    await new Promise(res => setTimeout(res, 1200));
+  }
 }
 
 // ---------- Artikel einstellen ----------
@@ -1098,15 +1101,19 @@ async function bildHochladen(token, b64, typ) {
   const form = new FormData();
   form.append('XML Payload', `<?xml version="1.0" encoding="utf-8"?><UploadSiteHostedPicturesRequest xmlns="urn:ebay:apis:eBLBaseComponents"><PictureName>foto</PictureName><PictureSet>Supersize</PictureSet></UploadSiteHostedPicturesRequest>`);
   form.append('bild', new Blob([daten], { type: typ || 'image/jpeg' }), 'foto.jpg');
-  const r = await fetch(EBAY + '/ws/api.dll', {
-    method: 'POST',
-    headers: { 'X-EBAY-API-CALL-NAME': 'UploadSiteHostedPictures', 'X-EBAY-API-SITEID': SITE_ID, 'X-EBAY-API-COMPATIBILITY-LEVEL': '1193', 'X-EBAY-API-IAF-TOKEN': token },
-    body: form,
-  });
-  const xml = await r.text();
-  if (wert(xml, 'Ack') === 'Failure') throw new Error('eBay-Foto: ' + fehlerText(xml));
-  const url = wert(teil(xml, 'SiteHostedPictureDetails'), 'FullURL');
-  if (!url) throw new Error('eBay-Foto: keine Adresse erhalten');
+  let xml = '', url = '';
+  for (let versuch = 1; versuch <= 2 && !url; versuch++) {
+    if (versuch > 1) await new Promise(res => setTimeout(res, 1500));
+    const r = await fetch(EBAY + '/ws/api.dll', {
+      method: 'POST',
+      headers: { 'X-EBAY-API-CALL-NAME': 'UploadSiteHostedPictures', 'X-EBAY-API-SITEID': SITE_ID, 'X-EBAY-API-COMPATIBILITY-LEVEL': '1193', 'X-EBAY-API-IAF-TOKEN': token },
+      body: form,
+    });
+    xml = await r.text();
+    if (wert(xml, 'Ack') === 'Failure') throw new Error('eBay-Foto: ' + fehlerText(xml));
+    url = wert(teil(xml, 'SiteHostedPictureDetails'), 'FullURL');
+    if (!url && versuch === 2) throw new Error('eBay-Foto: keine Adresse erhalten – bitte gleich nochmal versuchen. ' + ebayRoh(r, xml));
+  }
   return entx(url);
 }
 
@@ -1388,6 +1395,11 @@ async function kiMerkmale(env, b) {
 }
 
 // Alle Fehlermeldungen einer eBay-Antwort zusammenfassen
+// Kurzer Auszug einer unerwarteten eBay-Antwort (zur Fehlersuche, ohne Schlüssel)
+function ebayRoh(r, text) {
+  const kurz = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return `(eBay: HTTP ${r.status}${kurz ? ' – ' + kurz : ', leere Antwort'})`;
+}
 function fehlerText(xml) {
   const l = alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') !== 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean);
   return [...new Set(l)].join(' · ') || 'unbekannter Fehler';
