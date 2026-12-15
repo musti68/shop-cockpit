@@ -1243,9 +1243,22 @@ ${b.art === 'werbung' ? 'This image is an advertising graphic with German text: 
     if (!bild) throw new Error(j.candidates?.[0]?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason ? 'Google hat dieses Bild abgelehnt – andere Szene versuchen.' : 'Google hat kein Bild geliefert – bitte nochmal versuchen.');
     bildModell = m;
     const d = bild.inlineData || bild.inline_data;
-    return { b64: d.data, typ: d.mimeType || d.mime_type || 'image/png', modell: m };
+    return { b64: d.data, typ: d.mimeType || d.mime_type || 'image/png', modell: m, googleKosten: googleKosten(m, j.usageMetadata) || 0.04, googleArt: 'bild' };
   }
   throw new Error('Kein passendes Google-Bildmodell gefunden (' + letzter + ')');
+}
+
+// Ungefähre Google-Kosten eines Aufrufs in Euro – aus den Token-Zahlen, die Google bei jeder Antwort mitschickt.
+// Preise sind Schätzwerte (US-$ je 1 Mio. Token); Google zeigt keinen Kontostand per Schnittstelle an.
+function googleKosten(modell, u) {
+  if (!u) return 0;
+  const bild = /image|banana/i.test(modell), neu = /gemini-3|banana-3/i.test(modell);
+  const preis = bild ? { ein: 0.5, audio: 1, aus: 3, bildAus: neu ? 60 : 30 } : { ein: neu ? 0.5 : 0.3, audio: 1, aus: neu ? 3 : 2.5, bildAus: 30 };
+  const nach = (liste, art) => (liste || []).filter(d => d.modality === art).reduce((n, d) => n + (d.tokenCount || 0), 0);
+  const ein = u.promptTokenCount || 0, einAudio = nach(u.promptTokensDetails, 'AUDIO');
+  const aus = (u.candidatesTokenCount || 0) + (u.thoughtsTokenCount || 0), ausBild = nach(u.candidatesTokensDetails, 'IMAGE');
+  const usd = ((ein - einAudio) * preis.ein + einAudio * preis.audio + (aus - ausBild) * preis.aus + ausBild * preis.bildAus) / 1e6;
+  return Math.round(usd * 0.95 * 10000) / 10000; // grob in Euro
 }
 
 // Google-Fehler in verständliches Deutsch übersetzen
@@ -1276,7 +1289,7 @@ async function spracheZuText(env, b) {
     if (r.status === 429 && !/prepayment|credits|billing/i.test(j.error?.message || '')) throw new Error('Google: zu viele Anfragen gerade – bitte gleich nochmal.');
     if (!r.ok) throw googleFehler(r.status, j);
     const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
-    return { text: text.slice(0, 3000) };
+    return { text: text.slice(0, 3000), googleKosten: googleKosten(m, j.usageMetadata), googleArt: 'sprache' };
   }
   throw new Error('Kein passendes Google-Modell für Sprache gefunden (' + letzter + ')');
 }

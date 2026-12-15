@@ -57,12 +57,29 @@ function laden() {
 }
 function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); }
 
+// ---------- Google-Guthaben (geschätzt): Betrag selbst eintragen, App zieht die Kosten jedes KI-Bilds/Diktats ab ----------
+const GUTHABEN_WARNUNG = 2;
+function guthaben() { if (!S.einst.google) S.einst.google = { betrag: null, seit: null, verbraucht: 0, bilder: 0, sprache: 0, leer: false }; return S.einst.google; }
+function googleVerbrauch(betrag, art) {
+  const g = guthaben(), vorher = guthabenRest(); g.verbraucht = Math.round((g.verbraucht + betrag) * 10000) / 10000;
+  if (art === 'bild') g.bilder++; else if (art === 'sprache') g.sprache++;
+  g.leer = false; speichern();
+  const r = guthabenRest();
+  if (vorher != null && vorher >= GUTHABEN_WARNUNG && r < GUTHABEN_WARNUNG) setTimeout(() => toast(`⚠️ Google-Guthaben fast leer: noch ca. ${euro(r)} – bitte bald aufladen`), 1500);
+}
+function guthabenRest() { const g = guthaben(); return g.betrag == null ? null : (g.leer ? 0 : Math.max(0, g.betrag - g.verbraucht)); }
+function guthabenSetzen(betrag) { Object.assign(guthaben(), { betrag, seit: new Date().toISOString(), verbraucht: 0, bilder: 0, sprache: 0, leer: false }); speichern(); }
+
 // ---------- Verbindung zum Worker (Live-Modus) ----------
 async function api(pfad, body) {
   const url = workerAdresse() + pfad;
   const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-App-Key': S.einst.appSchluessel }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.fehler || ('Fehler ' + r.status));
+  if (!r.ok) {
+    if (/Google-Guthaben ist aufgebraucht/.test(j.fehler || '')) { guthaben().leer = true; speichern(); }
+    throw new Error(j.fehler || ('Fehler ' + r.status));
+  }
+  if (j.googleKosten > 0) googleVerbrauch(j.googleKosten, j.googleArt);
   return j;
 }
 const live = () => S.einst.modus === 'live';
@@ -311,6 +328,8 @@ function uebersicht() {
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       <button class="kachel ${niedrig().length ? 'warn' : ''}" data-detail="bestand"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
+      ${(() => { const r = guthabenRest(), g = guthaben(); if (!live() && r == null) return ''; const knapp = g.leer || (r != null && r < GUTHABEN_WARNUNG);
+        return `<button class="kachel ${knapp ? 'warn' : ''}" id="g-kachel"><div class="lbl">Google-Guthaben</div><div class="wert">${g.leer ? 'leer' : r == null ? '?' : 'ca. ' + euro(r)}</div><div class="lbl">${g.leer ? 'bitte aufladen' : r == null ? 'antippen zum Eintragen' : 'für KI-Bilder & Sprache'}</div></button>`; })()}
       <button class="kachel" data-detail="versendet"><div class="lbl">Versendet</div><div class="wert">${S.daten.verkaeufe.filter(v => v.status === 'versendet').length}</div><div class="lbl">letzte 30 Tage</div></button>
     </div>
     ${zuVersenden.length ? `<div class="karte"><h3>📦 Zu versenden (${zuVersenden.length})</h3><table>
@@ -334,6 +353,7 @@ function uebersicht() {
       <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
+  const gk = document.getElementById('g-kachel'); if (gk) gk.onclick = () => { tab = 'einstellungen'; zeichnen(); document.getElementById('e-google')?.scrollIntoView({ block: 'center' }); };
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => {
     if (b.dataset.detail === 'gewinn') gewinnTage = b.dataset.jahr ? 'jahr' : 30;
     offenesDetail = b.dataset.detail; zeichnen(); window.scrollTo(0, 0);
@@ -1627,6 +1647,15 @@ function einstellungen() {
       <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
+    ${(() => { const g = guthaben(), r = guthabenRest(); return `<div class="karte" id="e-google"><h3>💳 Google-Guthaben (KI-Bilder &amp; Sprache)</h3>
+      ${g.leer ? '<p class="hinweis" style="background:#fee2e2;color:#991b1b;padding:8px 10px;border-radius:8px;margin-top:0">Google meldet: Guthaben aufgebraucht. Bitte aufladen und den neuen Betrag hier eintragen.</p>' : ''}
+      ${g.betrag != null ? `<p style="margin:0 0 6px">Noch ca. <b style="font-size:20px">${euro(r)}</b> von ${euro(g.betrag)}</p>
+        <p class="hinweis" style="margin:0 0 10px">Seit ${new Date(g.seit).toLocaleDateString('de-DE')} verbraucht: ca. ${euro(g.verbraucht)} · ${g.bilder} KI-Bild${g.bilder === 1 ? '' : 'er'} · ${g.sprache} Diktat${g.sprache === 1 ? '' : 'e'}</p>` : '<p class="hinweis" style="margin-top:0">Trag ein, wie viel Guthaben du bei Google hast. Die App zieht dann die ungefähren Kosten jedes KI-Bilds und Diktats ab.</p>'}
+      <label for="e-g-betrag" style="margin-top:0">Guthaben laut Google (nach dem Aufladen neu eintragen)</label>
+      <div class="zeile" style="gap:8px"><div class="mit-einheit" style="max-width:160px"><input id="e-g-betrag" type="number" min="0" step="0.01" inputmode="decimal" placeholder="z. B. 20"><span>€</span></div><button class="btn klein" id="e-g-speichern">Speichern</button></div>
+      <a class="btn ghost klein" href="https://aistudio.google.com/" target="_blank" rel="noopener" style="margin-top:10px;display:inline-block">Echten Stand bei Google ansehen ↗</a>
+      <p class="hinweis" style="margin:6px 0 0">Dort: Konto-Menü oder „Abrechnung“. Die Anzeige hier ist eine Schätzung – Google verrät den Kontostand der App nicht.</p>
+    </div>`; })()}
     <div class="karte"><h3>📍 Artikelstandort</h3>
       <label for="e-plz" style="margin-top:0">PLZ, wo deine Artikel liegen (gilt für alle neuen Angebote)</label>
       <input id="e-plz" inputmode="numeric" maxlength="5" value="${esc(e.plz || '')}" placeholder="${STANDARD_PLZ}" style="max-width:160px">
@@ -1648,6 +1677,11 @@ function einstellungen() {
   });
   m.onchange = () => { sp('modus', m.value); richtlinien = null; lf.classList.toggle('hidden', m.value !== 'live'); S.gesehen = null; S.neu = []; if (m.value === 'demo') { S.daten = demoDaten(); pruefeBestellungen(); } speichern(); zeichnenKopf(); };
   document.getElementById('e-marke').oninput = ev => sp('marke', ev.target.value);
+  document.getElementById('e-g-speichern').onclick = () => {
+    const v = Math.round(parseFloat(String(document.getElementById('e-g-betrag').value).replace(',', '.')) * 100) / 100;
+    if (!(v >= 0)) return toast('Bitte einen Betrag eingeben, z. B. 20');
+    guthabenSetzen(v); toast('✓ Google-Guthaben ' + euro(v) + ' gespeichert'); zeichnen();
+  };
   document.getElementById('e-plz').onchange = ev => { const v = ev.target.value.trim(); if (!/^\d{5}$/.test(v)) { ev.target.value = e.plz || ''; return toast('Bitte eine 5-stellige PLZ eingeben'); } sp('plz', v); if (S.angebot) S.angebot.plz = v; toast('✓ PLZ ' + v + ' gespeichert'); };
   $inhalt.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { sp('stil', b.dataset.stil); $inhalt.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); });
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
