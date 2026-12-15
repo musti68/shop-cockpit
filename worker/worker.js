@@ -1236,8 +1236,8 @@ ${b.art === 'werbung' ? 'This image is an advertising graphic with German text: 
     const j = await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 400 && /model/i.test(j.error?.message || '') && /not found|unsupported|not supported/i.test(j.error?.message || ''))) { letzter = j.error?.message || '404'; continue; }
     if (r.status === 429 && /free_tier|limit: 0/i.test(j.error?.message || '')) throw new Error('Bei Google ist noch kein Zahlungsmittel hinterlegt – Bilder gibt es nur im bezahlten Tarif (aistudio.google.com → Abrechnung einrichten).');
-    if (r.status === 429) throw new Error('Google: zu viele Anfragen gerade – bitte in 1 Minute nochmal.');
-    if (!r.ok) throw new Error('Google: ' + String(j.error?.message || r.status).split('\n')[0].slice(0, 200));
+    if (r.status === 429 && !/prepayment|credits|billing/i.test(j.error?.message || '')) throw new Error('Google: zu viele Anfragen gerade – bitte in 1 Minute nochmal.');
+    if (!r.ok) throw googleFehler(r.status, j);
     const teile = j.candidates?.[0]?.content?.parts || [];
     const bild = teile.find(p => (p.inlineData || p.inline_data)?.data);
     if (!bild) throw new Error(j.candidates?.[0]?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason ? 'Google hat dieses Bild abgelehnt – andere Szene versuchen.' : 'Google hat kein Bild geliefert – bitte nochmal versuchen.');
@@ -1246,6 +1246,14 @@ ${b.art === 'werbung' ? 'This image is an advertising graphic with German text: 
     return { b64: d.data, typ: d.mimeType || d.mime_type || 'image/png', modell: m };
   }
   throw new Error('Kein passendes Google-Bildmodell gefunden (' + letzter + ')');
+}
+
+// Google-Fehler in verständliches Deutsch übersetzen
+function googleFehler(status, j) {
+  const m = String(j?.error?.message || status);
+  if (/prepayment|credits are depleted|billing|insufficient.*(balance|funds)/i.test(m)) return new Error('Dein Google-Guthaben ist aufgebraucht – bitte bei aistudio.google.com unter „Abrechnung“ aufladen (am besten automatisches Aufladen einschalten).');
+  if (/API key not valid|API_KEY_INVALID|permission denied/i.test(m)) return new Error('Der Google-Schlüssel (GEMINI_API_KEY) bei Cloudflare ist ungültig – bitte einen neuen eintragen.');
+  return new Error('Google: ' + m.split('\n')[0].slice(0, 200));
 }
 
 // ---------- Sprache → Text (Google Gemini): Sprachaufnahme aus der App abschreiben ----------
@@ -1265,8 +1273,8 @@ async function spracheZuText(env, b) {
     });
     const j = await r.json().catch(() => ({}));
     if (r.status === 404 || (r.status === 400 && /model/i.test(j.error?.message || '') && /not found|unsupported|not supported/i.test(j.error?.message || ''))) { letzter = j.error?.message || '404'; continue; }
-    if (r.status === 429) throw new Error('Google: zu viele Anfragen gerade – bitte gleich nochmal.');
-    if (!r.ok) throw new Error('Google: ' + String(j.error?.message || r.status).split('\n')[0].slice(0, 200));
+    if (r.status === 429 && !/prepayment|credits|billing/i.test(j.error?.message || '')) throw new Error('Google: zu viele Anfragen gerade – bitte gleich nochmal.');
+    if (!r.ok) throw googleFehler(r.status, j);
     const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
     return { text: text.slice(0, 3000) };
   }
