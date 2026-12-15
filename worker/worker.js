@@ -275,6 +275,11 @@ export default {
         return json({ merkmale: await holeMerkmale(await zugang(env), String(b.kategorie || '')) });
       }
       if (url.pathname === '/api/richtlinien') return json(await holeRichtlinien(await zugang(env), env));
+      if (url.pathname === '/api/vorlage' && req.method === 'POST') {
+        const b = await req.json();
+        if (!/^\d+$/.test(String(b.itemId || ''))) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
+        return json(await artikelVorlage(await zugang(env), String(b.itemId), b.fotos !== false));
+      }
       if (url.pathname === '/api/versandarten') return json(await versandarten(await zugang(env), env));
       if (url.pathname === '/api/bild' && req.method === 'POST') {
         const b = await req.json();
@@ -639,6 +644,38 @@ async function preiseLaden(token, itemId) {
       werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), wert: entx(wert(n, 'Value')) })) };
   });
   return { itemId, preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
+}
+
+// Eingestellten Artikel als Vorlage für ein neues Angebot laden (Titel, Beschreibung, Kategorie, Merkmale, Preis, Varianten, Fotos)
+async function artikelVorlage(token, itemId, mitFotos) {
+  const xml = await trading(token, 'GetItem', `<ItemID>${x(itemId)}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics><IncludeVariations>true</IncludeVariations>`);
+  const item = teil(xml, 'Item');
+  const nv = t => alle(t, 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), wert: alle(n, 'Value').map(entx).join(', ') })).filter(m => m.name);
+  const varXml = teil(item, 'Variations');
+  const varNamen = nv(teil(varXml, 'VariationSpecificsSet')).map(m => m.name).slice(0, 2);
+  const varianten = alle(varXml, 'Variation').map(v => {
+    const spez = nv(teil(v, 'VariationSpecifics')), menge = Number(wert(v, 'Quantity') || 0), verkauft = Number(wert(teil(v, 'SellingStatus'), 'QuantitySold') || 0);
+    return { werte: varNamen.map(n => (spez.find(s => s.name === n) || {}).wert || ''), preis: Number(wert(v, 'StartPrice') || 0), menge: Math.max(0, menge - verkauft), sku: entx(wert(v, 'SKU')) };
+  });
+  const menge = Number(wert(item, 'Quantity') || 0) - Number(wert(teil(item, 'SellingStatus'), 'QuantitySold') || 0);
+  const urls = alle(teil(item, 'PictureDetails'), 'PictureURL').map(entx).slice(0, 12);
+  // Fotos als Daten mitschicken, damit sie in der App wie eigene Fotos funktionieren (auch für KI-Bilder)
+  const fotos = [];
+  if (mitFotos) for (const u of urls) {
+    try {
+      const r = await fetch(u); if (!r.ok) continue;
+      const typ = r.headers.get('Content-Type') || 'image/jpeg', buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length > 4e6) continue;
+      let bin = ''; for (let i = 0; i < buf.length; i += 32768) bin += String.fromCharCode(...buf.subarray(i, i + 32768));
+      fotos.push({ b64: btoa(bin), typ: typ.split(';')[0] });
+    } catch {}
+  }
+  return {
+    titel: entx(wert(item, 'Title')), beschreibung: entx(teil(item, 'Description')),
+    kategorie: { id: wert(teil(item, 'PrimaryCategory'), 'CategoryID'), name: entx(wert(teil(item, 'PrimaryCategory'), 'CategoryName')) },
+    zustand: wert(item, 'ConditionID'), preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), menge: Math.max(1, menge || 1),
+    sku: entx(wert(item, 'SKU')), merkmale: nv(teil(item, 'ItemSpecifics')), varNamen, varianten, fotos, fotoAnzahl: urls.length,
+  };
 }
 
 // Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),

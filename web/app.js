@@ -650,6 +650,39 @@ function bestandDetail() {
   document.getElementById('zum-bestand').onclick = () => { offenesDetail = null; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
 }
 
+// Eingestellten Artikel als Vorlage: neues Angebot mit Titel, Beschreibung, Kategorie, Merkmalen, Preis, Varianten (und Fotos)
+async function alsVorlage(aid) {
+  const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
+  const offen = S.angebot && (S.angebot.titel || angebotBilder.length);
+  dialog(`<h3>📋 Als Vorlage nehmen</h3><p class="hinweis" style="margin-top:0">${esc(a.titel)}</p>
+    <p>Ein <b>neues Angebot</b> wird mit Titel, Beschreibung, Kategorie, Merkmalen, Preis und Varianten vorbereitet. Du änderst nur, was anders ist. Bei eBay wird erst etwas eingestellt, wenn du es bestätigst.</p>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="fotos" checked style="width:auto"> Fotos mitnehmen</label>
+    ${offen ? '<p class="hinweis" style="color:var(--rot)">Achtung: Dein angefangenes Angebot wird dabei ersetzt.</p>' : ''}
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Vorlage laden</button></div>`,
+  async f => {
+    toast('Lade Artikel von eBay …');
+    let v;
+    try {
+      v = live() ? await api('/api/vorlage', { itemId: a.id, fotos: !!f.fotos })
+        : { titel: a.titel, beschreibung: '<p>' + esc(a.titel) + '</p>', kategorie: { id: '', name: '' }, zustand: '1000', preis: a.preis, menge: 1, sku: '', merkmale: [], varNamen: [], varianten: [], fotos: [] };
+    } catch (e) { return toast('Vorlage nicht geladen: ' + e.message); }
+    const A = leeresAngebot();
+    Object.assign(A, { titel: v.titel || '', beschreibung: htmlSauber(v.beschreibung || ''), kategorie: v.kategorie?.id || '', kategorien: v.kategorie?.id ? [v.kategorie] : [],
+      zustand: v.zustand || '1000', preis: v.preis ? String(v.preis) : '', menge: 1, kiMerkmale: v.merkmale || [], merkmale: [], angaben: v.titel || '' });
+    if ((v.varianten || []).length > 1 && v.varNamen?.length) {
+      const liste = v.varianten.map(z => ({ w0: z.werte[0] || '', w1: z.werte[1] || '', preis: String(z.preis || v.preis || ''), menge: String(z.menge || 1), sku: '', aus: false }));
+      A.varianten = { an: true, namen: [v.varNamen[0], v.varNamen[1] || ''], liste, fotos: {} };
+      A.varianten.werte = [0, 1].map(i => [...new Set(liste.map(z => String(i ? z.w1 : z.w0).trim()).filter(Boolean))]);
+    }
+    S.angebot = A; autoStand = null;
+    angebotBilder = (v.fotos || []).map(b => ({ b64: b.b64, typ: b.typ, vorschau: `data:${b.typ};base64,${b.b64}`, ebayUrl: null }));
+    speichern(); bilderMerken();
+    offenesDetail = null; tab = 'anbieten'; zeichnen(); window.scrollTo(0, 0);
+    if (A.kategorie) merkmaleLaden().then(() => { if (tab === 'anbieten') anbieten(); }).catch(() => {});
+    toast(`Vorlage geladen${v.fotos?.length ? ` mit ${v.fotos.length} Foto${v.fotos.length === 1 ? '' : 's'}` : ''} – bitte anpassen`);
+  });
+}
+
 // Nach Nachbestellung: Bestand bei eBay ändern (Zugang dazuzählen oder neuen Wert setzen)
 function bestandAendern(aid) {
   const a = S.daten.artikel.find(x => x.id === aid);
@@ -820,12 +853,13 @@ function bestand() {
           <label>EK €<input type="number" min="0" step="0.01" inputmode="decimal" data-ek="${esc(a.sku)}" placeholder="?" value="${ekVon(a.sku) ?? ''}"></label>
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
-        ${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}" style="margin-top:8px">💌 Angebot an Interessenten</button>` : ''}
+        <div class="zeile" style="gap:6px;margin-top:8px">${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
   $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
+  $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
   $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
     bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;
