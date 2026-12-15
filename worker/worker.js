@@ -1090,15 +1090,31 @@ async function holeMerkmale(token, kategorie) {
 async function versandarten(token, env) {
   const gemerkt = await env.SPEICHER.get('versandarten', 'json');
   if (gemerkt && Date.now() - gemerkt.zeit < 7 * 864e5) return gemerkt.liste;
-  const xml = await trading(token, 'GeteBayDetails', '<DetailName>ShippingServiceDetails</DetailName>');
-  const liste = alle(xml, 'ShippingServiceDetails')
-    .filter(d => wert(d, 'ValidForSellingFlow') === 'true' && wert(d, 'InternationalService') !== 'true' && wert(d, 'ShippingService'))
-    .map(d => ({ code: wert(d, 'ShippingService'), name: entx(wert(d, 'Description') || wert(d, 'ShippingService')) }))
-    .filter((v, i, l) => l.findIndex(w => w.code === v.code) === i);
+  // Neu: Metadata API (GeteBayDetails schaltet eBay am 15.03.2027 ab) – Antwort tolerant lesen; sonst die alte Abfrage
+  let liste = [];
+  try {
+    const r = await fetch(`${EBAY}/sell/metadata/v1/shipping/marketplace/EBAY_DE/get_shipping_services`, { headers: { Authorization: 'Bearer ' + token, 'Accept-Language': 'de-DE' } });
+    const j = await r.json().catch(() => ({}));
+    const arr = r.ok ? (j.shippingServices || Object.values(j).find(Array.isArray) || []) : [];
+    liste = arr.filter(d => d && !(d.internationalService ?? d.international) && d.validForSellingFlow !== false)
+      .map(d => ({ code: d.shippingServiceCode || d.shippingService || d.serviceCode || '', name: d.description || d.shippingServiceName || d.name || '' }))
+      .filter(v => v.code).map(v => ({ ...v, name: v.name || v.code }));
+  } catch {}
+  if (!liste.length) {
+    const xml = await trading(token, 'GeteBayDetails', '<DetailName>ShippingServiceDetails</DetailName>').catch(() => '');
+    liste = alle(xml, 'ShippingServiceDetails')
+      .filter(d => wert(d, 'ValidForSellingFlow') === 'true' && wert(d, 'InternationalService') !== 'true' && wert(d, 'ShippingService'))
+      .map(d => ({ code: wert(d, 'ShippingService'), name: entx(wert(d, 'Description') || wert(d, 'ShippingService')) }));
+  }
+  // Notfall-Liste (gängige Versandarten auf eBay.de), falls eBay gar nichts liefert
+  const notfall = !liste.length;
+  if (notfall) liste = [['DE_DHLPaket', 'DHL Paket'], ['DE_HermesPaket', 'Hermes Paket'], ['DE_DPDPaket', 'DPD Paket'], ['DE_GLSPaket', 'GLS Paket'],
+    ['DE_DHLPackchen', 'DHL Päckchen'], ['DE_DeutschePostBrief', 'Deutsche Post Brief'], ['DE_DeutschePostWarensendung', 'Deutsche Post Warensendung']].map(([code, name]) => ({ code, name }));
+  liste = liste.filter((v, i, l) => l.findIndex(w => w.code === v.code) === i);
   // Gängige zuerst
   const rang = v => /dhl.*paket/i.test(v.name) ? 0 : /hermes/i.test(v.name) ? 1 : /dpd|gls/i.test(v.name) ? 2 : /dhl|post|brief|warensendung/i.test(v.name) ? 3 : 5;
   liste.sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, 'de'));
-  if (liste.length) await env.SPEICHER.put('versandarten', JSON.stringify({ zeit: Date.now(), liste }));
+  if (liste.length && !notfall) await env.SPEICHER.put('versandarten', JSON.stringify({ zeit: Date.now(), liste }));
   return liste;
 }
 
