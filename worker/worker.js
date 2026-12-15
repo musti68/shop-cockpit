@@ -1248,6 +1248,11 @@ async function angebotSenden(token, b, wirklich) {
   // „ListingFee“ ist die Summe aller Einstellgebühren (Verkaufsprovision kommt erst beim Verkauf dazu)
   const gesamt = xml.match(/<Name>ListingFee<\/Name>\s*<Fee[^>]*>([\d.]+)<\/Fee>/);
   const einstellgebuehr = gesamt ? Number(gesamt[1]) || 0 : 0;
+  // Aufschlüsselung: welche einzelnen Gebühren eBay berechnet (nur die über 0 €)
+  const GEB_NAMEN = { InsertionFee: 'Angebotsgebühr', SubtitleFee: 'Untertitel', GalleryPlusFee: 'Galerie Plus', BoldFee: 'Fettschrift', InternationalInsertionFee: 'Angebotsgebühr (international)',
+    FeaturedGalleryFee: 'Top-Galerie', ReserveFee: 'Mindestpreis', BuyItNowFee: 'Sofort-Kaufen', PicturePackFee: 'Bilderpaket', ListingDesignerFee: 'Designvorlage', ScheduleFee: 'Startzeit', CategoryFeaturedFee: 'Hervorhebung' };
+  const gebuehren = [...xml.matchAll(/<Name>(\w+)<\/Name>\s*<Fee[^>]*>([\d.]+)<\/Fee>/g)].map(m => ({ name: m[1], betrag: Number(m[2]) || 0 }))
+    .filter(f => f.name && f.name !== 'ListingFee' && f.betrag > 0).map(f => ({ name: GEB_NAMEN[f.name] || f.name, betrag: f.betrag }));
   const hinweise = alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean);
   const itemId = wert(xml, 'ItemID');
   let mengenrabatt = null;
@@ -1258,7 +1263,7 @@ async function angebotSenden(token, b, wirklich) {
       catch (e) { mengenrabatt = 'fehler'; hinweise.push('Mengenrabatt konnte nicht angelegt werden: ' + e.message); }
     } else hinweise.push(`Mengenrabatt (${stufen.map((p, i) => `${i + 2}${i === stufen.length - 1 ? '+' : ''} Stück −${p} %`).join(', ')}) wird nach dem Einstellen angelegt.`);
   }
-  return { ok: true, einstellgebuehr, hinweise, mengenrabatt, itemId: wirklich ? itemId : null, link: wirklich && itemId ? 'https://www.ebay.de/itm/' + itemId : null };
+  return { ok: true, einstellgebuehr, gebuehren, hinweise, mengenrabatt, itemId: wirklich ? itemId : null, link: wirklich && itemId ? 'https://www.ebay.de/itm/' + itemId : null };
 }
 
 // Mengenrabatt (eBay „Volume pricing“) über die Marketing-API: ab 2, 3, 4 Stück je ein Prozent-Rabatt

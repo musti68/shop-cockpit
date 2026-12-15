@@ -1000,6 +1000,8 @@ function versandDirektVerbinden() {
   if ($('vd-laedt')) versandListeLaden().then(() => { if (tab === 'anbieten') anbieten(); }).catch(e => { const s = $('vd-laedt'); if (s) s.textContent = 'Versandarten nicht geladen: ' + e.message; });
 }
 
+// Einstellgebühr aufgeschlüsselt, z. B. „(Angebotsgebühr 0,50 €)“
+const gebuehrAufteilung = g => (g.gebuehren || []).length ? ` <span class="hinweis">(${g.gebuehren.map(f => esc(f.name) + ' ' + euro(f.betrag)).join(' + ')})</span>` : '';
 function anbieten() {
   bilderMerken();
   if (!S.angebot) S.angebot = leeresAngebot();
@@ -1068,7 +1070,7 @@ function anbieten() {
     </div>
 
     <div class="karte" id="a-pruef">${A.geprueft ? `<h3>✅ Geprüft – eBay hat nichts zu beanstanden</h3>
-      <p>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b> <span class="hinweis">(Verkaufsprovision fällt erst beim Verkauf an)</span></p>
+      <p>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b>${gebuehrAufteilung(A.geprueft)} <span class="hinweis">(Verkaufsprovision fällt erst beim Verkauf an)</span></p>
       ${A.geprueft.hinweise.length ? `<p class="hinweis">Hinweise von eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</p>` : ''}` : '<h3>5. Einstellen</h3><p class="hinweis">eBay prüft vorher alles und zeigt dir die Gebühr.</p>'}
       <p id="a-fehler" class="hidden" style="color:var(--rot);font-size:14px"></p>
       <div class="zeile rechts"><button class="btn ghost" id="a-ev">👁️ Vorschau</button><button class="btn gruen" id="a-einstellen">Bei eBay einstellen …</button></div>
@@ -1341,7 +1343,7 @@ function anbietenVerbinden() {
   document.getElementById('a-einstellen').onclick = async () => {
     if (!S.angebot.geprueft) { await angebotAbschicken(false); if (!S.angebot.geprueft) return; }
     const A = S.angebot, k = A.kategorien.find(x => x.id === A.kategorie);
-    bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.<br>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b>${A.geprueft.hinweise.length ? `<br><span class="hinweis">eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</span>` : ''}`,
+    bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.<br>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b>${gebuehrAufteilung(A.geprueft)}${A.geprueft.hinweise.length ? `<br><span class="hinweis">eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</span>` : ''}`,
       `${A.titel}\n${variAn(A) ? `${variAktiv(A.varianten).length} Varianten: ${variAktiv(A.varianten).map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}${ohneRichtlinien() ? (v => `\nVersand: ${(versandListe || []).find(s => s.code === v.dienst)?.name || v.dienst} · ${+String(v.kosten).replace(',', '.') ? euro(+String(v.kosten).replace(',', '.')) : 'kostenlos'} · in ${v.tage} Werktag${v.tage === '1' ? '' : 'en'}\nRücknahme: ${v.rueckgabe === 'keine' ? 'keine' : v.rueckgabe + ' Tage, Rückversand zahlt ' + (v.rueckPorto === 'Seller' ? 'du' : 'der Käufer')}`)(vd()) : ''}`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
@@ -1661,7 +1663,7 @@ async function angebotAbschicken(wirklich) {
         ${(r.hinweise || []).length ? `<p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p>` : ''}
         <div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
       if (live()) synchronisieren(); anbieten();
-    } else { A.geprueft = { einstellgebuehr: r.einstellgebuehr || 0, hinweise: r.hinweise || [] }; speichern(); anbieten(); toast('Geprüft ✓'); }
+    } else { A.geprueft = { einstellgebuehr: r.einstellgebuehr || 0, gebuehren: r.gebuehren || [], hinweise: r.hinweise || [] }; speichern(); anbieten(); toast('Geprüft ✓'); }
   } catch (e) {
     fehlerZeigen((wirklich ? 'Einstellen' : 'Prüfen') + ' fehlgeschlagen: ' + e.message);
     kn.forEach(b => b && (b.disabled = false)); pruefKnopf();
