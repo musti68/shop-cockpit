@@ -727,3 +727,6 @@ tr.nb-erledigt td { opacity: .6; }
 .lh-tipps { margin: 8px 0 10px; padding-left: 18px; font-size: 13.5px; color: var(--text); }
 .lh-tipps li { margin: 3px 0; }
 .karte.ladenhueter { padding: 14px; margin-bottom: 10px; }
+
+/* Unter der schwebenden Leiste: Fläche abdecken, damit die Seite dort nicht durchscheint */
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(max(10px,env(safe-area-inset-bottom)) + 34px);background:linear-gradient(to top,var(--bg) 0,var(--bg) calc(100% - 34px),transparent);pointer-events:none;z-index:4}
