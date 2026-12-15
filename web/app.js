@@ -181,8 +181,8 @@ function balkenMitAchse(werte, tipp) {
   if (mitGewinn) {
     // Feste Balkenbreite: bei vielen Tagen wird seitwärts gewischt (startet bei heute), die Euro-Achse bleibt stehen
     const heuteS = heute().toDateString(), viele = werte.length > 14;
-    // Datum unter den Balken: „heute“ ganz rechts, sonst Montage (bzw. jeder 2. Tag) – nicht direkt vor „heute“, damit nichts überlappt
-    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : i >= werte.length - 3 ? '' : (viele ? t.d.getDay() === 1 : (i % Math.ceil(werte.length / 7) === 0)) ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+    // Datum unter den Balken: „heute“ ganz rechts, sonst jede Woche ab heute zurück (bzw. jeder 2. Tag) – nicht direkt vor „heute“, damit nichts überlappt
+    const marke = (t, i) => t.d.toDateString() === heuteS ? 'heute' : i >= werte.length - 3 ? '' : (viele ? (werte.length - 1 - i) % 7 === 0 : (i % Math.ceil(werte.length / 7) === 0)) ? t.d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
     return `<div class="diagramm scroll-diagramm">
     <div class="y-achse"><span>${zahl(max)}</span><span>${zahl(max / 2)}</span><span>0 €</span></div>
     <div class="balken-scroll${viele ? ' wischbar' : ''}"><div class="balken-innen" style="${viele ? `width:${werte.length * 22}px` : ''}">
@@ -427,7 +427,7 @@ function uebersicht() {
         ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`)}
         <div class="legende"><span><i class="blau"></i>Umsatz <b>${euro(summeU)}</b>${trend !== null ? ` <span class="trend ${trend >= 0 ? 'hoch' : 'runter'}" title="im Vergleich zu den ${dTage} Tagen davor">${trend >= 0 ? '▲' : '▼'} ${Math.abs(trend)} %</span>` : ''}</span>
           <span><i class="gruen"></i>Gewinn <b style="color:${summeG < 0 ? 'var(--rot)' : 'inherit'}">${euro(summeG)}</b></span>
-          <span class="hinweis">Ø ${euro(summeU / dTage)} pro Tag · letzte ${dTage} Tage</span></div></div>
+          <span class="hinweis">Ø ${euro(summeU / dTage)} pro Tag · letzte ${dTage} Tage${vorher !== null ? ` · die ${dTage} Tage davor: ${euro(vorher)}` : ''}</span></div></div>
     </div>
     <div class="kacheln start-wischen">
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
