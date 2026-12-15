@@ -729,4 +729,9 @@ tr.nb-erledigt td { opacity: .6; }
 .karte.ladenhueter { padding: 14px; margin-bottom: 10px; }
 
 /* Unter der schwebenden Leiste: Fläche abdecken, damit die Seite dort nicht durchscheint */
-body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(max(10px,env(safe-area-inset-bottom)) + 34px);background:linear-gradient(to top,var(--bg) 0,var(--bg) calc(100% - 34px),transparent);pointer-events:none;z-index:4}
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(max(10px,env(safe-area-inset-bottom)) + 34px);background:linear-gradient(to top,var(--unten,var(--bg)) 0,var(--unten,var(--bg)) calc(100% - 34px),transparent);pointer-events:none;z-index:4}
+:root{--unten:#f3f4f8}
+html.dunkel{--unten:#1b0f26}
+html.thema-gold{--unten:#060504}
+html.thema-smaragd{--unten:#030c09}
+html.thema-rose{--unten:#f1d3c9}
