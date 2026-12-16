@@ -954,3 +954,6 @@ html.thema .sendung-box{background:rgba(var(--a-rgb),.1)}
 .n-kauf{margin-bottom:6px}
 .n-kauf .ad-verkauf{margin-bottom:0}
 .n-sendung{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px 2px}
+
+td.zahl .sendung-spalte{margin-top:4px}
+td.zahl .sendung-spalte .sendung-link.klein{margin-left:0}

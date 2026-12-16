@@ -885,7 +885,7 @@ function uebersichtDetail(art) {
     <div class="karte" id="u-alle"><h3>Alle Verkäufe (${l.length})</h3>
       ${l.length ? `<table>
       ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
-        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
+        <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v, true)}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>`;
   zurueckVerbinden(); etikettKnoepfeVerbinden(); kachelZieleVerbinden();
   const bt = document.getElementById('u-bester'); if (bt) bt.onclick = () => { if (bester && bester.u) tagDetails(bester.d.toISOString()); };
@@ -962,7 +962,9 @@ function sendungText(v) {
   const l = sendungLink(v); if (!l) return '';
   return `Ihre Sendungsnummer (${l.name}): ${v.sendungsnr}\nSendungsverfolgung: ${l.url}`;
 }
-function versandTag(v) {
+// kurz = für die schmale Preis-Spalte rechts: Status und „Verfolgen“ untereinander, damit der Titel Platz behält
+function versandTag(v, kurz) {
+  if (kurz) return `<span class="tag${v.zugestellt ? ' gruen' : ''}">${v.zugestellt ? '📬 ' + datum(v.zugestellt) : '🚚 ' + (v.lieferungBis ? 'bis ' + datum(v.lieferungBis) : 'unterwegs')}</span>${sendungLink(v) ? `<div class="sendung-spalte">${sendungKnopf(v)}</div>` : ''}`;
   if (v.zugestellt) return `<span class="tag gruen">📬 zugestellt ${datum(v.zugestellt)}</span> ${sendungKnopf(v)}`;
   return `<span class="tag">🚚 unterwegs${v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : ''}</span> ${sendungKnopf(v)}`;
 }
@@ -2196,7 +2198,7 @@ function verkaeufe() {
     <div class="karte" style="padding:6px 12px">${l.length ? `<table>
       ${l.map(v => { const c = chatVon(v.kaeufer); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}${c ? ` <button class="chat-link${c.neu ? ' neu' : ''}" data-zumchat="${esc(c.id)}" title="Chat öffnen">💬${c.neu ? ' ' + c.neu : ''}</button>` : ''}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px;white-space:nowrap">${euro(v.preis * v.menge)}</div>
-        ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`; }).join('')}
+        ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v, true)}</td></tr>`; }).join('')}
     </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>
     <p class="hinweis">💬 = es gibt Nachrichten mit diesem Käufer (antippen öffnet den Chat)</p>`;
   etikettKnoepfeVerbinden();
