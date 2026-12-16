@@ -934,3 +934,11 @@ html.thema .markt-chip.an{background:var(--a);border-color:var(--a);color:var(--
 .zurueck-schicht{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;will-change:transform}
 /* Platz für den „neu“-Punkt immer freihalten → Chat-Karte springt nicht, wenn sie gelesen wird */
 .wisch>.nachr{padding-left:26px}
+
+/* Löschung prüfen */
+.fb-loesch{margin:6px 0 0;font-size:13.5px}
+.fb-urteil{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--fuell)}
+html.thema .fb-urteil{background:rgba(var(--a-rgb),.1)}
+.fb-urteil b{font-size:16px}
+.fb-liste{margin:4px 0 0;padding-left:20px;font-size:14px}
+#dialog textarea{font-size:15px}

@@ -2615,13 +2615,85 @@ function fbErhaltenSeite() {
       <p style="margin:6px 0">${esc(f.text)}</p>
       <button type="button" class="fb-artikel" ${v ? `data-fbvk="${esc(v.id)}"` : 'disabled'}>${esc(f.titel || 'Artikel ' + f.itemId)}${f.preis ? ' · ' + euro(f.preis) : ''}${v ? ' ›' : ''}</button>
       ${f.antwort ? `<div class="blase ich" style="margin-top:8px"><div class="hinweis">Deine Antwort</div>${esc(f.antwort)}</div>` : ''}
+      ${f.typ !== 'Positive' ? fbLoeschZeile(f) : ''}
+      <div class="zeile" style="gap:8px;flex-wrap:wrap">
       ${!f.antwort && live() ? `<button class="btn klein ${f.typ === 'Positive' ? 'ghost' : ''}" data-fbantw="${esc(f.id)}" style="margin-top:8px">↩️ Antworten</button>` : ''}
+      ${f.typ !== 'Positive' ? `<button class="btn klein ghost" data-fbloesch="${esc(f.id)}" style="margin-top:8px">🛡 Löschung prüfen</button>` : ''}</div>
     </div>`; }).join('') || '<div class="karte"><div class="leer">Keine Bewertungen</div></div>'}
     <button class="btn ghost klein" id="fb-neu">↻ Neu laden</button>`;
   box.querySelectorAll('[data-fbf]').forEach(b => b.onclick = () => { fbFilter = b.dataset.fbf; fbErhaltenSeite(); });
   box.querySelectorAll('[data-fbvk]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.fbvk));
   box.querySelectorAll('[data-fbantw]').forEach(b => b.onclick = () => fbAntworten(d.liste.find(f => f.id === b.dataset.fbantw)));
+  box.querySelectorAll('[data-fbloesch]').forEach(b => b.onclick = () => fbLoeschung(d.liste.find(f => f.id === b.dataset.fbloesch)));
   document.getElementById('fb-neu').onclick = () => { fbDaten = null; nachrichten(); };
+}
+// ---------- Löschung einer schlechten Bewertung prüfen ----------
+const LOESCH_GRUND = { beleidigend: 'Beleidigende Sprache', persoenlich: 'Persönliche Daten / Links im Text', falscher_artikel: 'Gehört zu einem anderen Artikel', erpressung: 'Drohung / Erpressung durch den Käufer',
+  versand_extern: 'Verspätung durch den Paketdienst', ebay_selbst: 'Kritik nur an eBay', fall_gewonnen: 'eBay-Fall zu deinen Gunsten', keiner: 'Kein Löschgrund erkennbar' };
+const CHANCE = { gut: ['🟢 Gute Chancen', 'gruen-text'], mittel: ['🟡 Vielleicht', 'gelb-text'], gering: ['🔴 Kaum Chancen', 'rot-text'] };
+function fbLoeschZeile(f) {
+  const b = (S.fbBeantragt || {})[f.id], p = f.pruefung;
+  if (b) return `<p class="fb-loesch">🛡 Löschung beantragt am ${datum(b)}</p>`;
+  if (p) return `<p class="fb-loesch"><span class="${CHANCE[p.chance][1]}">${CHANCE[p.chance][0]}</span> · ${esc(LOESCH_GRUND[p.grund] || '')}</p>`;
+  return '';
+}
+function fbKontext(f) {
+  const v = fbVerkauf(f);
+  const chat = S.daten.nachrichten.filter(n => kundeSchl(n) === (f.von || '').toLowerCase()).flatMap(n => n.verlauf || []).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  return { verkauf: v ? { bestellnr: v.bestellnr || '', datum: v.datum, artikel: v.titel, preis: v.preis, status: v.status, versendetAm: v.versendetAm || null, zugestellt: v.zugestellt || null, lieferungBis: v.lieferungBis || null, sendungsnummer: v.sendungsnummer || v.trackingNr || null } : null, chat, v };
+}
+function fbLoeschDemo(f) {
+  const beleidigt = /idiot|betrug|abzocke|scheiß/i.test(f.text);
+  return { chance: beleidigt ? 'gut' : /versand|gedauert|spät/i.test(f.text) ? 'mittel' : 'gering', grund: beleidigt ? 'beleidigend' : /versand|gedauert|spät/i.test(f.text) ? 'versand_extern' : 'keiner',
+    erklaerung: 'Demo: Im Live-Modus prüft die KI hier Bewertungstext, Versanddaten und euren Chat und sagt dir, ob ein Antrag bei eBay Chancen hat.',
+    antrag: `Sehr geehrtes eBay-Team,\n\nich bitte um Prüfung der Bewertung von ${f.von} zu „${f.titel}“. Der Artikel wurde rechtzeitig verschickt; die Verzögerung lag laut Sendungsverfolgung beim Paketdienst.\n\nVielen Dank`,
+    bitte: `Hallo ${f.von},\n\nes tut uns leid, dass nicht alles gepasst hat. Wir möchten das gerne wieder gutmachen – schreiben Sie uns einfach, was wir für Sie tun können.\n\nWenn danach alles in Ordnung ist, würden wir uns freuen, wenn Sie Ihre Bewertung über eBays „Bewertungsänderung“ anpassen.\n\nViele Grüße\nIhr ${shopName()}`,
+    pruefen: ['Versanddatum und Sendungsverfolgung bei eBay ansehen'], zeit: new Date().toISOString(), mitKontext: true };
+}
+async function fbLoeschung(f, neu) {
+  if (!f) return;
+  const k = fbKontext(f);
+  let p = !neu && f.pruefung?.mitKontext ? f.pruefung : null;
+  if (!p) {
+    dialog(`<h3>🛡 Löschung prüfen</h3><div class="blase">${esc(f.text)}</div><p class="pr-laedt"><span class="dreh">⏳</span> Prüfe Bewertung, Versand und Chat mit ${esc(f.von)} …</p>`, () => {});
+    try { p = live() ? await api('/api/bewertung-loeschung', { feedback: { id: f.id, typ: f.typ, text: f.text, zeit: f.zeit, von: f.von, titel: f.titel, preis: f.preis }, verkauf: k.verkauf, chat: k.chat.slice(-12) }) : fbLoeschDemo(f); }
+    catch (e) { document.getElementById('dialog').close(); return toast('Prüfung fehlgeschlagen: ' + e.message); }
+    f.pruefung = p;
+    if (!document.getElementById('dialog').open) return; // inzwischen geschlossen
+  }
+  const c = CHANCE[p.chance] || CHANCE.gering, beantragt = (S.fbBeantragt || {})[f.id];
+  const html = `<h3>🛡 Löschung prüfen</h3>
+    <div class="blase">${esc(f.text)}</div>
+    <div class="fb-urteil"><b class="${c[1]}">${c[0]}</b><span>${esc(LOESCH_GRUND[p.grund] || '')}</span></div>
+    <p style="margin:6px 0">${esc(p.erklaerung)}</p>
+    ${p.pruefen?.length ? `<p class="hinweis" style="margin:4px 0 0"><b>Vorher nachsehen:</b></p><ul class="fb-liste">${p.pruefen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${p.antrag ? `<h4 class="vari-h">1. Antrag an eBay</h4>
+      <textarea id="fbl-antrag" rows="6">${esc(p.antrag)}</textarea>
+      <div class="zeile" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn klein" id="fbl-kopie">📋 Text kopieren</button><a class="btn klein ghost" href="https://www.ebay.de/help/home" target="_blank" rel="noopener">eBay Hilfe & Kontakt öffnen</a></div>
+      <p class="hinweis" style="margin:6px 0 0">Bei eBay: <b>Hilfe & Kontakt → Bewertungen → Bewertung entfernen lassen</b>, Bestellung wählen und den Text einfügen.</p>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:8px"><input type="checkbox" id="fbl-erledigt" style="width:auto" ${beantragt ? 'checked' : ''}> Ich habe die Löschung beantragt</label>` : ''}
+    <h4 class="vari-h">${p.antrag ? '2. ' : ''}Käufer um Änderung bitten</h4>
+    <p class="hinweis" style="margin:0 0 6px">Zuerst Hilfe anbieten, dann freundlich um eine Bewertungsänderung bitten. Niemals etwas <i>für</i> die Änderung anbieten – das verbietet eBay.</p>
+    <textarea id="fbl-bitte" rows="7">${esc(p.bitte)}</textarea>
+    <div class="zeile rechts" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button type="button" class="btn ghost klein" id="fbl-neu">↻ Neu prüfen</button>
+      ${live() && f.itemId ? '<button type="button" class="btn klein" id="fbl-senden">✉️ Nachricht senden …</button>' : ''}
+      <button class="btn ghost" value="nein" formnovalidate>Schließen</button></div>`;
+  const d = document.getElementById('dialog');
+  if (d.open) { document.getElementById('dialog-inhalt').innerHTML = html; } else dialog(html, () => {});
+  const $ = id => document.getElementById(id);
+  if ($('fbl-kopie')) $('fbl-kopie').onclick = async () => { try { await navigator.clipboard.writeText($('fbl-antrag').value); toast('✓ Kopiert – jetzt bei eBay einfügen'); } catch { $('fbl-antrag').select(); toast('Bitte Text markieren und kopieren'); } };
+  if ($('fbl-erledigt')) $('fbl-erledigt').onchange = e => { S.fbBeantragt = S.fbBeantragt || {}; if (e.target.checked) S.fbBeantragt[f.id] = new Date().toISOString(); else delete S.fbBeantragt[f.id]; speichern(); };
+  $('fbl-neu').onclick = () => fbLoeschung(f, true);
+  if ($('fbl-senden')) $('fbl-senden').onclick = () => {
+    const text = $('fbl-bitte').value.trim(); if (!text) return;
+    d.close();
+    setTimeout(() => bestaetigen(`Diese Nachricht an ${esc(f.von)} senden?`, text, async () => {
+      try { await api('/api/nachricht-neu', { artikelId: f.itemId, kaeufer: f.von, betreff: 'Ihre Bewertung – können wir helfen?', text }); toast('✓ Nachricht gesendet'); }
+      catch (e) { toast('Nicht gesendet: ' + e.message); }
+    }), 260);
+  };
+  d.addEventListener('close', () => { if (tab === 'nachrichten' && bewUnter === 'erhalten' && !offeneNachricht) fbErhaltenSeite(); }, { once: true });
 }
 function fbAntworten(f) {
   if (!f) return;
