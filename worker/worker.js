@@ -214,6 +214,31 @@ export default {
       if (url.pathname === '/api/entwurf' && req.method === 'POST') return json({ text: await kiEntwurf(env, await req.json()) });
 
       // Automatik-Einstellungen (Bewertungs-Bitte, Gruß) – der Worker braucht sie für die Hintergrund-Prüfung
+      // Bewertungen: erhaltene (mit Übersicht) und noch abzugebende; Antworten/Abgeben nur nach Bestätigung in der App
+      if (url.pathname === '/api/bewertungen') {
+        const token = await zugang(env);
+        const [erhalten, offen] = await Promise.all([holeBewertungen(token), holeOffeneBewertungen(token).catch(e => ({ fehler: e.message }))]);
+        return json({ ...erhalten, offen: Array.isArray(offen) ? offen : [], offenFehler: offen.fehler || null });
+      }
+      if (url.pathname === '/api/bewertung-antworten' && req.method === 'POST') {
+        const b = await req.json();
+        if (!b.feedbackId || !b.text || !b.kaeufer) return json({ fehler: 'Angaben fehlen' }, 400);
+        await trading(await zugang(env), 'RespondToFeedback', `<FeedbackID>${x(b.feedbackId)}</FeedbackID>${b.itemId ? `<ItemID>${x(b.itemId)}</ItemID>` : ''}${b.transaktion ? `<TransactionID>${x(b.transaktion)}</TransactionID>` : ''}${b.bestellposten ? `<OrderLineItemID>${x(b.bestellposten)}</OrderLineItemID>` : ''}<TargetUserID>${x(b.kaeufer)}</TargetUserID><ResponseType>Reply</ResponseType><ResponseText>${x(String(b.text).slice(0, 500))}</ResponseText>`);
+        return json({ ok: true });
+      }
+      if (url.pathname === '/api/bewertung-abgeben' && req.method === 'POST') {
+        const b = await req.json();
+        const liste = Array.isArray(b.liste) ? b.liste.slice(0, 50) : [];
+        const text = String(b.text || 'Schnelle Zahlung, gerne wieder. Vielen Dank!').slice(0, 80);
+        const token = await zugang(env), ergebnis = [];
+        for (const t of liste) {
+          try {
+            await trading(token, 'LeaveFeedback', `<ItemID>${x(t.itemId)}</ItemID>${t.transaktion ? `<TransactionID>${x(t.transaktion)}</TransactionID>` : ''}${t.bestellposten ? `<OrderLineItemID>${x(t.bestellposten)}</OrderLineItemID>` : ''}<TargetUser>${x(t.kaeufer)}</TargetUser><CommentType>Positive</CommentType><CommentText>${x(text)}</CommentText>`);
+            ergebnis.push({ kaeufer: t.kaeufer, ok: true });
+          } catch (e) { ergebnis.push({ kaeufer: t.kaeufer, ok: false, fehler: String(e.message).slice(0, 150) }); }
+        }
+        return json({ ok: true, ergebnis });
+      }
       // Bewertungs-Bitten: Status, wer als Nächstes dran ist, und auf Wunsch jetzt senden
       if (url.pathname === '/api/bewertung') {
         const token = await zugang(env);
@@ -488,6 +513,7 @@ async function pruefenKern(env, eintrag) {
     await env.SPEICHER.put('authnauth:erinnert', '1', { expirationTtl: 7 * 86400 });
   }
   for (const m of meldungen.slice(0, 10)) await anAlleSenden(env, m);
+  try { eintrag.bewertungen = await bewertungenPruefen(env, token); } catch (e) { eintrag.bewertungenFehler = String(e.message).slice(0, 100); }
   if (standText(neu) !== gespeichert) await env.SPEICHER.put('push:stand', JSON.stringify(neu));
 
   // Schritt 3: Tagesbericht morgens und Bewertungs-Bitten (nur im regelmäßigen Lauf)
@@ -1860,6 +1886,54 @@ async function monatsbericht(env, token, sofort = false) {
 
 // Bitte um Bewertung 7 Tage nach dem Kauf (nur versendete Bestellungen), einmal pro Bestellung.
 // opts.vorschau: nur zeigen, wer fällig ist · opts.jetzt: sofort (ohne Uhrzeit-Fenster und Tagessperre)
+// ---------- Bewertungen (Trading API: GetFeedback, GetItemsAwaitingFeedback, LeaveFeedback, RespondToFeedback) ----------
+const TYP_DE = { Positive: 'positiv', Neutral: 'neutral', Negative: 'negativ', Withdrawn: 'zurückgezogen', IndependentlyWithdrawn: 'zurückgezogen' };
+async function holeBewertungen(token) {
+  const xml = await trading(token, 'GetFeedback', '<DetailLevel>ReturnAll</DetailLevel><FeedbackType>FeedbackReceivedAsSeller</FeedbackType><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>1</PageNumber></Pagination>');
+  const liste = alle(teil(xml, 'FeedbackDetailArray'), 'FeedbackDetail').map(f => ({
+    id: wert(f, 'FeedbackID'), von: entx(wert(f, 'CommentingUser')), punkteVon: Number(wert(f, 'CommentingUserScore') || 0),
+    text: entx(wert(f, 'CommentText')), zeit: wert(f, 'CommentTime'), typ: wert(f, 'CommentType'), typDe: TYP_DE[wert(f, 'CommentType')] || wert(f, 'CommentType'),
+    itemId: wert(f, 'ItemID'), titel: entx(wert(f, 'ItemTitle')), preis: Number(wert(f, 'ItemPrice') || 0), transaktion: wert(f, 'TransactionID'),
+    bestellposten: wert(f, 'OrderLineItemID'), antwort: entx(wert(f, 'FeedbackResponse')) || null, nachtrag: entx(wert(f, 'Followup') || wert(f, 'FollowUp')) || null,
+  }));
+  const sum = teil(xml, 'FeedbackSummary');
+  const zeitraum = (art) => { const o = {}; for (const p of alle(teil(sum, art + 'FeedbackPeriodArray'), 'FeedbackPeriod')) o[wert(p, 'PeriodInDays')] = Number(wert(p, 'Count') || 0); return o; };
+  const pos = zeitraum('Positive'), neu = zeitraum('Neutral'), neg = zeitraum('Negative');
+  const prozent = t => { const g = (pos[t] || 0) + (neg[t] || 0); return g ? Math.round((pos[t] || 0) / g * 1000) / 10 : null; };
+  // Detaillierte Verkäuferbewertungen (Sterne für Beschreibung, Kommunikation, Versand …)
+  const sterne = {};
+  for (const a of alle(teil(sum, 'SellerRatingSummaryArray'), 'AverageRatingSummary')) {
+    if (wert(a, 'FeedbackSummaryPeriod') && !/ThirtyDays|FiftyTwoWeeks/.test(wert(a, 'FeedbackSummaryPeriod'))) continue;
+    for (const d of alle(a, 'AverageRatingDetails')) sterne[wert(d, 'RatingDetail')] = { wert: Number(wert(d, 'Rating') || 0), anzahl: Number(wert(d, 'RatingCount') || 0) };
+  }
+  return { punkte: Number(wert(xml, 'FeedbackScore') || 0), monat: { pos: pos['30'] || 0, neu: neu['30'] || 0, neg: neg['30'] || 0 },
+    jahr: { pos: pos['365'] || 0, neu: neu['365'] || 0, neg: neg['365'] || 0 }, prozent: prozent('365') ?? prozent('180') ?? prozent('30'), sterne, liste };
+}
+// Neue Bewertungen höchstens 1× pro Stunde prüfen und melden (negative/neutrale einzeln, positive zusammengefasst)
+async function bewertungenPruefen(env, token) {
+  const schl = new Request('https://cache.intern/bewertungen-pruef');
+  if (await caches.default.match(schl)) return 0;
+  await caches.default.put(schl, new Response('1', { headers: { 'Cache-Control': 'max-age=3600' } }));
+  const { liste } = await holeBewertungen(token);
+  const gesehen = await env.SPEICHER.get('bewertungen:gesehen', 'json');
+  const ids = liste.map(f => f.id).filter(Boolean);
+  if (!gesehen) { await env.SPEICHER.put('bewertungen:gesehen', JSON.stringify(ids.slice(0, 300))); return 0; } // erster Lauf: nur merken
+  const neu = liste.filter(f => f.id && !gesehen.includes(f.id));
+  if (!neu.length) return 0;
+  await env.SPEICHER.put('bewertungen:gesehen', JSON.stringify([...new Set([...ids, ...gesehen])].slice(0, 300)));
+  for (const f of neu.filter(f => f.typ === 'Negative' || f.typ === 'Neutral').slice(0, 5))
+    await anAlleSenden(env, { titel: f.typ === 'Negative' ? '🔴 Negative Bewertung von ' + f.von : '⚪ Neutrale Bewertung von ' + f.von, text: (f.text || '').slice(0, 120) + ' – jetzt antworten', tag: 'bewertung-' + f.id, ziel: '/#bewertungen' });
+  const gut = neu.filter(f => f.typ === 'Positive');
+  if (gut.length) await anAlleSenden(env, { titel: gut.length === 1 ? '⭐ Neue positive Bewertung' : `⭐ ${gut.length} neue positive Bewertungen`, text: gut.length === 1 ? `${gut[0].von}: ${gut[0].text.slice(0, 110)}` : gut.slice(0, 3).map(f => '„' + f.text.slice(0, 40) + '“').join(' · '), tag: 'bewertung-positiv', ziel: '/#bewertungen' });
+  return neu.length;
+}
+async function holeOffeneBewertungen(token) {
+  const xml = await trading(token, 'GetItemsAwaitingFeedback', '<Sort>EndTimeDescending</Sort><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>1</PageNumber></Pagination>');
+  return alle(teil(xml, 'TransactionArray'), 'Transaction').map(t => ({
+    itemId: wert(teil(t, 'Item'), 'ItemID'), titel: entx(wert(teil(t, 'Item'), 'Title')), transaktion: wert(t, 'TransactionID'), bestellposten: wert(t, 'OrderLineItemID'),
+    kaeufer: entx(wert(teil(t, 'Buyer'), 'UserID')),
+  })).filter(t => t.kaeufer && t.itemId);
+}
 // Text der Bewertungs-Bitte – in der Wir-Form, mit Shop-Namen unter dem Gruß
 function bewertungsText(auto, kaeufer, titel) {
   const unterschrift = unterschriftAus(auto.signatur, auto.shopName);

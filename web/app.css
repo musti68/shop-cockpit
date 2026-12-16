@@ -825,3 +825,22 @@ html.thema .lu-balken i{background:linear-gradient(90deg,var(--a2),var(--a))}
 html.thema .chat-link{background:rgba(var(--a-rgb),.14)}
 
 .bw-muster summary{cursor:pointer;list-style:none}.bw-muster summary::-webkit-details-marker{display:none}.bw-muster summary::after{content:' ›';color:var(--grau)}.bw-muster[open] summary::after{content:' ⌄'}
+
+/* Bewertungen */
+.unter-reiter{display:flex;gap:6px;margin:-6px 0 14px;overflow-x:auto}
+.unter-reiter button{border:1px solid var(--linie);background:var(--karte);color:var(--text);border-radius:18px;padding:6px 12px;font:inherit;font-size:13.5px;white-space:nowrap;cursor:pointer}
+.unter-reiter button.an{background:var(--blau);border-color:var(--blau);color:#fff;font-weight:600}
+html.thema .unter-reiter button.an{background:var(--a);border-color:var(--a);color:var(--knopf-text)}
+.fb-kopf{display:flex;gap:10px}
+.fb-gross{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center}
+.fb-gross b{font-size:28px;letter-spacing:-.02em}
+.fb-zahl{display:inline-block;margin-left:6px;white-space:nowrap}
+.fb-stern{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:14px}
+.fb-stern span:first-child{flex:1}
+.fb-sterne{position:relative;color:rgba(127,127,127,.3);letter-spacing:1px}
+.fb-sterne::before{content:"★★★★★";position:absolute;left:0;top:0;width:var(--w);overflow:hidden;color:#f5b301;letter-spacing:1px}
+.fb-eintrag{border-left:4px solid var(--gruen)}
+.fb-eintrag.Neutral{border-left-color:#a1a1aa}.fb-eintrag.Negative{border-left-color:var(--rot)}
+.fb-artikel{border:0;background:var(--fuell);color:var(--grau);border-radius:8px;padding:5px 9px;font:inherit;font-size:13px;text-align:left;cursor:pointer;max-width:100%}
+.fb-artikel:disabled{cursor:default}
+html.thema .fb-artikel{background:rgba(var(--a-rgb),.1)}

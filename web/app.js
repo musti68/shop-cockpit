@@ -2014,9 +2014,15 @@ function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
   const l = S.daten.nachrichten;
   const chats = kundenChats(l);
-  const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungs-Bitten</button></div>`;
+  const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungen</button></div>`;
   const reiterVerbinden = () => $inhalt.querySelectorAll('[data-nreiter]').forEach(b => b.onclick = () => { nachrReiter = b.dataset.nreiter; nachrichten(); });
-  if (nachrReiter === 'bewertung') { $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}<div id="bew-bereich"></div>`; reiterVerbinden(); return bewertungSeite(); }
+  if (nachrReiter === 'bewertung') {
+    const unter = [['erhalten', 'Erhalten'], ['abgeben', `Käufer bewerten${fbDaten?.offen?.length ? ` (${fbDaten.offen.length})` : ''}`], ['bitten', 'Bitten']];
+    $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}<div class="unter-reiter">${unter.map(([k, t]) => `<button data-bunter="${k}" class="${bewUnter === k ? 'an' : ''}">${t}</button>`).join('')}</div><div id="bew-bereich"></div>`;
+    reiterVerbinden();
+    $inhalt.querySelectorAll('[data-bunter]').forEach(b => b.onclick = () => { bewUnter = b.dataset.bunter; nachrichten(); });
+    return bewUnter === 'bitten' ? bewertungSeite() : bewUnter === 'abgeben' ? fbAbgebenSeite() : fbErhaltenSeite();
+  }
   $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}
     ${l.some(ungelesen) ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
     ${chats.length ? chats.map(chatKnopf).join('') : '<div class="leer">Keine Nachrichten</div>'}`;
@@ -2278,7 +2284,7 @@ function einstellungen() {
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
   document.getElementById('e-shopname').onchange = ev => { sp('shopName', ev.target.value.trim()); if (live()) api('/api/automatik', { shopName: ev.target.value.trim() }).catch(() => {}); toast('✓ Shop-Name gespeichert'); };
   document.getElementById('e-bewertung').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
-  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => { tab = 'nachrichten'; nachrReiter = 'bewertung'; offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); };
+  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'bitten'; offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); };
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
   document.getElementById('e-ebay').onclick = () => {
     if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
@@ -2313,6 +2319,100 @@ function einstellungen() {
   document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
 }
 
+// ---------- Bewertungen: erhalten, Käufer bewerten, Bitten ----------
+let bewUnter = 'erhalten', fbDaten = null, fbLaedt = false, fbFilter = 'alle';
+const STERNE_NAMEN = { ItemAsDescribed: 'Artikel wie beschrieben', Communication: 'Kommunikation', ShippingTime: 'Versandzeit', ShippingAndHandlingCharges: 'Versandkosten' };
+function fbDemo() {
+  const t = n => new Date(Date.now() - n * 864e5).toISOString(), v = S.daten.verkaeufe;
+  const texte = [['Positive', 'Super schnelle Lieferung, alles bestens! Gerne wieder.'], ['Positive', 'Top Verkäufer, Artikel wie beschrieben.'], ['Neutral', 'Ware ok, Versand hat etwas gedauert.'], ['Positive', 'Sehr freundlich, schnelle Antwort auf meine Frage.'], ['Negative', 'Verpackung war beschädigt.'], ['Positive', 'Alles prima, danke!']];
+  return { punkte: 248, prozent: 98.9, monat: { pos: 14, neu: 1, neg: 0 }, jahr: { pos: 176, neu: 3, neg: 2 },
+    sterne: { ItemAsDescribed: { wert: 4.9, anzahl: 160 }, Communication: { wert: 5, anzahl: 158 }, ShippingTime: { wert: 4.8, anzahl: 161 }, ShippingAndHandlingCharges: { wert: 4.9, anzahl: 150 } },
+    liste: texte.map(([typ, text], i) => { const x = v[i % v.length]; return { id: 'fb' + i, von: x.kaeufer, punkteVon: 12 + i * 7, text, zeit: t(i * 2 + 1), typ, typDe: { Positive: 'positiv', Neutral: 'neutral', Negative: 'negativ' }[typ], itemId: x.artikelNr || x.sku, titel: x.titel, preis: x.preis, antwort: i === 4 ? null : null }; }),
+    offen: v.slice(0, 4).map(x => ({ itemId: x.artikelNr || x.sku, titel: x.titel, kaeufer: x.kaeufer, transaktion: '1' })) };
+}
+async function fbLaden(neu) {
+  if (fbLaedt) return; fbLaedt = true;
+  try { fbDaten = live() ? await api('/api/bewertungen') : fbDemo(); fbDaten.zeit = Date.now(); }
+  catch (e) { fbDaten = { fehlerText: e.message }; }
+  fbLaedt = false;
+  if (tab === 'nachrichten' && nachrReiter === 'bewertung' && bewUnter !== 'bitten' && !offeneNachricht) nachrichten();
+}
+function fbBereit(box) {
+  if (!fbDaten || (Date.now() - (fbDaten.zeit || 0) > 30 * 6e4 && !fbLaedt)) { if (!fbDaten) box.innerHTML = '<div class="karte"><span class="hinweis">Lade Bewertungen von eBay …</span></div>'; fbLaden(); if (!fbDaten) return false; }
+  if (fbDaten.fehlerText) { box.innerHTML = `<div class="karte"><p class="rot-text">Bewertungen konnten nicht geladen werden: ${esc(fbDaten.fehlerText)}</p><button class="btn ghost klein" id="fb-nochmal">Nochmal</button></div>`; document.getElementById('fb-nochmal').onclick = () => { fbDaten = null; nachrichten(); }; return false; }
+  return true;
+}
+const fbVerkauf = f => alleVerkaeufe().find(v => (v.artikelNr === f.itemId || v.sku === f.itemId) && (v.kaeufer || '').toLowerCase() === (f.von || f.kaeufer || '').toLowerCase());
+function fbErhaltenSeite() {
+  const box = document.getElementById('bew-bereich'); if (!box || !fbBereit(box)) return;
+  const d = fbDaten, symbol = { Positive: '🟢', Neutral: '⚪', Negative: '🔴' };
+  const l = d.liste.filter(f => fbFilter === 'alle' || (fbFilter === 'gut' ? f.typ === 'Positive' : f.typ === 'Neutral' || f.typ === 'Negative'));
+  const kritisch = d.liste.filter(f => (f.typ === 'Neutral' || f.typ === 'Negative') && !f.antwort).length;
+  const zahl = (n, k, t) => `<span class="fb-zahl ${k}"><b>${n}</b> ${t}</span>`;
+  box.innerHTML = `
+    <div class="karte fb-kopf">
+      <div class="fb-gross"><b class="${d.prozent != null && d.prozent < 98 ? 'gelb-text' : 'gruen-text'}">${d.prozent != null ? String(d.prozent).replace('.', ',') + ' %' : '–'}</b><span class="hinweis">positiv (12 Monate)</span></div>
+      <div class="fb-gross"><b>${d.punkte.toLocaleString('de-DE')}</b><span class="hinweis">Bewertungspunkte</span></div>
+    </div>
+    <div class="karte"><table>
+      <tr><td>Letzte 30 Tage</td><td class="zahl">${zahl(d.monat.pos, 'gut', '🟢')} ${zahl(d.monat.neu, 'mittel', '⚪')} ${zahl(d.monat.neg, 'schlecht', '🔴')}</td></tr>
+      <tr><td>Letzte 12 Monate</td><td class="zahl">${zahl(d.jahr.pos, 'gut', '🟢')} ${zahl(d.jahr.neu, 'mittel', '⚪')} ${zahl(d.jahr.neg, 'schlecht', '🔴')}</td></tr></table>
+      ${Object.keys(d.sterne || {}).length ? `<h4 class="vari-h">Detaillierte Bewertungen</h4>${Object.entries(d.sterne).map(([k, v]) => `<div class="fb-stern"><span>${STERNE_NAMEN[k] || esc(k)}</span><span class="fb-sterne" style="--w:${v.wert / 5 * 100}%">★★★★★</span><b>${String(v.wert.toFixed(1)).replace('.', ',')}</b></div>`).join('')}` : ''}
+    </div>
+    ${kritisch ? `<div class="karte" style="background:rgba(255,59,48,.08)"><b>${kritisch} kritische Bewertung${kritisch > 1 ? 'en' : ''} ohne Antwort</b><p class="hinweis" style="margin:4px 0 0">Eine sachliche Antwort zeigt anderen Käufern, dass du dich kümmerst.</p></div>` : ''}
+    <div class="segment">${[['alle', 'Alle'], ['gut', '🟢 Positiv'], ['kritisch', '⚪🔴 Kritisch']].map(([k, t]) => `<button data-fbf="${k}" class="${fbFilter === k ? 'aktiv' : ''}">${t}</button>`).join('')}</div>
+    ${l.map(f => { const v = fbVerkauf(f); return `<div class="karte fb-eintrag ${f.typ}">
+      <div class="zeile" style="justify-content:space-between;gap:8px"><b>${symbol[f.typ] || '•'} ${esc(f.von)} <span class="hinweis">(${f.punkteVon})</span></b><span class="hinweis">${datum(f.zeit)}</span></div>
+      <p style="margin:6px 0">${esc(f.text)}</p>
+      <button type="button" class="fb-artikel" ${v ? `data-fbvk="${esc(v.id)}"` : 'disabled'}>${esc(f.titel || 'Artikel ' + f.itemId)}${f.preis ? ' · ' + euro(f.preis) : ''}${v ? ' ›' : ''}</button>
+      ${f.antwort ? `<div class="blase ich" style="margin-top:8px"><div class="hinweis">Deine Antwort</div>${esc(f.antwort)}</div>` : ''}
+      ${!f.antwort && live() ? `<button class="btn klein ${f.typ === 'Positive' ? 'ghost' : ''}" data-fbantw="${esc(f.id)}" style="margin-top:8px">↩️ Antworten</button>` : ''}
+    </div>`; }).join('') || '<div class="karte"><div class="leer">Keine Bewertungen</div></div>'}
+    <button class="btn ghost klein" id="fb-neu">↻ Neu laden</button>`;
+  box.querySelectorAll('[data-fbf]').forEach(b => b.onclick = () => { fbFilter = b.dataset.fbf; fbErhaltenSeite(); });
+  box.querySelectorAll('[data-fbvk]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.fbvk));
+  box.querySelectorAll('[data-fbantw]').forEach(b => b.onclick = () => fbAntworten(d.liste.find(f => f.id === b.dataset.fbantw)));
+  document.getElementById('fb-neu').onclick = () => { fbDaten = null; nachrichten(); };
+}
+function fbAntworten(f) {
+  if (!f) return;
+  const vorschlag = f.typ === 'Positive' ? `Vielen Dank für Ihre Bewertung! Wir freuen uns, dass alles gepasst hat.` : `Es tut uns leid, dass nicht alles gepasst hat. Bitte schreiben Sie uns – wir finden gemeinsam eine Lösung.`;
+  dialog(`<h3>↩️ Antwort auf die Bewertung von ${esc(f.von)}</h3>
+    <div class="blase">${esc(f.text)}</div>
+    <p class="hinweis">Die Antwort steht öffentlich unter der Bewertung und kann nicht mehr geändert werden. Sachlich und freundlich bleiben.</p>
+    <label>Deine Antwort (max. 500 Zeichen)</label><textarea name="text" maxlength="500" required>${esc(vorschlag)}</textarea>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">Weiter …</button></div>`,
+    fd => { const text = String(fd.text || '').trim(); if (!text) return;
+      setTimeout(() => bestaetigen('Diese Antwort öffentlich unter die Bewertung setzen?', text, async () => {
+        try { await api('/api/bewertung-antworten', { feedbackId: f.id, itemId: f.itemId, transaktion: f.transaktion, bestellposten: f.bestellposten, kaeufer: f.von, text }); f.antwort = text; toast('✓ Antwort veröffentlicht'); fbErhaltenSeite(); }
+        catch (e) { toast('Fehler: ' + e.message); }
+      }), 50); });
+}
+function fbAbgebenSeite() {
+  const box = document.getElementById('bew-bereich'); if (!box || !fbBereit(box)) return;
+  const l = fbDaten.offen || [];
+  const text = S.einst.fbText || 'Schnelle Zahlung, gerne wieder. Vielen Dank!';
+  box.innerHTML = `
+    <div class="karte"><p class="hinweis" style="margin-top:0">Diese Käufer hast du noch nicht bewertet. Als Verkäufer kannst du Käufer nur <b>positiv</b> bewerten. Viele Käufer bewerten zurück, wenn sie selbst eine Bewertung bekommen.</p>
+      <label for="fb-text">Bewertungstext (max. 80 Zeichen)</label><input id="fb-text" maxlength="80" value="${esc(text)}">
+      ${l.length && live() ? `<button class="btn" id="fb-alle" style="margin-top:10px">🟢 Alle ${l.length} positiv bewerten</button>` : ''}
+      ${fbDaten.offenFehler ? `<p class="rot-text">Liste konnte nicht geladen werden: ${esc(fbDaten.offenFehler)}</p>` : ''}</div>
+    ${l.map((t, i) => { const v = fbVerkauf(t); return `<div class="ad-verkauf" style="cursor:default"><span>${esc(t.kaeufer)}<br><small class="hinweis">${esc(t.titel)}</small></span>
+      <span class="zeile" style="gap:6px;flex-wrap:nowrap">${v ? `<button class="btn klein ghost" data-fbvk="${esc(v.id)}">Verkauf</button>` : ''}${live() ? `<button class="btn klein" data-fbeins="${i}">Bewerten</button>` : ''}</span></div>`; }).join('') || '<div class="karte"><div class="leer">Alle Käufer sind bewertet ✓</div></div>'}
+    ${!live() ? '<p class="hinweis">Demo: Bewerten geht nur im Live-Modus.</p>' : ''}`;
+  const tf = document.getElementById('fb-text'); tf.onchange = () => { S.einst.fbText = tf.value.trim(); speichern(); };
+  const senden = auswahl => bestaetigen(`${auswahl.length === 1 ? esc(auswahl[0].kaeufer) : auswahl.length + ' Käufer'} positiv bewerten mit „${esc(tf.value.trim())}“?`, '', async () => {
+    try { toast('Bewerte …'); const r = await api('/api/bewertung-abgeben', { liste: auswahl, text: tf.value.trim() });
+      const ok = r.ergebnis.filter(e => e.ok).length, f = r.ergebnis.filter(e => !e.ok);
+      toast(`✓ ${ok} bewertet${f.length ? ` · ${f.length} Fehler: ${f[0].fehler}` : ''}`);
+      fbDaten.offen = l.filter(t => !r.ergebnis.find(e => e.ok && e.kaeufer === t.kaeufer)); nachrichten();
+    } catch (e) { toast('Fehler: ' + e.message); }
+  });
+  const fa = document.getElementById('fb-alle'); if (fa) fa.onclick = () => senden(l);
+  box.querySelectorAll('[data-fbeins]').forEach(b => b.onclick = () => senden([l[+b.dataset.fbeins]]));
+  box.querySelectorAll('[data-fbvk]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.fbvk));
+}
+
 // Reiter „Bewertungs-Bitten“ bei den Nachrichten: Schalter, wer fällig ist, gesendet, Fehler
 let bewDaten = null, bewFrueher = false, bewLaedt = false;
 function bewDemo() {
@@ -2327,7 +2427,7 @@ async function bewertungLaden() {
   try { bewDaten = live() ? await api('/api/bewertung' + (bewFrueher ? '?frueher=1' : '')) : bewDemo(); bewDaten.frueher = bewFrueher; }
   catch (e) { bewDaten = { fehlerText: e.message }; }
   bewLaedt = false;
-  if (tab === 'nachrichten' && nachrReiter === 'bewertung' && !offeneNachricht) bewertungSeite();
+  if (tab === 'nachrichten' && nachrReiter === 'bewertung' && bewUnter === 'bitten' && !offeneNachricht) bewertungSeite();
 }
 function bewertungSeite() {
   const box = document.getElementById('bew-bereich'); if (!box) return;
@@ -2378,7 +2478,7 @@ async function bewertungSchalten(an, feld) {
   S.einst.bewertungBitte = an; speichern();
   try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur, shopName: shopName() }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
   catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
-  bewDaten = null; if (tab === 'nachrichten' && nachrReiter === 'bewertung') bewertungSeite();
+  bewDaten = null; if (tab === 'nachrichten' && nachrReiter === 'bewertung' && bewUnter === 'bitten') bewertungSeite();
 }
 
 // ---------- Push-Meldungen ----------
@@ -2542,6 +2642,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 function hashOeffnen() {
   const h = location.hash.slice(1);
   if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }
   else return false;
   return true;
