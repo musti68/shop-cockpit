@@ -34,7 +34,7 @@ function gebuehrEcht(v) { return typeof v.gebuehr === 'number' && v.gebuehr > 0;
 function gebuehrVon(v, k = kosten()) { return gebuehrEcht(v) ? v.gebuehr : (v.preis * v.menge + Number(v.versandEin || 0)) * k.gebuehrProzent / 100 + k.gebuehrFix; }
 // Anzeigen-/Werbegebühren, die zu diesem Verkauf gehören (über Bestellnummer, sonst gleicher Artikel am gleichen Tag)
 // Nur zur Anzeige je Verkauf – in den Tages-/Zeitraumsummen stecken sie schon als „sonstige Gebühren“.
-const KEINE_ANZEIGE = /SUBSCRIPTION|STORE/i;
+const KEINE_ANZEIGE = /SUBSCRIPTION|STORE|^REFUND$|^DISPUTE$|^CREDIT$|^ADJUSTMENT$|^SHIPPING_LABEL$/i;
 function werbungVon(v) {
   const tag = new Date(v.datum).toDateString(), alle = alleVerkaeufe();
   return alleSonstigen().filter(g => !KEINE_ANZEIGE.test(g.art)).reduce((s, g) => {
@@ -132,9 +132,9 @@ function gewinnRechnung(tage) {
   return r;
 }
 
-const GEBUEHR_NAMEN = { INSERTION_FEE: 'Anzeigegebühren (Einstellen)', AD_FEE: 'Werbegebühren (Anzeigen hervorheben)', PROMOTED_LISTING_FEE: 'Werbegebühren (Anzeigen hervorheben)',
+const GEBUEHR_NAMEN = { INSERTION_FEE: 'Einstellgebühren', AD_FEE: 'Werbegebühren (Anzeigen hervorheben)', PROMOTED_LISTING_FEE: 'Werbegebühren (Anzeigen hervorheben)',
   SUBSCRIPTION_FEE: 'Shop-Abo', FINAL_VALUE_FEE: 'Verkaufsprovision', FINAL_VALUE_FEE_FIXED_PER_ORDER: 'Verkaufsprovision (fest)', INTERNATIONAL_FEE: 'Auslandsgebühr',
-  OTHER_FEES: 'Sonstige Gebühren', REGULATORY_OPERATING_FEE: 'Regulierungsgebühr', BELOW_STANDARD_FEE: 'Aufschlag (unter Standard)' };
+  OTHER_FEES: 'Sonstige Gebühren', REFUND: 'Rückerstattungen an Käufer', DISPUTE: 'Zahlungsstreit / Rückbuchung', CREDIT: 'Gutschriften von eBay', ADJUSTMENT: 'Korrekturen von eBay', SHIPPING_LABEL: 'Versandetiketten (ohne Bestellung)', SHOP_SUBSCRIPTION_FEE: 'Shop-Abo', STORE_SUBSCRIPTION_FEE: 'Shop-Abo', AD_FEE_STANDARD: 'Werbegebühren (Anzeigen hervorheben)', REGULATORY_OPERATING_FEE: 'Regulierungsgebühr', BELOW_STANDARD_FEE: 'Aufschlag (unter Standard)' };
 const gebuehrName = a => GEBUEHR_NAMEN[a] || String(a).replace(/_/g, ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
 
 // Antippen einer Zeile in „Gewinn pro Artikel“: alles im Detail

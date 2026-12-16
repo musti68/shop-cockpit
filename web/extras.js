@@ -28,9 +28,12 @@ function steuerZeilen(zr) {
     return { datum: new Date(v.datum).toLocaleDateString('de-DE'), bestellnr: v.bestellnr || '', titel: v.titel, kaeufer: v.kaeufer, menge: v.menge,
       verkauf: wert, versand: vEin, gebuehr: geb, etikett: etik, verp, ek, gewinn: wert + vEin - geb - etik - verp - ek };
   });
-  const werbung = sonst.filter(g => passt(g.datum)).reduce((s, g) => s + g.betrag, 0);
+  // Weitere eBay-Buchungen (Shop-Abo, Einstellgebühren, Werbung, Rückerstattungen, Gutschriften …) nach Art getrennt
+  const arten = {};
+  sonst.filter(g => passt(g.datum)).forEach(g => { const n = gebuehrName(g.art); arten[n] = Math.round(((arten[n] || 0) + g.betrag) * 100) / 100; });
+  const werbung = Object.values(arten).reduce((s, b) => s + b, 0);
   const sum = f => zeilen.reduce((s, z) => s + z[f], 0);
-  const summe = { verkauf: sum('verkauf'), versand: sum('versand'), gebuehr: sum('gebuehr'), etikett: sum('etikett'), verp: sum('verp'), ek: sum('ek'), werbung };
+  const summe = { verkauf: sum('verkauf'), versand: sum('versand'), gebuehr: sum('gebuehr'), etikett: sum('etikett'), verp: sum('verp'), ek: sum('ek'), werbung, arten };
   summe.gewinn = sum('gewinn') - werbung;
   return { zeilen, summe };
 }
@@ -57,7 +60,7 @@ function steuerSeite() {
         ${z(zeilen.length + ' Verkäufe', summe.verkauf)}
         ${z('Versand vom Käufer', summe.versand)}
         ${z('eBay-Gebühren', -summe.gebuehr)}
-        ${summe.werbung ? z('Werbe-/Anzeigegebühren', -summe.werbung) : ''}
+        ${Object.entries(summe.arten).filter(([, b]) => Math.abs(b) >= 0.005).map(([n, b]) => z(esc(n), -b)).join('')}
         ${z('Versandetiketten', -summe.etikett)}
         ${z('Verpackung', -summe.verp)}
         ${z('Einkauf', -summe.ek)}
@@ -85,7 +88,7 @@ function steuerCsv(zeilen, summe) {
   const zeile = z => STEUER_SPALTEN.map(([k]) => k === 'menge' ? z.menge : feld(z[k])).join(';');
   const text = [STEUER_SPALTEN.map(s => s[1]).join(';'), ...zeilen.map(zeile), '',
     `"Summe";;;;;${zahlDe(summe.verkauf)};${zahlDe(summe.versand)};${zahlDe(summe.gebuehr)};${zahlDe(summe.etikett)};${zahlDe(summe.verp)};${zahlDe(summe.ek)};`,
-    `"Werbe-/Anzeigegebühren";;;;;;;;;;;${zahlDe(-summe.werbung)}`, `"Gewinn gesamt";;;;;;;;;;;${zahlDe(summe.gewinn)}`].join('\r\n');
+    ...Object.entries(summe.arten).filter(([, b]) => Math.abs(b) >= 0.005).map(([n, b]) => `"${n.replace(/"/g, '""')}";;;;;;;;;;;${zahlDe(-b)}`), `"Gewinn gesamt";;;;;;;;;;;${zahlDe(summe.gewinn)}`].join('\r\n');
   dateiTeilen(`eBay-${steuerZeitraum}.csv`, '﻿' + text, 'text/csv');
 }
 // PDF direkt in der App erstellen (kein neues Fenster – man bleibt in der App) und teilen/speichern
@@ -138,7 +141,9 @@ async function steuerPdf(zeilen, summe) {
       body: [
         ['Verkaufserlöse', eur(summe.verkauf)], ['Versand vom Käufer', eur(summe.versand)],
         [{ content: 'Einnahmen gesamt', styles: { fontStyle: 'bold' } }, { content: eur(einnahmen), styles: { fontStyle: 'bold' } }],
-        ['eBay-Gebühren', minus(summe.gebuehr)], ['Werbe-/Anzeigegebühren', minus(summe.werbung)], ['Versandetiketten', minus(summe.etikett)],
+        ['eBay-Gebühren beim Verkauf', minus(summe.gebuehr)],
+        ...Object.entries(summe.arten).filter(([, b]) => Math.abs(b) >= 0.005).map(([n, b]) => [pdfText(n), b < 0 ? '+ ' + eur(-b) : minus(b)]),
+        ['Versandetiketten', minus(summe.etikett)],
         ['Verpackung', minus(summe.verp)], ['Wareneinkauf', minus(summe.ek)],
         [{ content: 'Ausgaben gesamt', styles: { fontStyle: 'bold' } }, { content: minus(ausgaben), styles: { fontStyle: 'bold' } }],
         [{ content: 'Gewinn', styles: { fontStyle: 'bold', fontSize: 11, fillColor: f.akzentHell } }, { content: eur(summe.gewinn), styles: { fontStyle: 'bold', fontSize: 11, fillColor: f.akzentHell, textColor: summe.gewinn < 0 ? f.rot : f.gruen } }],
@@ -184,7 +189,7 @@ async function steuerPdf(zeilen, summe) {
         footStyles: { fillColor: f.akzentHell, textColor: f.tinte, fontStyle: 'bold', halign: 'right' }, showFoot: 'lastPage',
         didParseCell: d => { if (d.section === 'head' && d.column.index > 3) d.cell.styles.halign = 'right'; if (d.column.index === 11 && d.section === 'body' && parseFloat(String(d.cell.raw).replace(',', '.')) < 0) d.cell.styles.textColor = f.rot; if (d.section === 'foot' && d.column.index < 4) d.cell.styles.halign = 'left'; },
       });
-      if (summe.werbung) { doc.setFontSize(8.5); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal'); doc.text(`Werbe-/Anzeigegebühren (${eur(summe.werbung)}) sind nicht einzelnen Verkäufen zugeordnet – sie stehen in der Übersicht auf Seite 1.`, rand, doc.lastAutoTable.finalY + 6); }
+      if (summe.werbung) { doc.setFontSize(8.5); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal'); doc.text(`Weitere eBay-Buchungen (${eur(summe.werbung)}, z. B. Abo, Werbung, Rückerstattungen) sind nicht einzelnen Verkäufen zugeordnet – sie stehen in der Übersicht auf Seite 1.`, rand, doc.lastAutoTable.finalY + 6); }
     }
     // Seitenzahlen
     const n = doc.getNumberOfPages();
