@@ -452,8 +452,66 @@ function zeichnen() {
   if (MEHR.some(m => m[0] === tab)) {
     $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
     document.getElementById('zurueck-mehr').onclick = () => { tab = 'mehr'; zeichnen(); window.scrollTo(0, 0); };
-  }
+  }  verlaufMerken();
 }
+
+// ---------- Wie in anderen Apps gewohnt (Jakob's Law) ----------
+// 1) Zurück-Taste (Android) und Wischen vom linken Rand (iPhone) gehen eine Ansicht zurück
+let verlaufStapel = [], verlaufIntern = false, verlaufWiederher = false;
+const ansichtHash = () => '#' + (offeneNachricht ? 'chat=' + encodeURIComponent(offeneNachricht) : tab);
+function verlaufMerken() {
+  if (verlaufWiederher) return;
+  const s = ansichtSchluessel(), oben = verlaufStapel.length - 1;
+  if (verlaufStapel[oben] === s) return;
+  const hash = ansichtHash();
+  const zustand = { ansicht: s, tab, detail: offenesDetail, nachricht: offeneNachricht, tiefe: verlaufStapel.length };
+  if (!verlaufStapel.length) { verlaufStapel.push(s); history.replaceState({ ...zustand, tiefe: 0 }, '', hash); return; }
+  // Eigener „Zurück“-Knopf führt zur vorigen Ansicht → im Verlauf zurück statt neuen Eintrag
+  if (verlaufStapel[oben - 1] === s) { verlaufStapel.pop(); verlaufIntern = true; history.back(); return; }
+  verlaufStapel.push(s); history.pushState(zustand, '', hash);
+}
+window.addEventListener('popstate', e => {
+  if (verlaufIntern) { verlaufIntern = false; return; }
+  const dlg = document.getElementById('dialog');
+  if (dlg.open) { // offenes Fenster: Zurück schließt nur das Fenster
+    dlg.close(); history.pushState({ ansicht: verlaufStapel[verlaufStapel.length - 1], tab, detail: offenesDetail, nachricht: offeneNachricht, tiefe: verlaufStapel.length - 1 }, '', ansichtHash());
+    return;
+  }
+  const st = e.state; if (!st || !st.ansicht) return;
+  tab = st.tab; offenesDetail = st.detail || null; offeneNachricht = st.nachricht || null;
+  verlaufStapel.length = st.tiefe; verlaufStapel.push(st.ansicht);
+  verlaufWiederher = true; zeichnen(); verlaufWiederher = false;
+});
+// Wischen vom linken Bildschirmrand nach rechts = zurück (in der Home-Bildschirm-App hat das iPhone dafür keine eigene Geste)
+(() => {
+  let start = null;
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; start = e.touches.length === 1 && t.clientX < 24 && verlaufStapel.length > 1 && !document.getElementById('dialog').open ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!start) return; const t = e.changedTouches[0], dx = t.clientX - start.x, dy = Math.abs(t.clientY - start.y); start = null;
+    if (dx > 80 && dy < 60) history.back();
+  }, { passive: true });
+})();
+// 2) Oben runterziehen = aktualisieren
+(() => {
+  const anz = document.createElement('div'); anz.id = 'ziehen'; anz.innerHTML = '<span>↻</span>'; document.body.appendChild(anz);
+  let y0 = null, weg = 0;
+  const darf = e => window.scrollY <= 0 && !document.getElementById('dialog').open && !(e.target.closest && e.target.closest('input,textarea,select,.balken-scroll,.foto-reihe'));
+  document.addEventListener('touchstart', e => { y0 = e.touches.length === 1 && darf(e) ? e.touches[0].clientY : null; weg = 0; }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 === null) return; weg = e.touches[0].clientY - y0;
+    if (weg <= 0 || window.scrollY > 0) { anz.style.cssText = ''; return; }
+    const z = Math.min(weg, 110);
+    anz.style.cssText = `opacity:${Math.min(1, z / 70)};transform:translate(-50%,${z * 0.6}px) rotate(${z * 3}deg)`;
+    anz.classList.toggle('bereit', weg > 75);
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (y0 === null) return; y0 = null;
+    const los = weg > 75 && window.scrollY <= 0; anz.classList.remove('bereit');
+    if (los) { anz.classList.add('dreht'); Promise.resolve(synchronisieren()).finally(() => { anz.classList.remove('dreht'); anz.style.cssText = ''; }); }
+    else anz.style.cssText = '';
+  }, { passive: true });
+})();
+
 
 // Reiter, die unter „Mehr“ liegen: [tab, Name, Beschreibung, Farbe, Symbol]
 const MEHR = [
@@ -2256,6 +2314,14 @@ function neuerArtikel() {
 function dialog(html, beiJa) {
   const d = document.getElementById('dialog'), f = document.getElementById('dialog-inhalt');
   f.innerHTML = html; d.returnValue = ''; d.showModal();
+  const anfang = [...f.querySelectorAll('input,textarea,select')].map(x => x.type === 'checkbox' ? x.checked : x.value).join('\u0001');
+  d.onclick = ev => {
+    if (ev.target !== d) return; // nur Klick auf den abgedunkelten Rand
+    const r = f.getBoundingClientRect();
+    if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) return;
+    const jetzt = [...f.querySelectorAll('input,textarea,select')].map(x => x.type === 'checkbox' ? x.checked : x.value).join('\u0001');
+    if (jetzt === anfang) d.close(); // Eingetipptes nicht aus Versehen verlieren
+  };
   // Seite dahinter festhalten, solange das Fenster offen ist (auch am iPhone)
   const y = window.scrollY, b = document.body.style;
   Object.assign(b, { position: 'fixed', top: -y + 'px', left: '0', right: '0' });
@@ -2273,7 +2339,11 @@ let toastTimer;
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3000); }
 function zeichnenKopf() { const t = tab; zeichnen(); tab = t; }
 
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0); });
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  // Wie gewohnt: aktiven Reiter nochmal antippen = nach oben scrollen
+  if (tab === b.dataset.tab && !offeneNachricht && !offenesDetail && window.scrollY > 0) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0);
+});
 document.getElementById('btn-sync').onclick = synchronisieren;
 document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offenesDetail = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
 
@@ -2286,7 +2356,7 @@ function hashOeffnen() {
   return true;
 }
 hashOeffnen();
-window.addEventListener('hashchange', () => { if (hashOeffnen()) { zeichnen(); window.scrollTo(0, 0); } });
+window.addEventListener('hashchange', () => { if (history.state && history.state.ansicht) return; if (hashOeffnen()) { zeichnen(); window.scrollTo(0, 0); } });
 if ('serviceWorker' in navigator && aufWorker()) navigator.serviceWorker.register('/sw.js').catch(() => {});
 pruefeBestand();
 designAnwenden();
