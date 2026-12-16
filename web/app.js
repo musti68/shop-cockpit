@@ -638,8 +638,13 @@ function verlaufMerken() {
   if (verlaufStapel[oben - 1] === s) { verlaufStapel.pop(); verlaufIntern = true; history.back(); return; }
   verlaufStapel.push(s); history.pushState(zustand, '', hash);
 }
+// Schutz gegen doppeltes Zurück: Handy-Geste (Android/Safari) und eigene Rand-Geste lösen zusammen aus
+let letzterPop = 0, gesteOffen = false, gesteSchritt = 0;
 window.addEventListener('popstate', e => {
   if (verlaufIntern) { verlaufIntern = false; return; }
+  const jetzt = Date.now(); letzterPop = jetzt;
+  if (gesteOffen) { gesteOffen = false; gesteSchritt = jetzt; } // erster Schritt nach der eigenen Geste = gewollt
+  else if (jetzt - gesteSchritt < 900) { gesteSchritt = 0; verlaufIntern = true; history.forward(); return; } // zweiter direkt danach = doppelt → zurücknehmen
   const dlg = document.getElementById('dialog');
   if (dlg.open) { // offenes Fenster: Zurück schließt nur das Fenster
     dlg.close(); history.pushState({ ansicht: verlaufStapel[verlaufStapel.length - 1], tab, detail: offenesDetail, nachricht: offeneNachricht, tiefe: verlaufStapel.length - 1 }, '', ansichtHash());
@@ -653,11 +658,14 @@ window.addEventListener('popstate', e => {
 // Wischen vom linken Bildschirmrand nach rechts = zurück (in der Home-Bildschirm-App hat das iPhone dafür keine eigene Geste)
 (() => {
   let start = null;
-  document.addEventListener('touchstart', e => { const t = e.touches[0]; start = e.touches.length === 1 && t.clientX < 24 && verlaufStapel.length > 1 && !document.getElementById('dialog').open ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; start = e.touches.length === 1 && t.clientX < 24 && verlaufStapel.length > 1 && !document.getElementById('dialog').open ? { x: t.clientX, y: t.clientY, zeit: Date.now() } : null; }, { passive: true });
   document.addEventListener('touchend', e => {
-    if (!start) return; const t = e.changedTouches[0], dx = t.clientX - start.x, dy = Math.abs(t.clientY - start.y); start = null;
-    if (dx > 80 && dy < 60) history.back();
+    if (!start) return; const t = e.changedTouches[0], dx = t.clientX - start.x, dy = Math.abs(t.clientY - start.y), seit = start.zeit; start = null;
+    if (!(dx > 80 && dy < 60)) return;
+    if (letzterPop > seit) return; // das Handy ist schon selbst zurückgegangen
+    gesteOffen = true; setTimeout(() => { gesteOffen = false; }, 1000); history.back();
   }, { passive: true });
+  document.addEventListener('touchcancel', () => { start = null; }, { passive: true });
 })();
 // Kein Zoomen mit zwei Fingern (iPhone beachtet die Seiten-Einstellung dafür nicht immer)
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
