@@ -2069,8 +2069,8 @@ function nachrichtDetail(nid) {
       .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
     const bisher = anweisung && ta.value.trim() ? ta.value.trim().slice(0, 3000) : '';
     return live()
-      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
-      : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! ${anweisung ? '[Demo – deine Vorgabe: „' + anweisung + '“]' : '[Demo: Hier steht im Live-Modus der KI-Vorschlag.]'}\n\n${S.einst.signatur || 'Viele Grüße'}`;
+      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
+      : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! ${anweisung ? '[Demo – deine Vorgabe: „' + anweisung + '“]' : '[Demo: Hier steht im Live-Modus der KI-Vorschlag.]'}\n\n${unterschrift()}`;
   };
   document.getElementById('ki-vorschlag').onclick = async ev => {
     const k = ev.currentTarget;
