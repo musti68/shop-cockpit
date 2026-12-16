@@ -1858,7 +1858,7 @@ async function monatsbericht(env, token, sofort = false) {
   await anAlleSenden(env, { titel: `📊 Dein ${name}`, text: `${stk(a)} Stück verkauft, ${eur(ua)} Umsatz${trend}.${top ? ` Bestseller: ${top[0].slice(0, 40)} (${top[1]}×).` : ''} Details: Mehr → Steuer-Export`, tag: 'monat-' + vor.join('-'), ziel: '/#steuer' });
 }
 
-// Bitte um Bewertung 1 Tag nach Zustellung (ohne Zustelldatum 6 Tage nach dem Kauf), einmal pro Bestellung.
+// Bitte um Bewertung 7 Tage nach dem Kauf (nur versendete Bestellungen), einmal pro Bestellung.
 // opts.vorschau: nur zeigen, wer fällig ist · opts.jetzt: sofort (ohne Uhrzeit-Fenster und Tagessperre)
 // Text der Bewertungs-Bitte – in der Wir-Form, mit Shop-Namen unter dem Gruß
 function bewertungsText(auto, kaeufer, titel) {
@@ -1878,10 +1878,8 @@ async function bewertungsBitten(env, token, opts = {}) {
   const seit = opts.frueher ? 0 : Date.parse(auto.bewertungSeit || 0) || 0;
   const [verkaeufe, zustellung] = await Promise.all([holeVerkaeufe(token, new Date(Date.now() - 21 * 864e5)), holeZustellungen(token).catch(() => ({}))]);
   // Ab wann ist eine Bestellung dran?
-  const faelligAb = v => {
-    const z = zustellung[v.bestellnr]?.zugestellt;
-    return z ? Date.parse(z) + 864e5 : Date.parse(v.datum) + 6 * 864e5;
-  };
+  // Immer am 7. Tag nach dem Kauf (ab Tagesbeginn, damit der tägliche Lauf ihn am richtigen Tag erwischt)
+  const faelligAb = v => { const d = new Date(Date.parse(v.datum) + 7 * 864e5); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
   const versucht = e => e && typeof e === 'object' ? e : (e ? { zeit: Math.abs(e), ok: e > 0, versuche: 1 } : null);
   const offen = [], spaeter = [], ohneVersand = [];
   const schon = new Set();
@@ -1892,7 +1890,7 @@ async function bewertungsBitten(env, token, opts = {}) {
     if (e && (e.ok || e.versuche >= 3)) continue;
     if (v.status !== 'versendet') { ohneVersand.push(v); continue; }
     const ab = faelligAb(v), zugestellt = zustellung[v.bestellnr]?.zugestellt;
-    if (!zugestellt && Date.now() - Date.parse(v.datum) > 14 * 864e5) continue; // zu alt ohne Zustellung
+    if (Date.now() - Date.parse(v.datum) > 20 * 864e5) continue; // zu alt
     (Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
   }
   const kurz = ({ v, ab, zugestellt }) => ({ bestellnr: v.bestellnr, kaeufer: v.kaeufer, titel: v.titel, ab: new Date(ab).toISOString(), zugestellt: zugestellt || null });

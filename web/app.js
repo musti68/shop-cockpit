@@ -2217,8 +2217,8 @@ function einstellungen() {
       <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
       <label>Shop-Name unter dem Gruß</label><input id="e-shopname" maxlength="40" value="${esc(shopName())}" placeholder="z. B. Enba Store">
       <p class="hinweis" style="margin:4px 0 0">Erscheint so: „${esc(e.signatur || 'Viele Grüße')}<br>Ihr ${esc(shopName() || '…')}“ – in automatischen Nachrichten und neuen Nachrichten an Käufer.</p>
-      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach der Zustellung automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
+      <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> 7 Tage nach dem Kauf automatisch um Bewertung bitten</label>
+      <p class="hinweis" style="margin-bottom:0">7 Tage nach dem Kauf geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung, nur wenn sie versendet ist. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
       <button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">⭐ Bewertungs-Bitten ansehen</button>
     </div>
     <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
@@ -2343,7 +2343,7 @@ function bewertungSeite() {
   box.innerHTML = `
     <div class="karte">
       <label style="display:flex;gap:10px;align-items:center;color:var(--text);margin:0;font-weight:600"><input type="checkbox" id="bw-an" ${d.an ? 'checked' : ''} style="width:auto"> Automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin:8px 0 0">1 Tag nach der Zustellung (ohne Zustelldatum 6 Tage nach dem Kauf) bekommt der Käufer einmal eine freundliche Nachricht. Gesendet wird einmal am Tag zwischen 10 und 20 Uhr.${d.an && d.seit ? ` Eingeschaltet seit ${dz(d.seit)}.` : ''}</p>
+      <p class="hinweis" style="margin:8px 0 0">7 Tage nach dem Kauf bekommt der Käufer einmal eine freundliche Nachricht (nur wenn die Bestellung versendet ist). Gesendet wird einmal am Tag zwischen 10 und 20 Uhr.${d.an && d.seit ? ` Eingeschaltet seit ${dz(d.seit)}.` : ''}</p>
       ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. <button class="btn klein" id="bw-angleichen">Angleichen</button></p>` : ''}
       <p class="hinweis" style="margin:8px 0 0">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht versendet` : ''}</p>
     </div>
@@ -2352,7 +2352,7 @@ function bewertungSeite() {
     ${bewFrueher ? '<p class="hinweis" style="margin-top:-8px">Zeigt auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur nach deiner Bestätigung – jeder höchstens einmal.</p>' : ''}
     <div class="karte"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">Jetzt fällig (${d.faellig.length})</h3>
       ${(d.an || bewFrueher) && d.faellig.length ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
-      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'seit ' + datum(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
+      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'fällig seit ' + datum(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
     <div class="karte"><h3>Demnächst (${d.spaeter.length})</h3>
       ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
     <div class="karte"><h3>Gesendet (${gesendet.length})</h3>
@@ -2374,7 +2374,7 @@ function bewertungSeite() {
 }
 // Ein-/Ausschalten (auch aus den Einstellungen)
 async function bewertungSchalten(an, feld) {
-  if (an && !confirm('Ab jetzt bekommt jeder Käufer 1 Tag nach der Zustellung automatisch eine Bitte um Bewertung. Einverstanden?')) { if (feld) feld.checked = false; return; }
+  if (an && !confirm('Ab jetzt bekommt jeder Käufer 7 Tage nach dem Kauf automatisch eine Bitte um Bewertung. Einverstanden?')) { if (feld) feld.checked = false; return; }
   S.einst.bewertungBitte = an; speichern();
   try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur, shopName: shopName() }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
   catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
