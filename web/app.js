@@ -555,7 +555,7 @@ function scrollMerken() {
 // die neue kommt leicht von links darunter hervor (kein Ausblenden → kein schwarzes Aufblitzen)
 function zurueckSchnappschuss() {
   const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0), alt = letzteAnsicht;
-  if (!alt || alt.tab !== tab || tiefe >= alt.tiefe || wenigBewegung() || !$inhalt.firstElementChild) return null;
+  if (!alt || alt.tab !== tab || tiefe >= alt.tiefe || wenigBewegung() || ohneAnimation || !$inhalt.firstElementChild) return null;
   document.querySelectorAll('.zurueck-schicht').forEach(x => x.remove());
   const r = $inhalt.getBoundingClientRect(), cs = getComputedStyle(document.body), hs = getComputedStyle(document.documentElement);
   const schicht = document.createElement('div'); schicht.className = 'zurueck-schicht'; schicht.setAttribute('aria-hidden', 'true');
@@ -578,6 +578,7 @@ function ansichtAnimieren() {
   const ansicht = { tab, schluessel: ansichtSchluessel(), tiefe };
   const alt = letzteAnsicht; letzteAnsicht = ansicht;
   if (!alt || alt.schluessel === ansicht.schluessel) return;
+  if (ohneAnimation) { if (tiefe < alt.tiefe) window.scrollTo(0, scrollMerk[ansicht.schluessel] || 0); $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'); return; }
   const art = alt.tab !== tab ? 'anim-tab' : tiefe > alt.tiefe ? 'anim-vor' : 'anim-zurueck';
   // Zurück: an die gemerkte Stelle springen, sonst nach oben
   if (art === 'anim-zurueck') window.scrollTo(0, scrollMerk[ansicht.schluessel] || 0);
@@ -663,9 +664,15 @@ function verlaufMerken() {
   verlaufStapel.push(s); history.pushState(zustand, '', hash);
 }
 // Schutz gegen doppeltes Zurück: Handy-Geste (Android/Safari) und eigene Rand-Geste lösen zusammen aus
-let letzterPop = 0, gesteOffen = false, gesteSchritt = 0;
+let letzterPop = 0, gesteOffen = false, gesteSchritt = 0, randBeruehrt = 0, ohneAnimation = false;
+// Scroll-Position setzt die App selbst – sonst springt der Browser zuerst woanders hin und dann nochmal
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+// Berührung am linken Rand merken: kommt danach ein „Zurück“, war es die Wisch-Geste des Handys (iPhone/Android).
+// Die hat schon selbst animiert → App zeichnet dann ohne eigene Animation, sonst flackert/springt es doppelt.
+document.addEventListener('touchstart', e => { if (e.touches[0] && e.touches[0].clientX < 40) randBeruehrt = Date.now(); }, { passive: true, capture: true });
 window.addEventListener('popstate', e => {
   if (verlaufIntern) { verlaufIntern = false; return; }
+  const handyGeste = !gesteOffen && Date.now() - randBeruehrt < 2500;
   const jetzt = Date.now(); letzterPop = jetzt;
   if (gesteOffen) { gesteOffen = false; gesteSchritt = jetzt; } // erster Schritt nach der eigenen Geste = gewollt
   else if (jetzt - gesteSchritt < 900) { gesteSchritt = 0; verlaufIntern = true; history.forward(); return; } // zweiter direkt danach = doppelt → zurücknehmen
@@ -677,7 +684,7 @@ window.addEventListener('popstate', e => {
   const st = e.state; if (!st || !st.ansicht) return;
   tab = st.tab; offenesDetail = st.detail || null; offeneNachricht = st.nachricht || null;
   verlaufStapel.length = st.tiefe; verlaufStapel.push(st.ansicht);
-  verlaufWiederher = true; zeichnen(); verlaufWiederher = false;
+  verlaufWiederher = true; ohneAnimation = handyGeste; zeichnen(); ohneAnimation = false; verlaufWiederher = false;
 });
 // Wischen vom linken Bildschirmrand nach rechts = zurück (in der Home-Bildschirm-App hat das iPhone dafür keine eigene Geste)
 (() => {
