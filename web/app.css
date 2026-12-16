@@ -883,3 +883,18 @@ html.thema .pr-vorschlag{background:rgba(var(--a-rgb),.12)}
 .pr-konk-zeile>span:first-child{display:flex;flex-direction:column;min-width:0}
 .pr-konk-titel{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .pr-konk-zeile .zahl{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+
+/* Gut verkauft */
+.markt-suche{display:flex;gap:8px;margin:6px 0 10px}
+.markt-suche input{flex:1}
+.markt-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.markt-chip{border:1px solid var(--linie);background:var(--karte);color:var(--text);border-radius:16px;padding:6px 12px;font:inherit;font-size:13.5px;cursor:pointer;transition:transform .2s var(--feder)}
+.markt-chip:active{transform:scale(.94)}
+.markt-chip.gemerkt{border-color:#f5b301}
+.markt-zeile{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:8px;background:var(--karte);border-radius:14px;color:inherit;text-decoration:none;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.markt-zeile img,.markt-bild{width:44px;height:44px;border-radius:9px;object-fit:cover;flex:none;background:var(--fuell);display:flex;align-items:center;justify-content:center}
+.markt-platz{width:20px;text-align:center;font-weight:700;color:var(--grau);flex:none}
+.markt-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.markt-titel{font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.markt-zahl{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;flex:none}
+.markt-zahl small{font-size:12px}

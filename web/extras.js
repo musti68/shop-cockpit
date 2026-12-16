@@ -307,6 +307,98 @@ function preisSeite() {
   const nb = document.getElementById('pr-neu'); if (nb) nb.onclick = () => preiseLaden(true);
 }
 
+// ---------- Gut verkauft (Marktchancen) ----------
+// Sucht bei eBay, was sich zu einem Begriff in den letzten 30 Tagen gut verkauft hat – als Ideen für neue Artikel.
+let marktErg = null, marktLaedt = false, marktBegriff = '', marktEk = '';
+const MARKT_IDEEN = ['Powerbank', 'Handyhülle', 'Ladekabel USB-C', 'Bluetooth Kopfhörer', 'LED Streifen', 'Smartwatch Armband', 'Displayschutz', 'Kfz Handyhalterung'];
+function marktGemerkt() { return S.marktGemerkt || (S.marktGemerkt = []); }
+function marktVorschlaege() {
+  const stop = new Set(['für', 'mit', 'und', 'der', 'die', 'das', 'neu', 'set', 'stück', 'pack', 'mah', 'watt', 'cm', 'mm', 'ml', 'pro']);
+  const aus = S.daten.artikel.map(a => a.titel.replace(/[()[\],]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !/^\d/.test(w) && !stop.has(w.toLowerCase())).slice(0, 2).join(' ')).filter(Boolean);
+  return [...new Set([...aus, ...MARKT_IDEEN])].filter(x => !marktGemerkt().includes(x)).slice(0, 10);
+}
+function marktDemo(q) {
+  const basis = 8 + (q.length % 7) * 3, n = ['Premium', 'Pro', '2er Set', 'Schwarz', 'Weiß', 'XL', 'Mini', 'Neu 2026', 'Original', 'Schnell'];
+  const liste = n.map((z, i) => { const v30 = Math.max(1, Math.round((60 - i * 6) * (1 + (q.length % 3) / 3))); return { id: 'd' + i, titel: `${q} ${z}`, preis: Math.round((basis + i * 1.7) * 100) / 100 - 0.01, versand: i % 3 ? 0 : 1.95, verkauft: v30 * (2 + i), verkauft30: v30, tage: 40 + i * 20, link: 'https://www.ebay.de', bild: '', verkaeufer: 'shop_' + (i + 1), prozent: 99.4 - i / 3, zustand: 'Neu' }; });
+  liste.forEach(t => t.gesamt = Math.round((t.preis + t.versand) * 100) / 100);
+  return { begriff: q, quelle: 'schaetzung', angebote: 400 + q.length * 90, summe30: liste.reduce((s_, t) => s_ + t.verkauft30, 0), preis: liste[3].gesamt, verkaeufer: 10, liste, zeit: new Date().toISOString() };
+}
+async function marktLaden(q, neu) {
+  q = String(q || '').trim(); if (q.length < 2) return toast('Bitte einen Begriff eingeben, z. B. „Powerbank“');
+  marktBegriff = q; marktLaedt = true; marktErg = null; if (tab === 'markt') marktSeite();
+  try { marktErg = live() ? await api('/api/markt', { q, neu: !!neu, eigene: S.daten.artikel.map(a => a.id) }) : marktDemo(q); }
+  catch (e) { marktErg = { fehler: e.message }; }
+  marktLaedt = false; if (tab === 'markt') marktSeite();
+}
+function marktStufe(wert, mittel, hoch) { return wert >= hoch ? ['hoch', 'gruen-text'] : wert >= mittel ? ['mittel', 'gelb-text'] : ['niedrig', 'rot-text']; }
+function marktSeite() {
+  const e = marktErg, gem = marktGemerkt();
+  const chip = (t, art) => `<button class="markt-chip ${art}" data-mq="${esc(t)}">${art === 'gemerkt' ? '★ ' : ''}${esc(t)}</button>`;
+  let ergebnis = '';
+  if (marktLaedt) ergebnis = `<div class="karte pr-laedt"><span class="dreh">⏳</span> Suche bei eBay, was sich bei „${esc(marktBegriff)}“ verkauft …</div>`;
+  else if (e?.fehler) ergebnis = `<div class="karte"><p class="rot-text">${esc(e.fehler)}</p></div>`;
+  else if (e) {
+    const nach = marktStufe(e.summe30, 40, 200), konk = marktStufe(e.angebote || 0, 300, 2000);
+    konk[1] = { hoch: 'rot-text', mittel: 'gelb-text', niedrig: 'gruen-text' }[konk[0]]; // viel Konkurrenz = schlecht
+    const chance = nach[0] === 'hoch' && konk[0] !== 'hoch' ? ['👍 Gute Chance', 'Viel Nachfrage und nicht zu viele Angebote.'] : nach[0] === 'niedrig' ? ['👎 Eher schwach', 'Wenig verkauft – lieber etwas anderes prüfen.'] : konk[0] === 'hoch' ? ['⚖️ Viel Konkurrenz', 'Gute Nachfrage, aber sehr viele Anbieter – nur mit gutem Preis oder Besonderheit.'] : ['🤔 Mittel', 'Kann sich lohnen – Preis und Einkauf genau rechnen.'];
+    const ek = parseFloat(String(marktEk).replace(',', '.')), k = kosten();
+    const gewinn = e.preis && ek >= 0 ? e.preis - e.preis * k.gebuehrProzent / 100 - k.gebuehrFix - ek - k.versandProPaket - k.verpackung : null;
+    const gemerktSchon = gem.includes(e.begriff);
+    ergebnis = `
+    <div class="zeile" style="justify-content:space-between;align-items:center;margin:4px 0 10px"><h3 style="margin:0">„${esc(e.begriff)}“</h3>
+      <button class="btn ghost klein" id="mk-merken">${gemerktSchon ? '★ Gemerkt' : '☆ Merken'}</button></div>
+    <div class="kacheln">
+      <div class="kachel"><div class="lbl">Verkauft (30 Tage)</div><div class="wert">≈ ${Math.round(e.summe30).toLocaleString('de-DE')}</div><div class="hinweis">Nachfrage <b class="${nach[1]}">${nach[0]}</b></div></div>
+      <div class="kachel"><div class="lbl">Angebote bei eBay</div><div class="wert">${(e.angebote ?? 0).toLocaleString('de-DE')}</div><div class="hinweis">Konkurrenz <b class="${konk[1]}">${konk[0]}</b></div></div>
+      <div class="kachel"><div class="lbl">Üblicher Preis</div><div class="wert">${e.preis ? euro(e.preis) : '–'}</div><div class="hinweis">inkl. Versand</div></div>
+      <div class="kachel"><div class="lbl">Verkäufer mit Umsatz</div><div class="wert">${e.verkaeufer}</div><div class="hinweis">in den Top ${e.liste.length}</div></div>
+    </div>
+    <div class="karte"><b>${chance[0]}</b><p class="hinweis" style="margin:4px 0 10px">${chance[1]}</p>
+      <label for="mk-ek">Dein Einkaufspreis pro Stück (zum Durchrechnen)</label>
+      <div class="mit-einheit"><input id="mk-ek" type="number" min="0" step="0.01" inputmode="decimal" placeholder="z. B. 4,50" value="${esc(marktEk)}"><span>€</span></div>
+      ${gewinn != null ? `<p style="margin:8px 0 0">Gewinn pro Stück beim üblichen Preis: <b class="${gewinn < 0 ? 'rot-text' : 'gruen-text'}">${euro(gewinn)}</b>${e.summe30 && gewinn > 0 ? `<br><small class="hinweis">Mit nur 10 % der Verkäufe wären das ≈ ${euro(gewinn * e.summe30 * 0.1)} im Monat.</small>` : ''}</p>` : ''}
+      ${live() ? '<button class="btn" id="mk-anbieten" style="margin-top:12px">➕ So etwas selbst anbieten</button>' : ''}
+    </div>
+    <h4 class="vari-h">Am meisten verkauft</h4>
+    ${e.liste.map((t, i) => `<a class="markt-zeile" href="${esc(t.link)}" target="_blank" rel="noopener">
+      <span class="markt-platz">${i + 1}</span>
+      ${t.bild ? `<img src="${esc(t.bild)}" alt="" loading="lazy">` : '<span class="markt-bild">📦</span>'}
+      <span class="markt-text"><span class="markt-titel">${esc(t.titel)}</span>
+        <small class="hinweis">${esc(t.verkaeufer)}${t.eigenes ? ' · <b>dein Angebot</b>' : ''}${t.verkauft && e.quelle !== 'echt' ? ` · ${t.verkauft.toLocaleString('de-DE')} insgesamt` : ''}</small></span>
+      <span class="markt-zahl"><b>${euro(t.gesamt)}</b><small class="gruen-text">≈ ${String(Math.round(t.verkauft30)).replace('.', ',')} / Monat</small></span></a>`).join('') || '<div class="karte"><div class="leer">Keine Verkäufe gefunden – anderen Begriff probieren.</div></div>'}
+    <p class="hinweis">${e.quelle === 'echt' ? 'Echte Verkäufe der letzten 30 Tage in Deutschland (eBay Marketplace Insights).' : '≈ geschätzt: verkaufte Stück eines Angebots ÷ Tage online × 30. Gezählt werden die 60 passendsten Sofort-Kaufen-Angebote aus Deutschland – echte Zahlen kann eBay nur mit einer extra Freigabe liefern.'} Stand: ${new Date(e.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} Uhr.</p>
+    <button class="btn ghost klein" id="mk-neu">↻ Neu laden</button>`;
+  }
+  $inhalt.innerHTML = `${mehrKopf('Gut verkauft')}
+    <p class="hinweis" style="margin-top:-4px">Finde heraus, was sich bei eBay gerade verkauft – als Ideen für neue Artikel.</p>
+    <form class="markt-suche" id="mk-form"><input id="mk-q" type="search" placeholder="z. B. Powerbank" value="${esc(marktBegriff)}" enterkeyhint="search"><button class="btn">Prüfen</button></form>
+    ${gem.length ? `<div class="markt-chips">${gem.map(t => chip(t, 'gemerkt')).join('')}</div>` : ''}
+    ${!e && !marktLaedt ? `<p class="hinweis" style="margin:12px 0 6px">Ideen zum Antippen:</p><div class="markt-chips">${marktVorschlaege().map(t => chip(t, '')).join('')}</div>` : ''}
+    ${ergebnis}`;
+  mehrKopfVerbinden();
+  document.getElementById('mk-form').onsubmit = ev => { ev.preventDefault(); document.getElementById('mk-q').blur(); marktLaden(document.getElementById('mk-q').value); };
+  $inhalt.querySelectorAll('[data-mq]').forEach(b => b.onclick = () => marktLaden(b.dataset.mq));
+  const neu = document.getElementById('mk-neu'); if (neu) neu.onclick = () => marktLaden(marktBegriff, true);
+  const ekf = document.getElementById('mk-ek'); if (ekf) ekf.onchange = () => { marktEk = ekf.value; marktSeite(); };
+  const mm = document.getElementById('mk-merken'); if (mm) mm.onclick = () => {
+    const l = marktGemerkt(), i = l.indexOf(e.begriff); if (i >= 0) l.splice(i, 1); else l.unshift(e.begriff); S.marktGemerkt = l.slice(0, 12); speichern(); marktSeite();
+    toast(i >= 0 ? 'Nicht mehr gemerkt' : '★ Gemerkt – steht jetzt oben zum schnellen Prüfen'); };
+  const ma = document.getElementById('mk-anbieten'); if (ma) ma.onclick = () => marktAnbieten(e);
+}
+function marktAnbieten(e) {
+  const offen = S.angebot && (S.angebot.titel || angebotBilder.length);
+  dialog(`<h3>➕ Neues Angebot vorbereiten</h3>
+    <p>Ein neues Angebot wird mit dem Begriff „${esc(e.begriff)}“ und dem üblichen Preis von <b>${euro(e.preis || 0)}</b> vorbereitet. Fotos, Titel und Beschreibung machst du dann selbst (oder mit der KI). Bei eBay wird erst etwas eingestellt, wenn du es bestätigst.</p>
+    ${offen ? '<p class="hinweis" style="color:var(--rot)">Achtung: Dein angefangenes Angebot wird dabei ersetzt.</p>' : ''}
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Vorbereiten</button></div>`, () => {
+    const A = leeresAngebot();
+    Object.assign(A, { angaben: e.begriff, preis: e.preis ? String(krumm(e.preis).toFixed(2)) : '' });
+    S.angebot = A; angebotBilder = []; autoStand = null; speichern(); bilderMerken();
+    offenesDetail = null; tab = 'anbieten'; zeichnen(); window.scrollTo(0, 0);
+    toast('Angebot vorbereitet – jetzt Fotos hinzufügen');
+  });
+}
+
 // ---------- Ladenhüter (Schwache Artikel) ----------
 // Tipp je Artikel aus Aufrufen, Beobachtern und Online-Dauer – mit passenden Knöpfen
 function ladenhueterTipp(a) {

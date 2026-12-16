@@ -514,7 +514,7 @@ function zeichnen() {
   scrollMerken();
   zaehlerSetzen(); leisteZeigen();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
   ansichtAnimieren();
   if (MEHR.some(m => m[0] === tab)) {
     $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
@@ -587,6 +587,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (typeo
 const MEHR = [
   ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
+  ['markt', 'Gut verkauft', 'Was bei eBay in den letzten 30 Tagen gut lief – Ideen für neue Artikel', '#34c759', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
   ['schwach', 'Ladenhüter', 'Lange ohne Verkauf – Tipps, neuer Titel, Preis, Angebot', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
   ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
@@ -2695,7 +2696,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }
   else return false;

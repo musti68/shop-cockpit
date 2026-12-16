@@ -262,6 +262,9 @@ export default {
       if (url.pathname === '/api/preis-vorschlag' && req.method === 'POST') {
         return json(await preisVorschlag(await appZugang(env), await req.json()));
       }
+      if (url.pathname === '/api/markt' && req.method === 'POST') {
+        try { return json(await marktSuche(env, await req.json())); } catch (e) { return json({ fehler: e.message }, 400); }
+      }
       if (url.pathname === '/api/preis-vergleich' && req.method === 'POST') {
         const b = await req.json();
         const liste = (b.artikel || []).filter(a => /^\d+$/.test(String(a.id || ''))).slice(0, 60);
@@ -1794,6 +1797,77 @@ async function preisVergleich(env, token, a, neu, eigene = new Set()) {
   }
   await env.SPEICHER.put(schl, JSON.stringify(e), { expirationTtl: 12 * 3600 });
   return e;
+}
+
+// ---------- Marktchancen: Was verkauft sich bei eBay gut? ----------
+// 1. Wahl: echte Verkäufe der letzten 30 Tage (Marketplace Insights API – braucht eine Freigabe von eBay).
+// Sonst: Schätzung aus aktiven Angeboten (verkaufte Stück ÷ Tage online × 30).
+async function insightsZugang(env) {
+  const v = await env.SPEICHER.get('app_token_insights');
+  if (v) return v === 'nein' ? null : v;
+  try {
+    const t = await tokenAnfrage(env, `grant_type=client_credentials&scope=${encodeURIComponent('https://api.ebay.com/oauth/api_scope/buy.marketplace.insights')}`);
+    await env.SPEICHER.put('app_token_insights', t.access_token, { expirationTtl: Math.max(60, t.expires_in - 120) });
+    return t.access_token;
+  } catch { await env.SPEICHER.put('app_token_insights', 'nein', { expirationTtl: 86400 }); return null; }
+}
+async function marktSuche(env, b) {
+  const q = String(b.q || '').replace(/[^\p{L}\p{N}\s.-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (q.length < 2) throw new Error('Bitte einen Suchbegriff eingeben');
+  const schl = 'markt:' + q.toLowerCase(), eigene = new Set((b.eigene || []).map(String));
+  if (!b.neu) { const c = await env.SPEICHER.get(schl, 'json'); if (c) return markiere(c); }
+  function markiere(e) { e.liste.forEach(t => t.eigenes = eigene.has(t.id)); return e; }
+  const kopf = t => ({ Authorization: 'Bearer ' + t, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE', 'Accept-Language': 'de-DE' });
+  const jetzt = Date.now();
+  let liste = [], quelle = 'schaetzung', angebote = null;
+  // a) echte Verkaufsdaten
+  const ti = await insightsZugang(env);
+  if (ti) {
+    try {
+      const filter = `lastSoldDate:[${new Date(jetzt - 30 * 864e5).toISOString()}..${new Date(jetzt).toISOString()}],itemLocationCountry:DE`;
+      const r = await fetch(`${EBAY}/buy/marketplace_insights/v1_beta/item_sales/search?q=${encodeURIComponent(q)}&limit=200&filter=${encodeURIComponent(filter)}`, { headers: kopf(ti) });
+      const j = await r.json();
+      if (r.ok) {
+        liste = (j.itemSales || []).filter(i => i.lastSoldPrice?.currency === 'EUR').map(i => ({ id: i.legacyItemId || i.itemId, titel: i.title, preis: Number(i.lastSoldPrice.value), versand: Number(i.shippingOptions?.[0]?.shippingCost?.value || 0),
+          verkauft30: Number(i.totalSoldQuantity || 1), verkauft: Number(i.totalSoldQuantity || 1), link: i.itemWebUrl, bild: i.image?.imageUrl || '', verkaeufer: i.seller?.username || '', zustand: i.condition || '', zuletzt: i.lastSoldDate }));
+        if (liste.length) quelle = 'echt';
+      } else if (r.status === 403 || r.status === 401) await env.SPEICHER.put('app_token_insights', 'nein', { expirationTtl: 86400 });
+    } catch { /* weiter mit Schätzung */ }
+  }
+  // b) Schätzung aus aktiven Angeboten
+  const token = await appZugang(env);
+  const r = await fetch(`${EBAY}/buy/browse/v1/item_summary/search?q=${encodeURIComponent(q)}&limit=100&filter=${encodeURIComponent('buyingOptions:{FIXED_PRICE},itemLocationCountry:DE')}`, { headers: kopf(token) });
+  const j = await r.json();
+  if (!r.ok) throw new Error('eBay-Suche: ' + (j.errors?.[0]?.message || r.status));
+  angebote = Number(j.total || 0);
+  if (quelle !== 'echt') {
+    const sum = (j.itemSummaries || []).filter(i => i.price?.currency === 'EUR').slice(0, 60);
+    const details = {};
+    for (let i = 0; i < sum.length; i += 20) {
+      const ids = sum.slice(i, i + 20).map(x => x.itemId).join(',');
+      try {
+        const rr = await fetch(`${EBAY}/buy/browse/v1/item/?item_ids=${encodeURIComponent(ids)}`, { headers: kopf(token) });
+        const jj = await rr.json();
+        for (const it of jj.items || []) details[it.itemId] = it;
+      } catch { /* einzelne Gruppe überspringen */ }
+    }
+    liste = sum.map(i => {
+      const d = details[i.itemId] || {}, verkauft = Number(d.estimatedAvailabilities?.[0]?.estimatedSoldQuantity || 0);
+      const seit = Date.parse(i.itemCreationDate || d.itemCreationDate || '') || null, tage = seit ? Math.max(1, (jetzt - seit) / 864e5) : null;
+      const verkauft30 = !verkauft ? 0 : !tage || tage <= 30 ? verkauft : Math.round(verkauft / tage * 30 * 10) / 10;
+      return { id: i.legacyItemId, titel: i.title, preis: Number(i.price.value), versand: Number(i.shippingOptions?.[0]?.shippingCost?.value || 0), verkauft, verkauft30, tage: tage ? Math.round(tage) : null,
+        link: i.itemWebUrl, bild: i.image?.imageUrl || '', verkaeufer: i.seller?.username || '', prozent: i.seller?.feedbackPercentage ? Number(i.seller.feedbackPercentage) : null, zustand: i.condition || '' };
+    }).filter(t => t.verkauft > 0);
+  }
+  liste.forEach(t => t.gesamt = Math.round((t.preis + t.versand) * 100) / 100);
+  liste.sort((x_, y) => y.verkauft30 - x_.verkauft30);
+  const summe30 = Math.round(liste.reduce((s_, t) => s_ + t.verkauft30, 0));
+  // mittlerer Verkaufspreis, gewichtet nach verkauften Stück
+  const gew = liste.flatMap(t => Array(Math.max(1, Math.min(50, Math.round(t.verkauft30)))).fill(t.gesamt)).sort((x_, y) => x_ - y);
+  const e = { begriff: q, quelle, angebote, summe30, preis: gew.length ? gew[Math.floor(gew.length / 2)] : null,
+    verkaeufer: new Set(liste.map(t => t.verkaeufer).filter(Boolean)).size, liste: liste.slice(0, 40), zeit: new Date().toISOString() };
+  await env.SPEICHER.put(schl, JSON.stringify(e), { expirationTtl: 6 * 3600 });
+  return markiere(e);
 }
 
 // Preisvorschlag beim Anbieten: ähnliche Sofort-Kaufen-Angebote in DE suchen (Preis inkl. Versand)
