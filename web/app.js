@@ -149,7 +149,7 @@ function sicherungUebernehmen(b) {
   if (d.nbHaken) S.nbHaken = d.nbHaken;
   if (d.mindestLive) { S.mindestLive = { ...S.mindestLive, ...d.mindestLive }; S.daten.artikel.forEach(a => { if (S.mindestLive[a.sku] != null) a.mindest = S.mindestLive[a.sku]; }); }
   S.sicherung = { ...(S.sicherung || {}), hash: kurzHash(JSON.stringify(sicherungDaten())), zeit: b.zeit };
-  speichern(); designAnwenden(); zeichnen();
+  speichern(); designAnwenden(); appNameAnwenden(); zeichnen();
   toast('✓ Sicherung vom ' + datumZeit(b.zeit) + ' übernommen');
 }
 const datumZeit = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -2074,10 +2074,23 @@ function designAnwenden() {
 }
 dunkelAbfrage?.addEventListener?.('change', () => designAnwenden());
 
+// Eigener Name oben in der Leiste (und als Name beim „Zum Home-Bildschirm“-Hinzufügen)
+const STANDARD_NAME = 'Shop-Cockpit';
+function appNameAnwenden() {
+  const n = (S.einst.appName || '').trim() || STANDARD_NAME;
+  const el = document.getElementById('app-name'); if (el) el.textContent = n;
+  document.title = n + ' – eBay im Blick';
+  const m = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (m) m.content = n;
+}
 function einstellungen() {
   const e = S.einst;
   const dm = e.design || 'auto';
   $inhalt.innerHTML = `<h2>Einstellungen</h2>
+    <div class="karte"><h3>🏷️ App-Name</h3>
+      <label for="e-appname" style="margin-top:0">Name oben in der Leiste</label>
+      <input id="e-appname" maxlength="22" value="${esc(e.appName || '')}" placeholder="${STANDARD_NAME}">
+      <p class="hinweis" style="margin-bottom:0">Leer lassen = „${STANDARD_NAME}“. Fürs Symbol auf dem Home-Bildschirm kannst du den Namen beim Hinzufügen auch selbst eintippen.</p>
+    </div>
     <div class="karte"><h3>🎨 Design</h3>
       <div class="design-wahl">${[['hell', 'Hell'], ['dunkel', 'Dunkel'], ['auto', 'Automatisch']].map(([w, t]) => `<button data-design="${w}" class="${dm === w ? 'aktiv' : ''}"><i class="vs-${w}"></i>${t}</button>`).join('')}
         <div class="edel-titel">✨ Edel</div>
@@ -2141,6 +2154,7 @@ function einstellungen() {
   });
   m.onchange = () => { sp('modus', m.value); richtlinien = null; lf.classList.toggle('hidden', m.value !== 'live'); S.gesehen = null; S.neu = []; if (m.value === 'demo') { S.daten = demoDaten(); pruefeBestellungen(); } speichern(); zeichnenKopf(); };
   document.getElementById('e-marke').oninput = ev => sp('marke', ev.target.value);
+  document.getElementById('e-appname').oninput = ev => { sp('appName', ev.target.value.trim()); appNameAnwenden(); };
   document.getElementById('e-g-speichern').onclick = () => {
     const v = Math.round(parseFloat(String(document.getElementById('e-g-betrag').value).replace(',', '.')) * 100) / 100;
     if (!(v >= 0)) return toast('Bitte einen Betrag eingeben, z. B. 20');
@@ -2362,6 +2376,7 @@ window.addEventListener('hashchange', () => { if (history.state && history.state
 if ('serviceWorker' in navigator && aufWorker()) navigator.serviceWorker.register('/sw.js').catch(() => {});
 pruefeBestand();
 designAnwenden();
+appNameAnwenden();
 zeichnen();
 bilderLaden();
 if (live()) synchronisieren();

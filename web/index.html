@@ -15,7 +15,8 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand">Shop-Cockpit <span id="modus-badge" class="badge">Demo</span></div>
+  <div class="brand"><span id="app-name">Shop-Cockpit</span> <span id="modus-badge" class="badge">Demo</span></div>
+  <script>/* eigenen App-Namen sofort zeigen */try{var n=(JSON.parse(localStorage['shopcockpit-v1']||'{}').einst||{}).appName;if(n)document.getElementById('app-name').textContent=n}catch(x){}</script>
   <button id="btn-sync" class="btn ghost" title="Daten neu laden">Aktualisieren</button>
 </header>
 
