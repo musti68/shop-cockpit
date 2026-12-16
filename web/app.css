@@ -803,3 +803,15 @@ html{overscroll-behavior-y:contain}
 @media (pointer: coarse){#btn-sync{display:none}}
 /* Kein Zoomen wie in einer echten App (kein Doppeltipp-Zoom) */
 html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+
+/* Lager-Aufstellung */
+.lu-zeile{display:flex;align-items:center;gap:10px;width:100%;border:0;background:var(--fuell);color:var(--text);border-radius:12px;padding:8px 10px;margin:6px 0;font:inherit;text-align:left;cursor:pointer}
+.lu-zeile img,.lu-leer{width:40px;height:40px;border-radius:9px;object-fit:cover;flex:none;display:flex;align-items:center;justify-content:center;background:var(--karte);font-size:20px}
+.lu-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lu-titel{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lu-text small{color:var(--grau);font-size:12px}
+.lu-balken{height:5px;border-radius:3px;background:rgba(127,127,127,.18);overflow:hidden}
+.lu-balken i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--blau2,var(--blau)),var(--blau))}
+.lu-zeile b{white-space:nowrap;font-size:14px}
+html.thema .lu-zeile{background:rgba(var(--a-rgb),.1)}
+html.thema .lu-balken i{background:linear-gradient(90deg,var(--a2),var(--a))}

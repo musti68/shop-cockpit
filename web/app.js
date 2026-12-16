@@ -991,6 +991,38 @@ async function artikelDetails(aid) {
   }
 }
 
+// Kachel „Stück auf Lager“ bzw. „Warenwert“ antippen: Aufstellung je Artikel
+function lagerUebersicht(art) {
+  const alle = S.daten.artikel, wert = art === 'wert';
+  const ekWert = a => (ekVon(a.sku) || 0) * a.bestand;
+  const gesamtStk = alle.reduce((s, a) => s + a.bestand, 0), gesamtEk = alle.reduce((s, a) => s + ekWert(a), 0);
+  const verkaufswert = alle.reduce((s, a) => s + a.preis * a.bestand, 0);
+  const ohneEk = alle.filter(a => ekVon(a.sku) === null && a.bestand > 0);
+  const liste = alle.filter(a => a.bestand > 0 && (!wert || ekVon(a.sku) !== null)).sort((x, y) => wert ? ekWert(y) - ekWert(x) : y.bestand - x.bestand);
+  const max = Math.max(1, ...liste.map(a => wert ? ekWert(a) : a.bestand));
+  const zeile = a => { const w = wert ? ekWert(a) : a.bestand;
+    return `<button type="button" class="lu-zeile" data-ludetail="${esc(a.id)}">
+      ${a.bild ? `<img src="${esc(a.bild)}" alt="" loading="lazy">` : '<span class="lu-leer">📦</span>'}
+      <span class="lu-text"><span class="lu-titel">${esc(a.titel)}</span>
+        <span class="lu-balken"><i style="width:${Math.max(3, w / max * 100)}%"></i></span>
+        <small>${wert ? `${a.bestand} Stk. × ${euro(ekVon(a.sku))} EK` : `${euro(a.preis)} · ${Math.round(a.bestand / Math.max(1, gesamtStk) * 100)} % vom Lager`}</small></span>
+      <b>${wert ? euro(w) : w + ' Stk.'}</b></button>`; };
+  const leer = alle.filter(a => a.bestand === 0);
+  dialog(`<h3>${wert ? '💶 Warenwert im Lager' : '📦 Stück auf Lager'}</h3>
+    <div class="ad-werte" style="grid-template-columns:repeat(${wert ? 3 : 3},1fr)">
+      ${wert ? `<div><small>Einkaufswert</small><b>${euro(gesamtEk)}</b></div><div><small>Verkaufswert</small><b>${euro(verkaufswert)}</b></div><div><small>Möglicher Rohgewinn</small><b class="${verkaufswert - gesamtEk < 0 ? 'rot-text' : 'gruen-text'}">${euro(verkaufswert - gesamtEk)}</b></div>`
+        : `<div><small>Stück gesamt</small><b>${gesamtStk.toLocaleString('de-DE')}</b></div><div><small>Artikel</small><b>${alle.length}</b></div><div><small>Ausverkauft</small><b class="${leer.length ? 'rot-text' : ''}">${leer.length}</b></div>`}
+    </div>
+    ${wert ? '<p class="hinweis" style="margin:4px 0 8px">Verkaufswert = alles zum jetzigen Preis verkauft, Rohgewinn = vor eBay-Gebühren und Versand.</p>' : ''}
+    <div class="vd-liste" style="max-height:48vh;overflow:auto;outline:none">
+      ${liste.map(zeile).join('') || '<div class="leer">Nichts auf Lager</div>'}
+      ${wert && ohneEk.length ? `<h4 class="vari-h">⚠️ Einkaufspreis fehlt (${ohneEk.length})</h4><p class="hinweis" style="margin:0 0 6px">Nicht im Warenwert enthalten – EK im Bestand eintragen.</p>${ohneEk.map(a => `<button type="button" class="lu-zeile" data-ludetail="${esc(a.id)}">${a.bild ? `<img src="${esc(a.bild)}" alt="" loading="lazy">` : '<span class="lu-leer">📦</span>'}<span class="lu-text"><span class="lu-titel">${esc(a.titel)}</span><small>${a.bestand} Stk.</small></span><b class="rot-text">EK ?</b></button>`).join('')}` : ''}
+      ${!wert && leer.length ? `<h4 class="vari-h">Ausverkauft (${leer.length})</h4>${leer.map(a => `<button type="button" class="lu-zeile" data-ludetail="${esc(a.id)}">${a.bild ? `<img src="${esc(a.bild)}" alt="" loading="lazy">` : '<span class="lu-leer">📦</span>'}<span class="lu-text"><span class="lu-titel">${esc(a.titel)}</span></span><b class="rot-text">0 Stk.</b></button>`).join('')}` : ''}
+    </div>
+    <div class="zeile rechts" style="margin-top:12px"><button class="btn" value="nein">Schließen</button></div>`);
+  document.querySelectorAll('[data-ludetail]').forEach(b => b.onclick = () => { document.getElementById('dialog').close(); setTimeout(() => artikelDetails(b.dataset.ludetail), 50); });
+}
+
 function bestand() {
   const alleArtikel = bestandSortiert();
   const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
@@ -999,9 +1031,9 @@ function bestand() {
     <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
     <div class="kacheln">
       <button class="kachel${aktiv('alle')}" data-bfilter="alle"><div class="lbl">Artikel im Verkauf</div><div class="wert">${alleArtikel.length}</div><div class="lbl">verschiedene Angebote</div></button>
-      <div class="kachel"><div class="lbl">Stück auf Lager</div><div class="wert">${alleArtikel.reduce((s, a) => s + a.bestand, 0).toLocaleString('de-DE')}</div><div class="lbl">insgesamt</div></div>
+      <button class="kachel" id="k-lager"><div class="lbl">Stück auf Lager</div><div class="wert">${alleArtikel.reduce((s, a) => s + a.bestand, 0).toLocaleString('de-DE')}</div><div class="lbl">insgesamt</div></button>
       <button class="kachel ${niedrig().length ? 'warn' : ''}${aktiv('wenig')}" data-bfilter="wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
-      <div class="kachel"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></div>
+      <button class="kachel" id="k-warenwert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
       ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}${aktiv('schwach')}" data-bfilter="schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
     </div>
     ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${bestandFilter === 'wenig' ? 'Wenig Bestand' : 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
@@ -1040,6 +1072,8 @@ function bestand() {
   $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
+  document.getElementById('k-lager').onclick = () => lagerUebersicht('stueck');
+  document.getElementById('k-warenwert').onclick = () => lagerUebersicht('wert');
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
   $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
     bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;
