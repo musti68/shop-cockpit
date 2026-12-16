@@ -461,17 +461,59 @@ function ansichtAnimieren() {
   $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck');
   void $inhalt.offsetWidth; // Animation neu starten
   $inhalt.classList.add(art);
+  staffeln(); if (art !== 'anim-zurueck') zahlenHochzaehlen();
   // Danach wieder entfernen, sonst würden Kacheln beim automatischen Aktualisieren erneut einfliegen
   clearTimeout(ansichtAnimieren.t);
-  ansichtAnimieren.t = setTimeout(() => $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'), 1400);
+  ansichtAnimieren.t = setTimeout(() => $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'), 900);
 }
+// Bausteine nacheinander einblenden (nur die ersten auf dem Bildschirm, äußere Ebene)
+const STAFFEL = '.kachel,.karte,.nachr,.liste-zeile,.ad-verkauf,.segment,.unter-reiter,table';
+function staffeln() {
+  let i = 0; const h = innerHeight;
+  $inhalt.querySelectorAll(STAFFEL).forEach(el => {
+    el.classList.remove('staffel');
+    const oben = el.parentElement.closest(STAFFEL); if (oben && $inhalt.contains(oben) && !oben.classList.contains('kacheln')) return;
+    const r = el.getBoundingClientRect(); if (r.top > h + 40 || i > 14) return;
+    el.style.setProperty('--i', i++); el.classList.add('staffel');
+  });
+}
+const wenigBewegung = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Zahlen in Kacheln kurz hochzählen lassen (z. B. „1.234,50 €“)
+function zahlenHochzaehlen() {
+  if (wenigBewegung()) return;
+  $inhalt.querySelectorAll('.kachel .wert').forEach(el => {
+    if (el.children.length) return;
+    const t = el.textContent, m = t.match(/-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:,\d+)?/); if (!m) return;
+    const ziel = Number(m[0].replace(/\./g, '').replace(',', '.')); if (!ziel || Math.abs(ziel) < 2) return;
+    const nk = (m[0].split(',')[1] || '').length, vor = t.slice(0, m.index), nach = t.slice(m.index + m[0].length);
+    const fmt = z => vor + z.toLocaleString('de-DE', { minimumFractionDigits: nk, maximumFractionDigits: nk, useGrouping: m[0].includes('.') || Math.abs(ziel) >= 10000 }) + nach;
+    const start = performance.now(), dauer = 650;
+    const schritt = jetzt => { if (!el.isConnected) return; const p = Math.min(1, (jetzt - start) / dauer), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = p < 1 ? fmt(ziel * e) : t; if (p < 1) requestAnimationFrame(schritt); };
+    el.textContent = fmt(0); requestAnimationFrame(schritt);
+  });
+}
+// Leuchtender „Pillen“-Hintergrund gleitet in der Leiste unten zum aktiven Reiter
+function tabPille() {
+  const leiste = document.querySelector('.tabs'); if (!leiste) return;
+  let p = leiste.querySelector('.tab-pille'); const akt = leiste.querySelector('button.aktiv');
+  if (!p) { p = document.createElement('i'); p.className = 'tab-pille'; leiste.prepend(p); }
+  if (!akt) { p.style.opacity = 0; return; }
+  leiste.classList.remove('mit-pille'); const cs = getComputedStyle(akt);
+  const farbe = cs.backgroundImage !== 'none' ? cs.backgroundImage : cs.backgroundColor;
+  leiste.classList.add('mit-pille');
+  Object.assign(p.style, { background: farbe, boxShadow: cs.boxShadow, borderRadius: cs.borderRadius, opacity: farbe === 'rgba(0, 0, 0, 0)' ? 0 : 1,
+    width: akt.offsetWidth + 'px', height: akt.offsetHeight + 'px', transform: `translate(${akt.offsetLeft}px,${akt.offsetTop}px)` });
+  if (!p.dataset.bereit) requestAnimationFrame(() => { p.dataset.bereit = 1; });
+}
+addEventListener('resize', () => tabPille());
 $inhalt.addEventListener('animationend', ev => { if (ev.target === $inhalt) $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'); });
 function zeichnen() {
   document.getElementById('modus-badge').textContent = live() ? 'Live' : 'Demo';
   document.getElementById('modus-badge').className = 'badge' + (live() ? ' live' : '');
   scrollMerken();
   zaehlerSetzen(); leisteZeigen();
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab))));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
   ansichtAnimieren();
   if (MEHR.some(m => m[0] === tab)) {
@@ -2600,8 +2642,20 @@ function neuerArtikel() {
 }
 
 // ---------- Hilfen ----------
+// Fenster gleiten beim Schließen weich weg (statt einfach zu verschwinden)
+const dialogEl = document.getElementById('dialog'), echtSchliessen = HTMLDialogElement.prototype.close;
+dialogEl.close = function (wert) {
+  if (!this.open || this.classList.contains('zu')) return;
+  if (wenigBewegung()) return echtSchliessen.call(this, wert);
+  this.classList.add('zu');
+  this._zuT = setTimeout(() => { this.classList.remove('zu'); if (this.open) echtSchliessen.call(this, wert); }, 200);
+};
+dialogEl.addEventListener('cancel', ev => { ev.preventDefault(); dialogEl.close(); }); // Esc / Zurück-Taste
+document.getElementById('dialog-inhalt').addEventListener('submit', ev => { ev.preventDefault(); dialogEl.close(ev.submitter?.value ?? ''); });
 function dialog(html, beiJa) {
   const d = document.getElementById('dialog'), f = document.getElementById('dialog-inhalt');
+  if (d.classList.contains('zu')) { clearTimeout(d._zuT); d.classList.remove('zu'); echtSchliessen.call(d); return setTimeout(() => dialog(html, beiJa), 30); }
+  if (d.open) { echtSchliessen.call(d); return setTimeout(() => dialog(html, beiJa), 30); }
   f.innerHTML = html; d.returnValue = ''; d.showModal();
   const anfang = [...f.querySelectorAll('input,textarea,select')].map(x => x.type === 'checkbox' ? x.checked : x.value).join('\u0001');
   d.onclick = ev => {
@@ -2625,7 +2679,7 @@ function bestaetigen(frage, text, beiJa) {
   if (!text) document.querySelector('#dialog .btn.gruen').textContent = 'Ja';
 }
 let toastTimer;
-function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 3000); }
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.remove('hidden', 'raus'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.add('raus'); toastTimer = setTimeout(() => el.classList.add('hidden'), 260); }, 3000); }
 function zeichnenKopf() { const t = tab; zeichnen(); tab = t; }
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
