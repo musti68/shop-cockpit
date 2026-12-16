@@ -815,3 +815,7 @@ html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:10
 .lu-zeile b{white-space:nowrap;font-size:14px}
 html.thema .lu-zeile{background:rgba(var(--a-rgb),.1)}
 html.thema .lu-balken i{background:linear-gradient(90deg,var(--a2),var(--a))}
+
+/* kurz aufleuchten, wenn man per Kachel hierher springt */
+@keyframes aufblitzen{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px rgba(var(--a-rgb,47,107,255),.55)}}
+.aufblitzen{animation:aufblitzen 1.2s ease-out .25s}

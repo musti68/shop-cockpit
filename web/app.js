@@ -654,26 +654,45 @@ function uebersichtDetail(art) {
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">${titel}</h2>
     <div class="kacheln">
-      <div class="kachel"><div class="lbl">Umsatz</div><div class="wert">${euro(umsatz)}</div></div>
-      <div class="kachel"><div class="lbl">Verkäufe</div><div class="wert">${l.length}</div><div class="lbl">${stueck} Stück</div></div>
-      <div class="kachel"><div class="lbl">Ø pro Verkauf</div><div class="wert">${euro(l.length ? umsatz / l.length : 0)}</div></div>
-      <div class="kachel"><div class="lbl">Käufer</div><div class="wert">${kaeufer}</div></div>
-      ${tage > 1 ? `<div class="kachel"><div class="lbl">Ø pro Tag</div><div class="wert">${euro(umsatz / tage)}</div></div>
-      <div class="kachel"><div class="lbl">Bester Tag</div><div class="wert">${bester && bester.u ? euro(bester.u) : '–'}</div><div class="lbl">${bester && bester.u ? datum(bester.d.toISOString()) : ''}</div></div>` : ''}
+      <button class="kachel" data-ziel="u-artikel"><div class="lbl">Umsatz</div><div class="wert">${euro(umsatz)}</div><div class="lbl">nach Artikel</div></button>
+      <button class="kachel" data-ziel="u-alle"><div class="lbl">Verkäufe</div><div class="wert">${l.length}</div><div class="lbl">${stueck} Stück</div></button>
+      <button class="kachel" data-ziel="u-alle"><div class="lbl">Ø pro Verkauf</div><div class="wert">${euro(l.length ? umsatz / l.length : 0)}</div></button>
+      <button class="kachel" id="u-kaeufer"><div class="lbl">Käufer</div><div class="wert">${kaeufer}</div><div class="lbl">wer kauft am meisten</div></button>
+      ${tage > 1 ? `<button class="kachel" data-ziel="u-tage"><div class="lbl">Ø pro Tag</div><div class="wert">${euro(umsatz / tage)}</div></button>
+      <button class="kachel" id="u-bester"><div class="lbl">Bester Tag</div><div class="wert">${bester && bester.u ? euro(bester.u) : '–'}</div><div class="lbl">${bester && bester.u ? datum(bester.d.toISOString()) : ''}</div></button>` : ''}
     </div>
-    ${tage > 1 ? `<div class="karte"><h3>Umsatz pro Tag</h3>
+    ${tage > 1 ? `<div class="karte" id="u-tage"><h3>Umsatz pro Tag</h3>
       ${balkenMitAchse(proTag, t => `${datum(t.d.toISOString())}: ${euro(t.u)} (${t.n})`)}
       <div class="achse"><span>${datum(proTag[0].d.toISOString())}</span><span>heute</span></div></div>` : ''}
-    <div class="karte"><h3>Nach Artikel</h3>
+    <div class="karte" id="u-artikel"><h3>Nach Artikel</h3>
       ${artikelListe.length ? `<table>
       ${artikelListe.map(([t, p]) => `<tr><td>${titelZelle(t, bildVon({ titel: t }), `${p.n} Stück · ${Math.round(p.u / umsatz * 100)} %`)}</td><td class="zahl"><b>${euro(p.u)}</b></td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>
-    <div class="karte"><h3>Alle Verkäufe (${l.length})</h3>
+    <div class="karte" id="u-alle"><h3>Alle Verkäufe (${l.length})</h3>
       ${l.length ? `<table>
       ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${zeit(v.datum)} · ${esc(v.kaeufer)}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}</table>` : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>`;
-  zurueckVerbinden(); etikettKnoepfeVerbinden();
+  zurueckVerbinden(); etikettKnoepfeVerbinden(); kachelZieleVerbinden();
+  const bt = document.getElementById('u-bester'); if (bt) bt.onclick = () => { if (bester && bester.u) tagDetails(bester.d.toISOString()); };
+  document.getElementById('u-kaeufer').onclick = () => {
+    const pro = {}; l.forEach(v => { const k = v.kaeufer || '?'; const p = pro[k] || (pro[k] = { n: 0, u: 0, letzte: v }); p.n++; p.u += v.preis * v.menge; });
+    const liste = Object.entries(pro).sort((a, b) => b[1].u - a[1].u);
+    dialog(`<h3>👥 Käufer – ${tage === 1 ? 'heute' : `letzte ${tage} Tage`}</h3>
+      <p class="hinweis" style="margin-top:0">${liste.length} Käufer · ${liste.filter(([, p]) => p.n > 1).length} haben mehrmals gekauft</p>
+      <div class="vd-liste" style="max-height:52vh;overflow:auto;outline:none">${liste.map(([k, p]) => `<button type="button" class="ad-verkauf" data-kvk="${esc(p.letzte.id)}"><span>${esc(k)}${p.n > 1 ? ` <span class="tag">${p.n}×</span>` : ''}</span><b>${euro(p.u)}</b></button>`).join('') || '<div class="leer">Keine Käufer</div>'}</div>
+      <div class="zeile rechts" style="margin-top:12px"><button class="btn" value="nein">Schließen</button></div>`);
+    document.querySelectorAll('[data-kvk]').forEach(b => b.onclick = () => { document.getElementById('dialog').close(); setTimeout(() => verkaufDetails(b.dataset.kvk), 50); });
+  };
+}
+// Kachel mit data-ziel antippen: zum passenden Abschnitt der Seite springen und ihn kurz hervorheben
+function kachelZieleVerbinden() {
+  $inhalt.querySelectorAll('[data-ziel]').forEach(b => b.onclick = () => {
+    const z = document.getElementById(b.dataset.ziel); if (!z) return;
+    const y = z.getBoundingClientRect().top + window.scrollY - (parseInt(getComputedStyle(document.documentElement).getPropertyValue('--kopf-h')) || 56) - 60;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+    z.classList.remove('aufblitzen'); void z.offsetWidth; z.classList.add('aufblitzen');
+  });
 }
 
 function versandDetail() {
@@ -683,16 +702,18 @@ function versandDetail() {
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Noch zu versenden</h2>
     <div class="kacheln">
-      <div class="kachel ${l.length ? 'warn' : ''}"><div class="lbl">Offene Pakete</div><div class="wert">${l.length}</div></div>
-      <div class="kachel"><div class="lbl">Warenwert</div><div class="wert">${euro(wert)}</div></div>
-      <div class="kachel ${alt >= 2 ? 'warn' : ''}"><div class="lbl">Älteste wartet seit</div><div class="wert">${l.length ? (alt ? alt + ' Tag' + (alt > 1 ? 'en' : '') : 'heute') : '–'}</div></div>
+      <button class="kachel ${l.length ? 'warn' : ''}" data-ziel="v-liste"><div class="lbl">Offene Pakete</div><div class="wert">${l.length}</div></button>
+      <button class="kachel" data-ziel="v-liste"><div class="lbl">Warenwert</div><div class="wert">${euro(wert)}</div></button>
+      <button class="kachel ${alt >= 2 ? 'warn' : ''}" id="v-aelteste"><div class="lbl">Älteste wartet seit</div><div class="wert">${l.length ? (alt ? alt + ' Tag' + (alt > 1 ? 'en' : '') : 'heute') : '–'}</div></button>
     </div>
-    <div class="karte">${l.length ? `<table>
+    <div class="karte" id="v-liste">${l.length ? `<table>
       ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${etikettKnopf(v)}</td></tr>`; }).join('')}</table>` : '<div class="leer">Alles versendet 🎉</div>'}
     </div>
     <p class="hinweis">Älteste oben · rot = wartet ab 2 Tagen</p>`;
   zurueckVerbinden(); etikettKnoepfeVerbinden();
+  kachelZieleVerbinden();
+  document.getElementById('v-aelteste').onclick = () => { if (l.length) verkaufDetails(l[0].id); };
 }
 
 // Bereits versendete Bestellungen (neueste oben)

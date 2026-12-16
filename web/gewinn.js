@@ -173,12 +173,12 @@ function gewinnDetail() {
     <div class="segment">${[[1, 'Heute'], [7, '7 Tage'], [30, '30 Tage'], ['jahr', String(heute().getFullYear())]].map(([t, n]) => `<button data-tage="${t}" class="${gewinnTage === t ? 'aktiv' : ''}">${n}</button>`).join('')}</div>
     ${gewinnTage === 'jahr' && live() && !jahrDaten ? '<div class="karte"><span class="hinweis">Lade alle Verkäufe seit 1. Januar von eBay …</span></div>' : ''}
     <div class="kacheln">
-      <div class="kachel"><div class="lbl">Gewinn nach allen Abzügen</div><div class="wert" style="color:${r.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(r.gewinn)}</div><div class="lbl">${marge} % vom Umsatz</div></div>
-      <div class="kachel"><div class="lbl">Ø Gewinn pro Verkauf</div><div class="wert">${euro(r.anzahl ? r.gewinn / r.anzahl : 0)}</div><div class="lbl">${r.anzahl} Verkäufe</div></div>
+      <button class="kachel" data-ziel="g-zusammen"><div class="lbl">Gewinn nach allen Abzügen</div><div class="wert" style="color:${r.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(r.gewinn)}</div><div class="lbl">${marge} % vom Umsatz</div></button>
+      <button class="kachel" data-ziel="g-artikel"><div class="lbl">Ø Gewinn pro Verkauf</div><div class="wert">${euro(r.anzahl ? r.gewinn / r.anzahl : 0)}</div><div class="lbl">${r.anzahl} Verkäufe</div></button>
     </div>
     ${r.ekFehlt.length ? `<div class="karte" style="background:rgba(255,149,0,.1)"><b>⚠️ Einkaufspreis fehlt</b> bei: ${r.ekFehlt.map(esc).join(', ')}.<br><span class="hinweis">Gewinn dadurch zu hoch – EK im Bestand eintragen.</span></div>` : ''}
     ${live() && S.daten.etikettFehler === 'zugriff' ? '<div class="karte"><b>🏷️ Echte Etikett-Preise</b><p class="hinweis">Einmal eBay neu verbinden, dann sieht die App die Etikett-Preise.</p><button class="btn" id="g-neu-verbinden">eBay neu verbinden</button></div>' : ''}
-    <div class="karte"><h3>So setzt sich der Gewinn zusammen</h3><table>
+    <div class="karte" id="g-zusammen"><h3>So setzt sich der Gewinn zusammen</h3><table>
       ${zeile('Verkaufspreise', r.umsatz)}
       ${zeile('Versand, vom Käufer bezahlt', r.versandEin)}
       ${zeile('eBay-Gebühren für Verkäufe', -r.gebuehren, r.geschaetzt ? `teils geschätzt (${k.gebuehrProzent} % + ${euro(k.gebuehrFix)})` : 'laut eBay')}
@@ -191,13 +191,13 @@ function gewinnDetail() {
       ${zeile('Gewinn', r.gewinn, '', true)}
     </table>
     <p class="hinweis" style="margin-bottom:0">Ohne Einkommensteuer</p></div>
-    <div class="karte"><h3>Gewinn pro Artikel</h3>
+    <div class="karte" id="g-artikel"><h3>Gewinn pro Artikel</h3>
       ${artikel.length ? `<table>
       ${artikel.map(p => `<tr data-artikel-gewinn="${esc(p.sku)}" style="cursor:pointer"><td>${titelZelle(p.titel, bildVon({ sku: p.sku, titel: p.titel }), `${p.menge} Stück · ${euro(p.gewinn / p.menge)} pro Stück${p.ekFehlt ? ' · <span class="gelb-text">EK fehlt</span>' : ''}`)}</td>
         <td class="zahl"><b style="color:${p.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(p.gewinn)}</b> <span class="hinweis">›</span></td></tr>`).join('')}</table>`
       : '<div class="leer">Keine Verkäufe in diesem Zeitraum</div>'}
     </div>`;
-  zurueckVerbinden();
+  zurueckVerbinden(); kachelZieleVerbinden();
   const gn = document.getElementById('g-neu-verbinden'); if (gn) gn.onclick = aufrufeOeffnen;
   $inhalt.querySelectorAll('[data-tage]').forEach(b => b.onclick = () => { gewinnTage = b.dataset.tage === 'jahr' ? 'jahr' : Number(b.dataset.tage); gewinnDetail(); });
   $inhalt.querySelectorAll('[data-artikel-gewinn]').forEach(z => z.onclick = () => artikelGewinnDetail(z.dataset.artikelGewinn));
