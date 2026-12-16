@@ -206,35 +206,104 @@ async function steuerPdf(zeilen, summe) {
 }
 
 // ---------- Preis-Assistent ----------
-let preisErg = null, preisLaedt = false;
+// Vergleicht jeden eigenen Artikel (Preis + Versand) mit ähnlichen Sofort-Kaufen-Angeboten in DE,
+// zeigt Lage, Gewinn und einen Preisvorschlag. Geändert wird erst nach „Bei eBay speichern“.
+let preisErg = null, preisLaedt = false, preisFilter = 'alle', preisStand = null;
 async function preiseLaden(neu) {
-  if (!preisLaedt) { preisLaedt = true; zeichnen(); }
+  if (!preisLaedt) { preisLaedt = true; if (tab === 'preise') zeichnen(); }
   try {
     if (live()) preisErg = (await api('/api/preis-vergleich', { neu, artikel: S.daten.artikel.map(a => ({ id: a.id, titel: a.titel })) })).ergebnis;
-    else preisErg = S.daten.artikel.map(a => ({ id: a.id, anzahl: 12, median: Math.round(a.preis * (0.8 + Math.random() * 0.4) * 100) / 100, min: a.preis * 0.7 }));
+    else preisErg = preisDemo();
+    preisStand = Date.now();
   } catch (e) { toast('Preisvergleich fehlgeschlagen: ' + e.message); }
   preisLaedt = false; if (tab === 'preise') zeichnen();
+}
+function preisDemo() {
+  const faktor = [0.72, 1.3, 1.0, 0.95, 1.12, 0.6];
+  return S.daten.artikel.map((a, i) => {
+    if (i === 5) return { id: a.id, anzahl: 1 };
+    const v = a.preis < 15 ? 1.95 : 0, med = Math.round((a.preis + v) * faktor[i % faktor.length] * 100) / 100;
+    const gl = [0.8, 0.88, 0.93, 0.97, 1].map((f, j) => ({ titel: a.titel + ' – Angebot ' + (j + 1), preis: Math.round(med * f * 100) / 100, versand: 0, gesamt: Math.round(med * f * 100) / 100, link: 'https://www.ebay.de', verkaeufer: 'haendler_' + (j + 1), prozent: 99.1 - j, zustand: 'Neu' }));
+    return { id: a.id, anzahl: 18 + i * 3, eigenerVersand: v, min: gl[0].gesamt, unten: Math.round(med * 0.9 * 100) / 100, median: med, oben: Math.round(med * 1.12 * 100) / 100, max: Math.round(med * 1.4 * 100) / 100, guenstigste: gl, begriff: a.titel };
+  });
+}
+const krumm = p => Math.max(0.99, Math.floor(p) - 0.01 + (p - Math.floor(p) >= 0.5 ? 0.5 : 0)); // 19,49 / 19,99
+// Gewinn je Stück bei einem Artikelpreis (mit Gebühren, Etikett, Verpackung, Einkauf); null ohne Einkaufspreis
+function gewinnBeiPreis(a, preis, versandEin) {
+  const k = kosten(), ek = ekVon(a.sku); if (ek == null) return null;
+  const verp = k.verp[a.sku] !== undefined ? Number(k.verp[a.sku]) : k.verpackung, brutto = preis + versandEin;
+  return brutto - brutto * k.gebuehrProzent / 100 - k.gebuehrFix - ek - k.versandProPaket - verp;
+}
+function mindestPreis(a, versandEin) {
+  const k = kosten(), ek = ekVon(a.sku); if (ek == null) return null;
+  const verp = k.verp[a.sku] !== undefined ? Number(k.verp[a.sku]) : k.verpackung;
+  return Math.max(0.99, Math.ceil(((k.gebuehrFix + ek + k.versandProPaket + verp) / (1 - k.gebuehrProzent / 100) - versandEin) * 100) / 100);
+}
+function preisUrteil(e, a) {
+  if (e.fehler) return { art: 'ohne', stufe: 0, text: 'Fehler: ' + e.fehler, klasse: '' };
+  if (!e.median || e.anzahl < 3) return { art: 'ohne', stufe: 0, text: 'Zu wenig ähnliche Angebote', klasse: '' };
+  const v = e.eigenerVersand ?? 0, eigen = a.preis + v, q = eigen / e.median, mind = mindestPreis(a, v);
+  const lage = eigen <= e.unten ? 'unter den günstigsten 25 %' : eigen >= e.oben ? 'teurer als 75 % der Angebote' : 'im Mittelfeld';
+  let r;
+  if (q > 1.15) r = { art: 'teuer', stufe: 3, text: `${Math.round((q - 1) * 100)} % teurer als üblich`, klasse: 'rot-text', vorschlag: krumm(e.median - v) };
+  else if (q < 0.85) r = { art: 'billig', stufe: 2, text: `${Math.round((1 - q) * 100)} % günstiger als üblich`, klasse: 'gelb-text', vorschlag: krumm(Math.max(e.unten, e.median * 0.95) - v) };
+  else r = { art: 'ok', stufe: 1, text: 'Preis passt', klasse: 'gruen-text' };
+  r.lage = lage; r.eigen = eigen; r.v = v; r.abw = Math.abs(q - 1); r.mind = mind;
+  if (mind != null && a.preis < mind) { r.verlust = true; if (!r.vorschlag || r.vorschlag < mind) r.vorschlag = Math.ceil(mind * 2) / 2 - 0.01 >= mind ? Math.ceil(mind * 2) / 2 - 0.01 : Math.ceil(mind); }
+  if (r.vorschlag != null && mind != null && r.vorschlag < mind) { r.untergrenze = true; r.vorschlag = Math.ceil(mind * 100) / 100; }
+  if (r.vorschlag != null && Math.abs(r.vorschlag - a.preis) < 0.05) delete r.vorschlag;
+  return r;
+}
+function preisBalken(e, u) {
+  const lo = Math.min(e.min, u.eigen), hi = Math.max(e.max || e.oben, u.eigen), sp = hi - lo || 1, pos = x => ((x - lo) / sp * 100).toFixed(1) + '%';
+  return `<div class="pr-balken" role="img" aria-label="Dein Preis ${euro(u.eigen)}, üblich ${euro(e.median)}">
+    <span class="pr-band" style="left:${pos(e.unten)};right:calc(100% - ${pos(e.oben)})"></span>
+    <span class="pr-med" style="left:${pos(e.median)}"></span>
+    <span class="pr-ich ${u.art}" style="left:${pos(u.eigen)}"></span></div>
+    <div class="pr-skala"><span>${euro(lo)}</span><span>üblich ${euro(e.median)}</span><span>${euro(hi)}</span></div>`;
 }
 function preisSeite() {
   if (!preisErg && !preisLaedt) { preisLaedt = true; setTimeout(() => preiseLaden(false)); }
   const zuArt = id_ => S.daten.artikel.find(a => a.id === id_);
-  const liste = (preisErg || []).map(e => ({ e, a: zuArt(e.id) })).filter(x => x.a);
-  const urteil = ({ e, a }) => {
-    if (e.fehler || e.anzahl < 3 || !e.median) return { stufe: 0, text: 'zu wenig Vergleich', klasse: '' };
-    const q = a.preis / e.median;
-    if (q > 1.15) return { stufe: 3, text: `${Math.round((q - 1) * 100)} % teurer als üblich`, klasse: 'rot-text' };
-    if (q < 0.85) return { stufe: 2, text: `${Math.round((1 - q) * 100)} % günstiger – evtl. erhöhen`, klasse: 'gelb-text' };
-    return { stufe: 1, text: 'Preis passt', klasse: 'gruen-text' };
-  };
-  liste.forEach(x => x.u = urteil(x));
-  liste.sort((a, b) => b.u.stufe - a.u.stufe);
+  const alleL = (preisErg || []).map(e => ({ e, a: zuArt(e.id) })).filter(x => x.a);
+  alleL.forEach(x => x.u = preisUrteil(x.e, x.a));
+  alleL.sort((x, y) => y.u.stufe - x.u.stufe || (y.u.abw || 0) - (x.u.abw || 0));
+  const zahl = art => alleL.filter(x => x.u.art === art).length, verlust = alleL.filter(x => x.u.verlust).length;
+  const liste = alleL.filter(x => preisFilter === 'alle' || x.u.art === preisFilter);
+  const kachel = (art, titel, farbe, unter) => `<button class="kachel ${preisFilter === art ? 'aktiv-filter' : ''}" data-prf="${art}" style="--f:${farbe};--t:${farbe}24"><div class="lbl">${titel}</div><div class="wert">${zahl(art)}</div><div class="hinweis">${unter}</div></button>`;
   $inhalt.innerHTML = `${mehrKopf('Preis-Assistent')}
-    ${preisLaedt ? '<div class="karte"><span class="hinweis">Vergleiche deine Preise mit anderen Angeboten bei eBay …</span></div>' : ''}
-    ${liste.length ? `<div class="karte"><table>${liste.map(({ e, a, u }) => `<tr><td>${titelZelle(a.titel, a.bild, `<span class="${u.klasse}">${u.text}</span>`)}</td>
-      <td class="zahl"><b>${euro(a.preis)}</b><div class="hinweis">${e.median ? 'üblich ' + euro(e.median) : '–'}${e.anzahl ? ` · ${e.anzahl} Angeb.` : ''}</div></td></tr>`).join('')}</table></div>` : ''}
-    <p class="hinweis">Vergleich mit ähnlichen Sofort-Kaufen-Angeboten in Deutschland (ohne Versand). Kann ungenau sein, wenn andere Produkte mitgezählt werden.</p>
-    ${preisLaedt ? '' : '<button class="btn ghost" id="pr-neu">Neu vergleichen</button>'}`;
+    ${preisLaedt ? '<div class="karte pr-laedt"><span class="dreh">⏳</span> Vergleiche deine Preise mit ähnlichen Angeboten bei eBay …</div>' : ''}
+    ${alleL.length ? `<div class="kacheln">${kachel('teuer', 'Zu teuer', '#ff3b30', 'über 15 % drüber')}${kachel('billig', 'Zu günstig', '#ff9500', 'Geld verschenkt?')}${kachel('ok', 'Passt', '#34c759', '±15 % vom Üblichen')}${kachel('ohne', 'Kein Vergleich', '#8e8e93', 'zu wenig Angebote')}</div>
+    ${verlust ? `<div class="karte" style="background:rgba(255,59,48,.08)"><b>⚠️ ${verlust} Artikel ${verlust === 1 ? 'macht' : 'machen'} beim jetzigen Preis Verlust</b><p class="hinweis" style="margin:4px 0 0">Gerechnet mit Einkaufspreis, eBay-Gebühren, Etikett und Verpackung aus den Einstellungen.</p></div>` : ''}
+    ${preisFilter !== 'alle' ? `<button class="btn ghost klein" data-prf="alle" style="margin-bottom:10px">✕ Filter aufheben – alle ${alleL.length} zeigen</button>` : ''}` : ''}
+    ${liste.map(({ e, a, u }) => {
+      const g = u.eigen != null ? gewinnBeiPreis(a, a.preis, u.v) : null, gv = u.vorschlag != null ? gewinnBeiPreis(a, u.vorschlag, u.v) : null;
+      return `<div class="karte pr-karte">
+      ${titelZelle(a.titel, a.bild, `<span class="${u.klasse}">${u.text}</span>${u.lage ? ` · ${u.lage}` : ''}`)}
+      ${u.art !== 'ohne' ? `<div class="pr-zahlen">
+        <div><small>Dein Preis</small><b>${euro(a.preis)}</b><small>${u.v ? '+ ' + euro(u.v) + ' Versand' : e.eigenerVersand === 0 ? 'Gratis-Versand' : 'Versand ?'}</small></div>
+        <div><small>Üblich</small><b>${euro(e.median)}</b><small>inkl. Versand</small></div>
+        <div><small>Günstigstes</small><b>${euro(e.min)}</b><small>${e.anzahl} Angebote</small></div></div>
+      ${preisBalken(e, u)}` : `<p class="hinweis" style="margin:8px 0 0">${e.fehler ? '' : 'Für diesen Titel gibt es kaum gleiche Angebote – Vergleich nicht möglich.'}</p>`}
+      ${g != null ? `<p class="pr-gewinn">Gewinn pro Stück jetzt: <b class="${g < 0 ? 'rot-text' : ''}">${euro(g)}</b>${u.mind != null ? ` · ohne Verlust ab <b>${euro(u.mind)}</b>` : ''}</p>` : u.art !== 'ohne' ? `<p class="pr-gewinn hinweis">Einkaufspreis fehlt – im Bestand eintragen, dann rechnet der Assistent den Gewinn mit.</p>` : ''}
+      ${u.vorschlag != null ? `<div class="pr-vorschlag">💡 Vorschlag: <b>${euro(u.vorschlag)}</b>${u.v ? ' + Versand' : ''}${gv != null ? ` · Gewinn dann ${euro(gv)}` : ''}${u.untergrenze ? '<br><small>Weiter runter geht nicht ohne Verlust.</small>' : u.verlust ? '<br><small>Damit machst du keinen Verlust mehr.</small>' : ''}</div>` : ''}
+      <div class="zeile" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+        ${live() && u.vorschlag != null ? `<button class="btn klein" data-prsetz="${esc(a.id)}" data-preis="${u.vorschlag}">Auf ${euro(u.vorschlag)} ändern</button>` : ''}
+        ${live() ? `<button class="btn ghost klein" data-prsetz="${esc(a.id)}">Preis ändern</button>` : ''}
+        ${e.guenstigste?.length ? `<button class="btn ghost klein" data-prkonk="${esc(a.id)}">Konkurrenz ansehen</button>` : ''}
+      </div>
+      ${e.guenstigste?.length ? `<div class="pr-konk hidden" id="prk-${esc(a.id)}"><h4 class="vari-h">Die günstigsten ähnlichen Angebote</h4>${e.guenstigste.map(t => `<a class="pr-konk-zeile" href="${esc(t.link)}" target="_blank" rel="noopener">
+        <span><span class="pr-konk-titel">${esc(t.titel)}</span><small class="hinweis">${esc(t.verkaeufer)}${t.prozent ? ` · ${String(t.prozent).replace('.', ',')} % positiv` : ''}${t.zustand ? ' · ' + esc(t.zustand) : ''}</small></span>
+        <span class="zahl"><b>${euro(t.gesamt)}</b><small class="hinweis">${t.versand ? 'inkl. ' + euro(t.versand) + ' Versand' : 'Gratis-Versand'}</small></span></a>`).join('')}
+        <p class="hinweis" style="margin:6px 0 0">Gesucht nach: „${esc(e.begriff || '')}“. Tippen öffnet das Angebot bei eBay.</p></div>` : ''}
+    </div>`; }).join('')}
+    ${!live() && alleL.length ? '<p class="hinweis">Demo: Preise ändern geht nur im Live-Modus.</p>' : ''}
+    <p class="hinweis">Verglichen wird <b>Preis + Versand</b> mit ähnlichen Sofort-Kaufen-Angeboten aus Deutschland. Ausreißer (Zubehör, Sets) werden herausgerechnet. Kann trotzdem ungenau sein, wenn andere Produkte mitgezählt werden – dann „Konkurrenz ansehen“ prüfen.${preisStand ? ` Stand: ${new Date(preisStand).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.` : ''}</p>
+    ${preisLaedt ? '' : '<button class="btn ghost" id="pr-neu">↻ Neu vergleichen</button>'}`;
   mehrKopfVerbinden();
+  $inhalt.querySelectorAll('[data-prf]').forEach(b => b.onclick = () => { preisFilter = preisFilter === b.dataset.prf ? 'alle' : b.dataset.prf; preisSeite(); });
+  $inhalt.querySelectorAll('[data-prkonk]').forEach(b => b.onclick = () => { const el = document.getElementById('prk-' + b.dataset.prkonk); el.classList.toggle('hidden'); b.textContent = el.classList.contains('hidden') ? 'Konkurrenz ansehen' : 'Konkurrenz ausblenden'; });
+  $inhalt.querySelectorAll('[data-prsetz]').forEach(b => b.onclick = () => preisAendern(b.dataset.prsetz, b.dataset.preis ? Number(b.dataset.preis) : undefined, () => { if (tab === 'preise') preisSeite(); }));
   const nb = document.getElementById('pr-neu'); if (nb) nb.onclick = () => preiseLaden(true);
 }
 

@@ -910,7 +910,7 @@ function bestandAendern(aid) {
 }
 
 // Preis eines eingestellten Angebots ändern – bei Varianten je Variante; geändert wird erst nach „Bei eBay speichern“
-async function preisAendern(aid) {
+async function preisAendern(aid, vorschlag, danach) {
   const a = S.daten.artikel.find(x => x.id === aid);
   if (!a) return;
   let info;
@@ -920,7 +920,7 @@ async function preisAendern(aid) {
   const feld = (name, wert) => `<div class="mit-einheit"><input name="${name}" type="number" min="0.99" step="0.01" inputmode="decimal" value="${(+wert || 0).toFixed(2)}" required><span>€</span></div>`;
   dialog(`<h3>Preis ändern</h3><p class="hinweis">${esc(a.titel)}</p>
     ${vari.length ? `<div class="preis-vari"><span><button type="button" class="btn ghost klein" id="p-alle">Für alle übernehmen →</button></span>${feld('alle', '')}${vari.map((v, i) => `<label>${esc(v.werte.map(w => w.wert).join(' / ') || v.sku || 'Variante ' + (i + 1))} <span class="hinweis">(${v.bestand} Stück)</span></label>${feld('p' + i, v.preis)}`).join('')}</div>`
-      : `<label>Neuer Preis (aktuell ${euro(info.preis || a.preis)})</label>${feld('preis', info.preis || a.preis)}`}
+      : `<label>Neuer Preis (aktuell ${euro(info.preis || a.preis)})</label>${feld('preis', vorschlag ?? info.preis ?? a.preis)}`}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
   async f => {
     const zahl = w => Math.round(parseFloat(String(w).replace(',', '.')) * 100) / 100;
@@ -941,13 +941,13 @@ async function preisAendern(aid) {
     try {
       toast('Ändere Preis bei eBay …');
       await api('/api/preis', body);
-      a.preis = anzeige; speichern(); bestand();
+      a.preis = anzeige; speichern(); if (danach) danach(); else bestand();
       toast(vari.length ? `✓ ${body.varianten.length} Variante${body.varianten.length === 1 ? '' : 'n'} bei eBay geändert` : `✓ Preis bei eBay jetzt ${euro(anzeige)}`);
     } catch (e) { toast('Nicht geändert: ' + e.message); }
   });
   const pa = document.getElementById('p-alle');
   if (pa) pa.onclick = () => { const w = document.querySelector('#dialog [name="alle"]').value; if (!w) return; document.querySelectorAll('#dialog .preis-vari input:not([name="alle"])').forEach(i => i.value = w); };
-  const alleFeld = document.querySelector('#dialog [name="alle"]'); if (alleFeld) { alleFeld.required = false; alleFeld.placeholder = 'Preis'; alleFeld.value = ''; }
+  const alleFeld = document.querySelector('#dialog [name="alle"]'); if (alleFeld) { alleFeld.required = false; alleFeld.placeholder = 'Preis'; alleFeld.value = vorschlag != null ? vorschlag.toFixed(2) : ''; }
 }
 
 // Sortierung im Bestand: Spaltenkopf antippen (nochmal = umgekehrt). Standard: dringendste zuerst.
