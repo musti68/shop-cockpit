@@ -355,7 +355,7 @@ function nachrichtAnKaeufer(v) {
 
 
 
-${esc(S.einst.signatur || 'Viele Grüße')}</textarea>
+${esc(unterschrift())}</textarea>
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">Weiter …</button></div>`,
     f => {
       const text = String(f.text || '').trim(); if (!text) return toast('Bitte einen Text eingeben');
@@ -2005,6 +2005,10 @@ function chatKnopf(c) {
       <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${esc(letzte?.text || '')}</div></button>`;
 }
 
+// Shop-Name unter dem Gruß (Standard: Enba Store)
+const shopName = () => S.einst.shopName === undefined ? 'Enba Store' : S.einst.shopName;
+function unterschrift() { const g = S.einst.signatur || 'Viele Grüße', n = shopName(); return n && !g.toLowerCase().includes(n.toLowerCase()) ? `${g}\nIhr ${n}` : g; }
+function bewertungsMuster() { return `Hallo Käufername,\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „Artikel“ sollte inzwischen bei Ihnen angekommen sein. Wir hoffen, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie uns bitte einfach – wir kümmern uns gerne darum.\n\nWenn alles in Ordnung ist, würden wir uns sehr über eine Bewertung freuen.\n\n${unterschrift()}`; }
 let nachrReiter = 'chats';
 function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
@@ -2211,6 +2215,8 @@ function einstellungen() {
     </div>
     <div class="karte"><h3>✍️ Antworten</h3>
       <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
+      <label>Shop-Name unter dem Gruß</label><input id="e-shopname" maxlength="40" value="${esc(shopName())}" placeholder="z. B. Enba Store">
+      <p class="hinweis" style="margin:4px 0 0">Erscheint so: „${esc(e.signatur || 'Viele Grüße')}<br>Ihr ${esc(shopName() || '…')}“ – in automatischen Nachrichten und neuen Nachrichten an Käufer.</p>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach der Zustellung automatisch um Bewertung bitten</label>
       <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
       <button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">⭐ Bewertungs-Bitten ansehen</button>
@@ -2270,6 +2276,7 @@ function einstellungen() {
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
+  document.getElementById('e-shopname').onchange = ev => { sp('shopName', ev.target.value.trim()); if (live()) api('/api/automatik', { shopName: ev.target.value.trim() }).catch(() => {}); toast('✓ Shop-Name gespeichert'); };
   document.getElementById('e-bewertung').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
   const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => { tab = 'nachrichten'; nachrReiter = 'bewertung'; offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); };
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
@@ -2310,7 +2317,7 @@ function einstellungen() {
 let bewDaten = null, bewFrueher = false, bewLaedt = false;
 function bewDemo() {
   const t = n => new Date(Date.now() - n * 864e5).toISOString(), v = S.daten.verkaeufe.filter(x => x.status === 'versendet');
-  return { an: !!S.einst.bewertungBitte, seit: t(10), nichtVersendet: S.daten.verkaeufe.filter(x => x.status === 'bezahlt').length,
+  return { muster: bewertungsMuster(), an: !!S.einst.bewertungBitte, seit: t(10), nichtVersendet: S.daten.verkaeufe.filter(x => x.status === 'bezahlt').length,
     faellig: v.slice(0, bewFrueher ? 3 : 1).map(x => ({ bestellnr: x.bestellnr || x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1), zugestellt: t(2) })),
     spaeter: v.slice(3, 5).map((x, i) => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(-1 - i) })),
     status: { lauf: t(0.3), letzteAnzahl: 1, gesendet: v.slice(5, 8).map((x, i) => ({ zeit: t(i + 1), kaeufer: x.kaeufer, titel: x.titel })), fehler: [] } };
@@ -2340,6 +2347,7 @@ function bewertungSeite() {
       ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. <button class="btn klein" id="bw-angleichen">Angleichen</button></p>` : ''}
       <p class="hinweis" style="margin:8px 0 0">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht versendet` : ''}</p>
     </div>
+    <details class="karte bw-muster"><summary><b>✉️ So sieht die Nachricht aus</b></summary><div class="blase ich" style="white-space:pre-line;margin-top:10px">${esc(d.muster || bewertungsMuster())}</div><p class="hinweis" style="margin-bottom:0">Gruß und Shop-Name änderst du in Einstellungen → Antworten.</p></details>
     <div class="segment"><button data-bwf="0" class="${!bewFrueher ? 'aktiv' : ''}">Ab Einschalten</button><button data-bwf="1" class="${bewFrueher ? 'aktiv' : ''}">Auch frühere Käufer</button></div>
     ${bewFrueher ? '<p class="hinweis" style="margin-top:-8px">Zeigt auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur nach deiner Bestätigung – jeder höchstens einmal.</p>' : ''}
     <div class="karte"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">Jetzt fällig (${d.faellig.length})</h3>
@@ -2356,7 +2364,7 @@ function bewertungSeite() {
   document.getElementById('bw-aktual').onclick = () => { bewDaten = null; bewertungSeite(); };
   document.getElementById('bw-an').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
   const ag = document.getElementById('bw-angleichen');
-  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); toast('✓ Angeglichen'); bewDaten = null; bewertungSeite(); } catch (e) { toast('Fehler: ' + e.message); } };
+  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur, shopName: shopName() }); toast('✓ Angeglichen'); bewDaten = null; bewertungSeite(); } catch (e) { toast('Fehler: ' + e.message); } };
   const se = document.getElementById('bw-senden');
   if (se) se.onclick = () => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
     if (!live()) return toast('Demo: nichts gesendet');
@@ -2368,7 +2376,7 @@ function bewertungSeite() {
 async function bewertungSchalten(an, feld) {
   if (an && !confirm('Ab jetzt bekommt jeder Käufer 1 Tag nach der Zustellung automatisch eine Bitte um Bewertung. Einverstanden?')) { if (feld) feld.checked = false; return; }
   S.einst.bewertungBitte = an; speichern();
-  try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
+  try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur, shopName: shopName() }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
   catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
   bewDaten = null; if (tab === 'nachrichten' && nachrReiter === 'bewertung') bewertungSeite();
 }

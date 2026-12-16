@@ -823,3 +823,5 @@ html.thema .lu-balken i{background:linear-gradient(90deg,var(--a2),var(--a))}
 .chat-link{border:0;background:var(--fuell);color:var(--text);border-radius:12px;padding:1px 7px;font:inherit;font-size:12px;cursor:pointer;margin-left:4px}
 .chat-link.neu{background:rgba(255,59,48,.14);color:var(--rot);font-weight:600}
 html.thema .chat-link{background:rgba(var(--a-rgb),.14)}
+
+.bw-muster summary{cursor:pointer;list-style:none}.bw-muster summary::-webkit-details-marker{display:none}.bw-muster summary::after{content:' ›';color:var(--grau)}.bw-muster[open] summary::after{content:' ⌄'}

@@ -229,6 +229,7 @@ export default {
         const a = await env.SPEICHER.get('automatik', 'json') || {};
         if (typeof b.bewertungBitte === 'boolean') { a.bewertungBitte = b.bewertungBitte; if (b.bewertungBitte) a.bewertungSeit = new Date().toISOString(); }
         if (typeof b.signatur === 'string') a.signatur = b.signatur.slice(0, 200);
+        if (typeof b.shopName === 'string') a.shopName = b.shopName.trim().slice(0, 40);
         await env.SPEICHER.put('automatik', JSON.stringify(a));
         return json({ ok: true, automatik: a });
       }
@@ -1852,6 +1853,12 @@ async function monatsbericht(env, token, sofort = false) {
 
 // Bitte um Bewertung 1 Tag nach Zustellung (ohne Zustelldatum 6 Tage nach dem Kauf), einmal pro Bestellung.
 // opts.vorschau: nur zeigen, wer fällig ist · opts.jetzt: sofort (ohne Uhrzeit-Fenster und Tagessperre)
+// Text der Bewertungs-Bitte – in der Wir-Form, mit Shop-Namen unter dem Gruß
+function bewertungsText(auto, kaeufer, titel) {
+  const gruss = auto.signatur || 'Viele Grüße', shop = auto.shopName === undefined ? 'Enba Store' : auto.shopName;
+  const unterschrift = shop && !gruss.toLowerCase().includes(shop.toLowerCase()) ? `${gruss}\nIhr ${shop}` : gruss;
+  return `Hallo ${kaeufer},\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „${titel}“ sollte inzwischen bei Ihnen angekommen sein. Wir hoffen, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie uns bitte einfach – wir kümmern uns gerne darum.\n\nWenn alles in Ordnung ist, würden wir uns sehr über eine Bewertung freuen.\n\n${unterschrift}`;
+}
 async function bewertungsBitten(env, token, opts = {}) {
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
   if (!auto.bewertungBitte && !opts.vorschau) return 0;
@@ -1883,12 +1890,12 @@ async function bewertungsBitten(env, token, opts = {}) {
     (Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
   }
   const kurz = ({ v, ab, zugestellt }) => ({ bestellnr: v.bestellnr, kaeufer: v.kaeufer, titel: v.titel, ab: new Date(ab).toISOString(), zugestellt: zugestellt || null });
-  if (opts.vorschau) return { an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length };
+  if (opts.vorschau) return { muster: bewertungsText(auto, 'Käufername', 'Artikel'), an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length };
   const status = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
   let n = 0;
   for (const { v } of offen) {
     if (n >= 10) break;
-    const body = `Hallo ${v.kaeufer},\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „${v.titel}“ sollte inzwischen angekommen sein. Ich hoffe, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie mir bitte einfach – ich kümmere mich gerne darum.\n\nWenn alles in Ordnung ist, würde ich mich sehr über eine Bewertung freuen.\n\n${auto.signatur || 'Viele Grüße'}`;
+    const body = bewertungsText(auto, v.kaeufer, v.titel);
     const alt = versucht(erledigt[v.bestellnr]);
     try {
       await trading(token, 'AddMemberMessageAAQToPartner', `<ItemID>${x(v.artikelNr)}</ItemID><MemberMessage><Subject>${x('Vielen Dank für Ihren Einkauf')}</Subject><Body>${x(body)}</Body><QuestionType>General</QuestionType><RecipientID>${x(v.kaeufer)}</RecipientID></MemberMessage>`);
