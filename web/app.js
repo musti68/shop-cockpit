@@ -1972,13 +1972,18 @@ function chatKnopf(c) {
       <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${esc(letzte?.text || '')}</div></button>`;
 }
 
+let nachrReiter = 'chats';
 function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
   const l = S.daten.nachrichten;
   const chats = kundenChats(l);
-  $inhalt.innerHTML = `<h2>Nachrichten</h2>
+  const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungs-Bitten</button></div>`;
+  const reiterVerbinden = () => $inhalt.querySelectorAll('[data-nreiter]').forEach(b => b.onclick = () => { nachrReiter = b.dataset.nreiter; nachrichten(); });
+  if (nachrReiter === 'bewertung') { $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}<div id="bew-bereich"></div>`; reiterVerbinden(); return bewertungSeite(); }
+  $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}
     ${l.some(ungelesen) ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
     ${chats.length ? chats.map(chatKnopf).join('') : '<div class="leer">Keine Nachrichten</div>'}`;
+  reiterVerbinden();
   $inhalt.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
   const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
 }
@@ -2167,7 +2172,7 @@ function einstellungen() {
       <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
       <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach der Zustellung automatisch um Bewertung bitten</label>
       <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
-      ${live() ? '<button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">📋 Status ansehen</button>' : ''}
+      <button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">⭐ Bewertungs-Bitten ansehen</button>
     </div>
     <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
       <p class="hinweis">Verkauf, Nachricht, Preisvorschlag, wenig Bestand – auch wenn die App zu ist.
@@ -2224,14 +2229,8 @@ function einstellungen() {
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
-  document.getElementById('e-bewertung').onchange = async ev => {
-    const an = ev.target.checked;
-    if (an && !confirm('Ab jetzt bekommt jeder Käufer 1 Tag nach der Zustellung automatisch eine Bitte um Bewertung. Einverstanden?')) { ev.target.checked = false; return; }
-    sp('bewertungBitte', an);
-    try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
-    catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
-  };
-  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => bewertungStatus();
+  document.getElementById('e-bewertung').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
+  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => { tab = 'nachrichten'; nachrReiter = 'bewertung'; offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); };
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
   document.getElementById('e-ebay').onclick = () => {
     if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
@@ -2266,43 +2265,68 @@ function einstellungen() {
   document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
 }
 
-// Status der automatischen Bewertungs-Bitten (vom Worker)
-async function bewertungStatus(frueher = false) {
-  let d;
-  try { toast('Lade Status …'); d = await api('/api/bewertung' + (frueher ? '?frueher=1' : '')); }
-  catch (e) { return toast('Status nicht ladbar: ' + e.message); }
+// Reiter „Bewertungs-Bitten“ bei den Nachrichten: Schalter, wer fällig ist, gesendet, Fehler
+let bewDaten = null, bewFrueher = false, bewLaedt = false;
+function bewDemo() {
+  const t = n => new Date(Date.now() - n * 864e5).toISOString(), v = S.daten.verkaeufe.filter(x => x.status === 'versendet');
+  return { an: !!S.einst.bewertungBitte, seit: t(10), nichtVersendet: S.daten.verkaeufe.filter(x => x.status === 'bezahlt').length,
+    faellig: v.slice(0, bewFrueher ? 3 : 1).map(x => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1), zugestellt: t(2) })),
+    spaeter: v.slice(3, 5).map((x, i) => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(-1 - i) })),
+    status: { lauf: t(0.3), letzteAnzahl: 1, gesendet: v.slice(5, 8).map((x, i) => ({ zeit: t(i + 1), kaeufer: x.kaeufer, titel: x.titel })), fehler: [] } };
+}
+async function bewertungLaden() {
+  if (bewLaedt) return; bewLaedt = true;
+  try { bewDaten = live() ? await api('/api/bewertung' + (bewFrueher ? '?frueher=1' : '')) : bewDemo(); bewDaten.frueher = bewFrueher; }
+  catch (e) { bewDaten = { fehlerText: e.message }; }
+  bewLaedt = false;
+  if (tab === 'nachrichten' && nachrReiter === 'bewertung' && !offeneNachricht) bewertungSeite();
+}
+function bewertungSeite() {
+  const box = document.getElementById('bew-bereich'); if (!box) return;
+  if (!bewDaten || bewDaten.frueher !== bewFrueher) { box.innerHTML = '<div class="karte"><span class="hinweis">Lade …</span></div>'; return bewertungLaden(); }
+  const d = bewDaten;
+  if (d.fehlerText) { box.innerHTML = `<div class="karte"><p class="rot-text">Konnte nicht geladen werden: ${esc(d.fehlerText)}</p><button class="btn ghost klein" id="bw-neu">Nochmal</button></div>`; document.getElementById('bw-neu').onclick = () => { bewDaten = null; bewertungSeite(); }; return; }
   const dz = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const st = d.status || {}, gesendet = st.gesendet || [], fehler = st.fehler || [];
   const zeile = (links, rechts, klasse = '') => `<div class="ad-verkauf" style="cursor:default"><span>${links}</span><b class="${klasse}">${rechts}</b></div>`;
-  const unstimmig = !!S.einst.bewertungBitte !== !!d.an;
-  dialog(`<h3>⭐ Bewertungs-Bitten${frueher ? ' – auch frühere Käufer' : ''}</h3>
-    ${frueher ? '<p class="hinweis" style="background:rgba(var(--a-rgb,47,107,255),.1);padding:8px 10px;border-radius:8px">Hier stehen auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur, wenn du unten bestätigst – jeder Käufer höchstens einmal.</p>' : ''}
-    <p style="margin:0 0 6px">Beim Worker: <b class="${d.an ? 'gruen-text' : 'rot-text'}">${d.an ? 'eingeschaltet' : 'ausgeschaltet'}</b>${d.an && d.seit ? ` <span class="hinweis">(seit ${dz(d.seit)})</span>` : ''}</p>
-    ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. Mit dem Knopf unten wird das angeglichen.</p>` : ''}
-    <p class="hinweis" style="margin:0 0 8px">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht als versendet markiert` : ''}</p>
-    <div class="vd-liste" style="max-height:46vh;overflow:auto;outline:none">
-      <h4 class="vari-h">Jetzt fällig (${d.faellig.length})</h4>
-      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'ab ' + datum(x.ab))).join('') || '<p class="hinweis">Niemand</p>'}
-      <h4 class="vari-h">Demnächst (${d.spaeter.length})</h4>
-      ${d.spaeter.slice(0, 15).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab))).join('') || '<p class="hinweis">Niemand</p>'}
-      <h4 class="vari-h">Gesendet (${gesendet.length})</h4>
-      ${gesendet.slice(0, 15).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text')).join('') || '<p class="hinweis">Noch keine</p>'}
-      ${fehler.length ? `<h4 class="vari-h">Fehler (${fehler.length})</h4>${fehler.slice(0, 8).map(x => `<div class="blase" style="margin:5px 0"><b>${esc(x.kaeufer)}</b> · ${dz(x.zeit)}<br><span class="hinweis">${esc(x.meldung)}</span></div>`).join('')}<p class="hinweis">Fehlgeschlagene werden bis zu 3× an verschiedenen Tagen erneut versucht.</p>` : ''}
+  const unstimmig = live() && !!S.einst.bewertungBitte !== !!d.an;
+  box.innerHTML = `
+    <div class="karte">
+      <label style="display:flex;gap:10px;align-items:center;color:var(--text);margin:0;font-weight:600"><input type="checkbox" id="bw-an" ${d.an ? 'checked' : ''} style="width:auto"> Automatisch um Bewertung bitten</label>
+      <p class="hinweis" style="margin:8px 0 0">1 Tag nach der Zustellung (ohne Zustelldatum 6 Tage nach dem Kauf) bekommt der Käufer einmal eine freundliche Nachricht. Gesendet wird einmal am Tag zwischen 10 und 20 Uhr.${d.an && d.seit ? ` Eingeschaltet seit ${dz(d.seit)}.` : ''}</p>
+      ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. <button class="btn klein" id="bw-angleichen">Angleichen</button></p>` : ''}
+      <p class="hinweis" style="margin:8px 0 0">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht versendet` : ''}</p>
     </div>
-    <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
-      ${unstimmig ? '<button type="button" class="btn klein" id="bw-angleichen">Angleichen</button>' : ''}
-      ${d.an && d.faellig.length ? `<button type="button" class="btn klein" id="bw-senden">Jetzt senden (${d.faellig.length})</button>` : ''}
-      ${!frueher ? '<button type="button" class="btn ghost klein" id="bw-frueher">Frühere Käufer einbeziehen</button>' : ''}
-      <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
-  const zu = () => document.getElementById('dialog').close();
+    <div class="segment"><button data-bwf="0" class="${!bewFrueher ? 'aktiv' : ''}">Ab Einschalten</button><button data-bwf="1" class="${bewFrueher ? 'aktiv' : ''}">Auch frühere Käufer</button></div>
+    ${bewFrueher ? '<p class="hinweis" style="margin-top:-8px">Zeigt auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur nach deiner Bestätigung – jeder höchstens einmal.</p>' : ''}
+    <div class="karte"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">Jetzt fällig (${d.faellig.length})</h3>
+      ${(d.an || bewFrueher) && d.faellig.length ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
+      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'seit ' + datum(x.ab))).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
+    <div class="karte"><h3>Demnächst (${d.spaeter.length})</h3>
+      ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab))).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
+    <div class="karte"><h3>Gesendet (${gesendet.length})</h3>
+      ${gesendet.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text')).join('') || '<p class="hinweis" style="margin-bottom:0">Noch keine.</p>'}</div>
+    ${fehler.length ? `<div class="karte"><h3>Fehler (${fehler.length})</h3>${fehler.slice(0, 8).map(x => `<div class="blase" style="margin:5px 0"><b>${esc(x.kaeufer)}</b> · ${dz(x.zeit)}<br><span class="hinweis">${esc(x.meldung)}</span></div>`).join('')}<p class="hinweis" style="margin-bottom:0">Fehlgeschlagene werden bis zu 3× an verschiedenen Tagen erneut versucht.</p></div>` : ''}
+    <button class="btn ghost klein" id="bw-aktual">↻ Neu laden</button>`;
+  box.querySelectorAll('[data-bwf]').forEach(b => b.onclick = () => { bewFrueher = b.dataset.bwf === '1'; bewertungSeite(); });
+  document.getElementById('bw-aktual').onclick = () => { bewDaten = null; bewertungSeite(); };
+  document.getElementById('bw-an').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
   const ag = document.getElementById('bw-angleichen');
-  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); zu(); toast('✓ Angeglichen'); setTimeout(() => bewertungStatus(frueher), 300); } catch (e) { toast('Fehler: ' + e.message); } };
-  const fr = document.getElementById('bw-frueher'); if (fr) fr.onclick = () => { zu(); setTimeout(() => bewertungStatus(true), 50); };
+  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); toast('✓ Angeglichen'); bewDaten = null; bewertungSeite(); } catch (e) { toast('Fehler: ' + e.message); } };
   const se = document.getElementById('bw-senden');
-  if (se) se.onclick = () => { zu(); setTimeout(() => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
-    try { toast('Sende …'); const r = await api('/api/bewertung', { senden: true, frueher }); toast(`✓ ${r.gesendetJetzt || 0} gesendet`); setTimeout(() => bewertungStatus(), 300); }
+  if (se) se.onclick = () => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
+    if (!live()) return toast('Demo: nichts gesendet');
+    try { toast('Sende …'); const r = await api('/api/bewertung', { senden: true, frueher: bewFrueher }); toast(`✓ ${r.gesendetJetzt || 0} gesendet`); bewDaten = null; bewertungSeite(); }
     catch (e) { toast('Fehler: ' + e.message); }
-  }), 50); };
+  });
+}
+// Ein-/Ausschalten (auch aus den Einstellungen)
+async function bewertungSchalten(an, feld) {
+  if (an && !confirm('Ab jetzt bekommt jeder Käufer 1 Tag nach der Zustellung automatisch eine Bitte um Bewertung. Einverstanden?')) { if (feld) feld.checked = false; return; }
+  S.einst.bewertungBitte = an; speichern();
+  try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
+  catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
+  bewDaten = null; if (tab === 'nachrichten' && nachrReiter === 'bewertung') bewertungSeite();
 }
 
 // ---------- Push-Meldungen ----------
