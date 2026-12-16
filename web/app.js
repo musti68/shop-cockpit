@@ -2166,7 +2166,8 @@ function einstellungen() {
     <div class="karte"><h3>✍️ Antworten</h3>
       <label style="margin-top:0">Gruß am Ende jeder Antwort</label><input id="e-sig" value="${esc(e.signatur)}">
       <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> Nach der Zustellung automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf.</p>
+      <p class="hinweis" style="margin-bottom:0">1 Tag nach Zustellung geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung. Ohne Zustelldatum 6 Tage nach dem Kauf. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
+      ${live() ? '<button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">📋 Status ansehen</button>' : ''}
     </div>
     <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
       <p class="hinweis">Verkauf, Nachricht, Preisvorschlag, wenig Bestand – auch wenn die App zu ist.
@@ -2230,6 +2231,7 @@ function einstellungen() {
     try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
     catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
   };
+  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = bewertungStatus;
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
   document.getElementById('e-ebay').onclick = () => {
     if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
@@ -2262,6 +2264,42 @@ function einstellungen() {
     catch (err) { toast('Laden fehlgeschlagen: ' + err.message); }
   };
   document.getElementById('e-reset').onclick = () => bestaetigen('Alle Demo-Daten zurücksetzen?', '', () => { S.daten = demoDaten(); S.gemeldet = {}; S.gesehen = S.daten.verkaeufe.map(v => v.id); S.neu = []; speichern(); pruefeBestand(); toast('Zurückgesetzt'); });
+}
+
+// Status der automatischen Bewertungs-Bitten (vom Worker)
+async function bewertungStatus() {
+  let d;
+  try { toast('Lade Status …'); d = await api('/api/bewertung'); }
+  catch (e) { return toast('Status nicht ladbar: ' + e.message); }
+  const dz = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const st = d.status || {}, gesendet = st.gesendet || [], fehler = st.fehler || [];
+  const zeile = (links, rechts, klasse = '') => `<div class="ad-verkauf" style="cursor:default"><span>${links}</span><b class="${klasse}">${rechts}</b></div>`;
+  const unstimmig = !!S.einst.bewertungBitte !== !!d.an;
+  dialog(`<h3>⭐ Bewertungs-Bitten</h3>
+    <p style="margin:0 0 6px">Beim Worker: <b class="${d.an ? 'gruen-text' : 'rot-text'}">${d.an ? 'eingeschaltet' : 'ausgeschaltet'}</b>${d.an && d.seit ? ` <span class="hinweis">(seit ${dz(d.seit)})</span>` : ''}</p>
+    ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. Mit dem Knopf unten wird das angeglichen.</p>` : ''}
+    <p class="hinweis" style="margin:0 0 8px">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht als versendet markiert` : ''}</p>
+    <div class="vd-liste" style="max-height:46vh;overflow:auto;outline:none">
+      <h4 class="vari-h">Jetzt fällig (${d.faellig.length})</h4>
+      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'ab ' + datum(x.ab))).join('') || '<p class="hinweis">Niemand</p>'}
+      <h4 class="vari-h">Demnächst (${d.spaeter.length})</h4>
+      ${d.spaeter.slice(0, 15).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab))).join('') || '<p class="hinweis">Niemand</p>'}
+      <h4 class="vari-h">Gesendet (${gesendet.length})</h4>
+      ${gesendet.slice(0, 15).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text')).join('') || '<p class="hinweis">Noch keine</p>'}
+      ${fehler.length ? `<h4 class="vari-h">Fehler (${fehler.length})</h4>${fehler.slice(0, 8).map(x => `<div class="blase" style="margin:5px 0"><b>${esc(x.kaeufer)}</b> · ${dz(x.zeit)}<br><span class="hinweis">${esc(x.meldung)}</span></div>`).join('')}<p class="hinweis">Fehlgeschlagene werden bis zu 3× an verschiedenen Tagen erneut versucht.</p>` : ''}
+    </div>
+    <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+      ${unstimmig ? '<button type="button" class="btn klein" id="bw-angleichen">Angleichen</button>' : ''}
+      ${d.an && d.faellig.length ? `<button type="button" class="btn klein" id="bw-senden">Jetzt senden (${d.faellig.length})</button>` : ''}
+      <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
+  const zu = () => document.getElementById('dialog').close();
+  const ag = document.getElementById('bw-angleichen');
+  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); zu(); toast('✓ Angeglichen'); setTimeout(bewertungStatus, 300); } catch (e) { toast('Fehler: ' + e.message); } };
+  const se = document.getElementById('bw-senden');
+  if (se) se.onclick = () => { zu(); setTimeout(() => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
+    try { toast('Sende …'); const r = await api('/api/bewertung', { senden: true }); toast(`✓ ${r.gesendetJetzt || 0} gesendet`); setTimeout(bewertungStatus, 300); }
+    catch (e) { toast('Fehler: ' + e.message); }
+  }), 50); };
 }
 
 // ---------- Push-Meldungen ----------

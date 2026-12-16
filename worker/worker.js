@@ -214,6 +214,15 @@ export default {
       if (url.pathname === '/api/entwurf' && req.method === 'POST') return json({ text: await kiEntwurf(env, await req.json()) });
 
       // Automatik-Einstellungen (Bewertungs-Bitte, Gruß) – der Worker braucht sie für die Hintergrund-Prüfung
+      // Bewertungs-Bitten: Status, wer als Nächstes dran ist, und auf Wunsch jetzt senden
+      if (url.pathname === '/api/bewertung') {
+        const token = await zugang(env);
+        const b = req.method === 'POST' ? await req.json() : {};
+        let gesendet = null;
+        if (b.senden) gesendet = await bewertungsBitten(env, token, { jetzt: true });
+        const vorschau = await bewertungsBitten(env, token, { vorschau: true });
+        return json({ ...vorschau, gesendetJetzt: gesendet, status: await env.SPEICHER.get('bewertung:status', 'json') || null });
+      }
       if (url.pathname === '/api/automatik' && req.method === 'POST') {
         const b = await req.json();
         const a = await env.SPEICHER.get('automatik', 'json') || {};
@@ -360,6 +369,17 @@ export default {
 
   // Läuft automatisch alle 10 Minuten (Cron-Trigger im Cloudflare-Dashboard).
   async scheduled(event, env, ctx) {
+    // Bewertungs-Bitten einmal am Tag in einem eigenen Lauf (nicht abhängig davon, ob die übrige Prüfung klappt)
+    const j = berlin();
+    if (j.stunde >= 10 && j.stunde <= 20 && !(await env.SPEICHER.get('bewertung:lauf:' + j.tag)) && (await env.SPEICHER.get('automatik', 'json'))?.bewertungBitte) {
+      await env.SPEICHER.put('bewertung:lauf:' + j.tag, '1', { expirationTtl: 3 * 86400 }); // nur 1 Versuch pro Tag, damit die übrige Prüfung nicht ausfällt
+      ctx.waitUntil(zugang(env).then(t => bewertungsBitten(env, t, { jetzt: true })).catch(async e => {
+        const st = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
+        st.lauf = new Date().toISOString(); st.laufFehler = String(e.message || e).slice(0, 200);
+        await env.SPEICHER.put('bewertung:status', JSON.stringify(st));
+      }));
+      return;
+    }
     ctx.waitUntil(pruefen(env));
   },
 };
@@ -465,7 +485,6 @@ async function pruefenKern(env, eintrag) {
   if ((eintrag.quelle || 'zeitplan') === 'zeitplan') {
     try { await tagesbericht(env, verkaeufe, false, artikel); } catch (e) { eintrag.bericht = String(e.message).slice(0, 100); }
     try { await monatsbericht(env, token); } catch (e) { eintrag.monat = String(e.message).slice(0, 100); }
-    try { eintrag.bewertung = await bewertungsBitten(env, token); } catch (e) { eintrag.bewertungFehler = String(e.message).slice(0, 100); }
   }
 }
 
@@ -1823,33 +1842,58 @@ async function monatsbericht(env, token, sofort = false) {
   await anAlleSenden(env, { titel: `📊 Dein ${name}`, text: `${stk(a)} Stück verkauft, ${eur(ua)} Umsatz${trend}.${top ? ` Bestseller: ${top[0].slice(0, 40)} (${top[1]}×).` : ''} Details: Mehr → Steuer-Export`, tag: 'monat-' + vor.join('-'), ziel: '/#steuer' });
 }
 
-async function bewertungsBitten(env, token) {
+// Bitte um Bewertung 1 Tag nach Zustellung (ohne Zustelldatum 6 Tage nach dem Kauf), einmal pro Bestellung.
+// opts.vorschau: nur zeigen, wer fällig ist · opts.jetzt: sofort (ohne Uhrzeit-Fenster und Tagessperre)
+async function bewertungsBitten(env, token, opts = {}) {
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
-  if (!auto.bewertungBitte) return 0;
+  if (!auto.bewertungBitte && !opts.vorschau) return 0;
   const jetzt = berlin();
-  if (jetzt.stunde < 10 || jetzt.stunde > 20 || await env.SPEICHER.get('bewertung:lauf:' + jetzt.tag)) return 0;
-  await env.SPEICHER.put('bewertung:lauf:' + jetzt.tag, '1', { expirationTtl: 3 * 86400 });
+  if (!opts.vorschau && !opts.jetzt) {
+    if (jetzt.stunde < 10 || jetzt.stunde > 20 || await env.SPEICHER.get('bewertung:lauf:' + jetzt.tag)) return 0;
+    await env.SPEICHER.put('bewertung:lauf:' + jetzt.tag, '1', { expirationTtl: 3 * 86400 });
+  }
   const erledigt = await env.SPEICHER.get('bewertet', 'json') || {};
-  const seit = Date.parse(auto.bewertungSeit || 0);
-  // Erst 1 Tag nach der Zustellung (laut eBay-Sendungsverfolgung); ohne Zustelldatum wie bisher 6 Tage nach dem Kauf
+  const seit = Date.parse(auto.bewertungSeit || 0) || 0;
   const [verkaeufe, zustellung] = await Promise.all([holeVerkaeufe(token, new Date(Date.now() - 21 * 864e5)), holeZustellungen(token).catch(() => ({}))]);
-  const faellig = v => {
+  // Ab wann ist eine Bestellung dran?
+  const faelligAb = v => {
     const z = zustellung[v.bestellnr]?.zugestellt;
-    return z ? Date.now() - Date.parse(z) > 864e5 : Date.now() - Date.parse(v.datum) > 6 * 864e5 && Date.now() - Date.parse(v.datum) < 14 * 864e5;
+    return z ? Date.parse(z) + 864e5 : Date.parse(v.datum) + 6 * 864e5;
   };
-  const liste = verkaeufe.filter(v => v.status === 'versendet' && v.kaeufer && v.artikelNr && !erledigt[v.bestellnr] && Date.parse(v.datum) > seit && faellig(v));
+  const versucht = e => e && typeof e === 'object' ? e : (e ? { zeit: Math.abs(e), ok: e > 0, versuche: 1 } : null);
+  const offen = [], spaeter = [], ohneVersand = [];
   const schon = new Set();
-  let n = 0;
-  for (const v of liste) {
-    if (n >= 10 || schon.has(v.bestellnr)) continue;
+  for (const v of verkaeufe) {
+    if (!v.kaeufer || !v.artikelNr || schon.has(v.bestellnr) || Date.parse(v.datum) <= seit) continue;
     schon.add(v.bestellnr);
+    const e = versucht(erledigt[v.bestellnr]);
+    if (e && (e.ok || e.versuche >= 3)) continue;
+    if (v.status !== 'versendet') { ohneVersand.push(v); continue; }
+    const ab = faelligAb(v), zugestellt = zustellung[v.bestellnr]?.zugestellt;
+    if (!zugestellt && Date.now() - Date.parse(v.datum) > 14 * 864e5) continue; // zu alt ohne Zustellung
+    (Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
+  }
+  const kurz = ({ v, ab, zugestellt }) => ({ bestellnr: v.bestellnr, kaeufer: v.kaeufer, titel: v.titel, ab: new Date(ab).toISOString(), zugestellt: zugestellt || null });
+  if (opts.vorschau) return { an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length };
+  const status = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
+  let n = 0;
+  for (const { v } of offen) {
+    if (n >= 10) break;
     const body = `Hallo ${v.kaeufer},\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „${v.titel}“ sollte inzwischen angekommen sein. Ich hoffe, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie mir bitte einfach – ich kümmere mich gerne darum.\n\nWenn alles in Ordnung ist, würde ich mich sehr über eine Bewertung freuen.\n\n${auto.signatur || 'Viele Grüße'}`;
+    const alt = versucht(erledigt[v.bestellnr]);
     try {
       await trading(token, 'AddMemberMessageAAQToPartner', `<ItemID>${x(v.artikelNr)}</ItemID><MemberMessage><Subject>${x('Vielen Dank für Ihren Einkauf')}</Subject><Body>${x(body)}</Body><QuestionType>General</QuestionType><RecipientID>${x(v.kaeufer)}</RecipientID></MemberMessage>`);
-      erledigt[v.bestellnr] = Date.now(); n++;
-    } catch { erledigt[v.bestellnr] = -Date.now(); }
+      erledigt[v.bestellnr] = { zeit: Date.now(), ok: true, versuche: (alt?.versuche || 0) + 1 }; n++;
+      status.gesendet.unshift({ zeit: new Date().toISOString(), kaeufer: v.kaeufer, titel: v.titel, bestellnr: v.bestellnr });
+    } catch (e) {
+      erledigt[v.bestellnr] = { zeit: Date.now(), ok: false, versuche: (alt?.versuche || 0) + 1 };
+      status.fehler.unshift({ zeit: new Date().toISOString(), kaeufer: v.kaeufer, titel: v.titel, bestellnr: v.bestellnr, meldung: String(e.message || e).slice(0, 200) });
+    }
   }
-  for (const k of Object.keys(erledigt)) if (Date.now() - Math.abs(erledigt[k]) > 60 * 864e5) delete erledigt[k];
+  for (const k of Object.keys(erledigt)) if (Date.now() - (versucht(erledigt[k])?.zeit || 0) > 60 * 864e5) delete erledigt[k];
   await env.SPEICHER.put('bewertet', JSON.stringify(erledigt));
+  status.gesendet = status.gesendet.slice(0, 30); status.fehler = status.fehler.slice(0, 15);
+  status.lauf = new Date().toISOString(); status.letzteAnzahl = n; status.geprueft = offen.length;
+  await env.SPEICHER.put('bewertung:status', JSON.stringify(status));
   return n;
 }
