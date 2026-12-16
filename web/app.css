@@ -801,3 +801,5 @@ html{overscroll-behavior-y:contain}
 @keyframes drehen{to{transform:rotate(360deg)}}
 /* Am Handy wird oben runtergezogen – der Knopf ist dort überflüssig (am PC bleibt er) */
 @media (pointer: coarse){#btn-sync{display:none}}
+/* Kein Zoomen wie in einer echten App (kein Doppeltipp-Zoom) */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}

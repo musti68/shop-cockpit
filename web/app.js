@@ -491,6 +491,9 @@ window.addEventListener('popstate', e => {
     if (dx > 80 && dy < 60) history.back();
   }, { passive: true });
 })();
+// Kein Zoomen mit zwei Fingern (iPhone beachtet die Seiten-Einstellung dafür nicht immer)
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (typeof e.scale === 'number' && e.scale !== 1)) e.preventDefault(); }, { passive: false });
 // 2) Oben runterziehen = aktualisieren
 (() => {
   const anz = document.createElement('div'); anz.id = 'ziehen'; anz.innerHTML = '<span>↻</span>'; document.body.appendChild(anz);
