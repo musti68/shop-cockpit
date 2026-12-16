@@ -540,7 +540,7 @@ async function pruefenKern(env, eintrag) {
     const gelesen = new Set(alt.nachrichten);
     const neueN = nachrichten.filter(n => !gelesen.has(n.id) && n.status === 'neu');
     // KI bereitet für neue Kundennachrichten eine Antwort vor (wird nie automatisch gesendet)
-    eintrag.ki = await kiEntwuerfeVorbereiten(env, neueN.filter(n => !n.angebot && n.kaeufer && n.kaeufer !== 'eBay'), artikel, eintrag.quelle || '').catch(() => 0);
+    eintrag.ki = await kiEntwuerfeVorbereiten(env, neueN.filter(n => !n.angebot && n.kaeufer && n.kaeufer !== 'eBay'), artikel, eintrag.quelle || '', { token, verkaeufe }).catch(() => 0);
     for (const n of neueN) {
       const letzte = [...(n.verlauf || [])].reverse().find(v => v.von !== 'ich')?.text || n.betreff || '';
       meldungen.push({ titel: n.angebot ? '💶 Preisvorschlag von ' + n.kaeufer : '💬 Neue Nachricht von ' + n.kaeufer,
@@ -1770,6 +1770,9 @@ ${unterschriftAus(b.signatur, b.shopName)}
 - Gibt der Verkäufer eine Vorgabe (<vorgabe>), ist sie das Wichtigste: schreibe genau die Antwort, die er dort beschreibt (Inhalt, Zusagen, Preise, Ton), als fertige, höfliche Nachricht an den Kunden. Nur dort darfst du seine Angaben (z. B. Rabatt, Versandtag) übernehmen. Schreibe die Vorgabe nicht wörtlich ab, wenn sie als Anweisung formuliert ist („sag ihm, dass …“), sondern formuliere sie als Nachricht. Gibt es einen bisherigen Entwurf (<entwurf>), überarbeite ihn nach der Vorgabe (z. B. „kürzer“, „freundlicher“).`;
   const verlauf = (b.verlauf || []).map(m => `${m.von === 'ich' ? 'Verkäufer' : 'Kunde (' + b.kaeufer + ')'}: ${m.text}`).join('\n\n');
   const artikel = b.artikel ? `Artikel: ${b.artikel.titel}\nPreis: ${b.artikel.preis} €\nAuf Lager: ${b.artikel.bestand} Stück` : 'Artikel: unbekannt';
+  // Käufe dieses Kunden mit Versandstatus und Sendungsverfolgung (nur echte Daten aus eBay)
+  const best = (b.bestellungen || []).slice(0, 4).map(o => `- ${String(o.datum || '').slice(0, 10)}: ${String(o.artikel || '').slice(0, 80)} – ${String(o.status || '').slice(0, 40)}${o.ankunftBis ? ', Ankunft bis ' + String(o.ankunftBis).slice(0, 10) : ''}${o.sendungsnummer ? `, ${String(o.paketdienst || 'Paketdienst').slice(0, 20)} Sendungsnummer ${String(o.sendungsnummer).slice(0, 40)}, Verfolgung: ${String(o.verfolgen || '').slice(0, 200)}` : ''}`).join('\n');
+  const bestText = best ? `\n\nKäufe dieses Kunden (aus eBay, verlässlich – bei Fragen zum Paket Status, Sendungsnummer und Verfolgungslink nennen):\n${best}` : '';
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -1780,7 +1783,7 @@ ${unterschriftAus(b.signatur, b.shopName)}
       model: 'claude-opus-5-5', max_tokens: 4000, fallbacks: 'default',
       output_config: { effort: 'low' },
       system,
-      messages: [{ role: 'user', content: `${artikel}\nBetreff: ${b.betreff || ''}\n\n<verlauf>\n${verlauf}\n</verlauf>${b.bisher ? `\n\n<entwurf>\n${String(b.bisher).slice(0, 3000)}\n</entwurf>` : ''}${b.anweisung ? `\n\n<vorgabe>\n${String(b.anweisung).slice(0, 2000)}\n</vorgabe>\n\nSchreibe die nächste Antwort des Verkäufers genau nach seiner Vorgabe.` : '\n\nSchreibe die nächste Antwort des Verkäufers.'}` }],
+      messages: [{ role: 'user', content: `${artikel}${bestText}\nBetreff: ${b.betreff || ''}\n\n<verlauf>\n${verlauf}\n</verlauf>${b.bisher ? `\n\n<entwurf>\n${String(b.bisher).slice(0, 3000)}\n</entwurf>` : ''}${b.anweisung ? `\n\n<vorgabe>\n${String(b.anweisung).slice(0, 2000)}\n</vorgabe>\n\nSchreibe die nächste Antwort des Verkäufers genau nach seiner Vorgabe.` : '\n\nSchreibe die nächste Antwort des Verkäufers.'}` }],
     }),
   });
   const j = await r.json();
@@ -1963,17 +1966,38 @@ const berlin = (d = new Date()) => {
   return { tag: `${g('year')}-${g('month')}-${g('day')}`, stunde: Number(g('hour')) };
 };
 
-async function kiEntwuerfeVorbereiten(env, neue, artikel, quelle) {
+// Link zur Sendungsverfolgung (gleiche Regeln wie in der App)
+function sendungLinkW(nr, versender) {
+  nr = String(nr || '').replace(/\s/g, ''); if (!nr) return null;
+  const f = String(versender || '').toLowerCase(), q = encodeURIComponent(nr);
+  if (/hermes/.test(f) || (/^\d{14}$/.test(nr) && !f)) return { name: 'Hermes', url: `https://www.myhermes.de/empfangen/sendungsverfolgung/sendungsinformation#${q}` };
+  if (/dpd/.test(f)) return { name: 'DPD', url: `https://tracking.dpd.de/status/de_DE/parcel/${q}` };
+  if (/gls/.test(f)) return { name: 'GLS', url: `https://gls-group.com/DE/de/paketverfolgung?match=${q}` };
+  if (/ups/.test(f) || /^1Z/i.test(nr)) return { name: 'UPS', url: `https://www.ups.com/track?loc=de_DE&tracknum=${q}` };
+  if (/post|dhl/.test(f) || /^(00340|JJD|JV|[A-Z]{2}\d{9}DE$)/i.test(nr) || /^\d{12,20}$/.test(nr)) return { name: /post/.test(f) ? 'Deutsche Post' : 'DHL', url: `https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=${q}` };
+  return { name: versender || 'Paketdienst', url: '' };
+}
+async function kiEntwuerfeVorbereiten(env, neue, artikel, quelle, extra = {}) {
   if (!env.ANTHROPIC_API_KEY || !neue.length) return 0;
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
   const liste = neue.slice(0, quelle.startsWith('ebay:') ? 1 : 3);
+  // Käufe des Kunden mit Versandstatus + Sendungsverfolgung (Zustellungen nur bei Bedarf laden, 20 Min. im Cache)
+  let zust = null;
+  const bestellungenFuer = async kaeufer => {
+    const k = String(kaeufer || '').toLowerCase(), l = (extra.verkaeufe || []).filter(v => (v.kaeufer || '').toLowerCase() === k).slice(0, 4);
+    if (!l.length) return [];
+    if (!zust && extra.token) zust = await holeZustellungen(extra.token).catch(() => ({}));
+    return l.map(v => { const z = { ...v, ...(zust?.[v.bestellnr] || {}) }, s_ = sendungLinkW(z.sendungsnr, z.versender);
+      return { datum: z.datum, artikel: z.titel, status: z.zugestellt ? 'zugestellt am ' + z.zugestellt.slice(0, 10) : z.status === 'versendet' ? 'verschickt' + (z.versendetAm ? ' am ' + z.versendetAm.slice(0, 10) : '') : 'noch nicht verschickt',
+        ankunftBis: !z.zugestellt ? z.lieferungBis || null : null, paketdienst: s_?.name || null, sendungsnummer: z.sendungsnr || null, verfolgen: s_?.url || null }; });
+  };
   const map = await env.SPEICHER.get('kientwuerfe', 'json') || {};
   let n = 0;
   await Promise.all(liste.map(async m => {
     try {
       const art = artikel.find(a => a.id === m.artikelId || a.sku === m.sku);
       const text = await kiEntwurf(env, { kaeufer: m.kaeufer, betreff: m.betreff, signatur: auto.signatur, shopName: auto.shopName, verlauf: (m.verlauf || []).slice(-12),
-        artikel: art ? { titel: art.titel, preis: art.preis, bestand: art.bestand } : null });
+        artikel: art ? { titel: art.titel, preis: art.preis, bestand: art.bestand } : null, bestellungen: await bestellungenFuer(m.kaeufer) });
       if (text) { map[m.id] = { text, zeit: Date.now() }; m.kiFertig = true; n++; }
     } catch { /* ohne Entwurf weiter */ }
   }));

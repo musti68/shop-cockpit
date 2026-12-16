@@ -27,7 +27,8 @@ function demoDaten() {
     for (let i = 0; i < anzahl; i++) {
       const a = artikel[Math.floor(Math.random() * artikel.length)];
       verkaeufe.push({ id: 'v' + id(), datum: tageZurueck(t, 8 + i * 3), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, versandEin: a.preis < 15 ? 1.95 : 0,
-        kaeufer: namen[Math.floor(Math.random() * namen.length)], status: t > 2 ? 'versendet' : 'bezahlt' });
+        kaeufer: namen[Math.floor(Math.random() * namen.length)], status: t > 2 ? 'versendet' : 'bezahlt',
+        ...(t > 2 ? { versendetAm: tageZurueck(t - 1, 15), sendungsnr: '00340434' + String(100000000000 + Math.floor(Math.random() * 9e11)).slice(0, 12), versender: i % 3 === 2 ? 'Hermes' : 'DHL', ...(t > 5 ? { zugestellt: tageZurueck(t - 3, 11) } : { lieferungBis: tageZurueck(t - 4, 18) }) } : {}) });
     }
   }
   const nachrichten = [
@@ -331,7 +332,10 @@ function verkaufDetails(vid) {
   }).join('');
   dialog(`<h3>Verkauf an ${esc(v.kaeufer || 'Käufer')}</h3>
     <p class="hinweis" style="margin-top:0">${datumZeit(v.datum)}${v.bestellnr ? ' · Bestellung ' + esc(v.bestellnr) : ''}</p>
-    <p style="margin:6px 0"><b>${status}</b>${v.sendungsnr ? `<br><span class="hinweis">${esc(v.versender || 'Sendung')}: ${esc(v.sendungsnr)}</span>` : ''}</p>
+    <p style="margin:6px 0"><b>${status}</b></p>
+    ${v.sendungsnr ? `<div class="sendung-box"><span><small class="hinweis">${esc(sendungLink(v).name)} · Sendungsnummer</small><b id="vd-nr">${esc(v.sendungsnr)}</b></span>
+      <span class="zeile" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost klein" id="vd-nr-kopie" aria-label="Nummer kopieren">📋</button>${sendungKnopf(v, false)}</span></div>`
+      : v.status === 'versendet' && live() ? '<p class="hinweis" style="margin:0 0 6px">Keine Sendungsnummer bei eBay hinterlegt.</p>' : ''}
     <div class="vd-liste" style="max-height:52vh;overflow:auto;outline:none">${posten}
       ${alle.length > 1 ? `<p style="margin:4px 0"><b>Bestellung gesamt: ${euro(alle.reduce((s, x) => s + x.preis * x.menge + Number(x.versandEin || 0), 0))}</b></p>` : ''}
       ${v.adresse ? `<h4 class="vari-h">📍 Lieferadresse</h4><p style="white-space:pre-line;margin:4px 0 8px">${esc(v.adresse)}</p>` : ''}
@@ -349,6 +353,8 @@ function verkaufDetails(vid) {
   const vs = document.getElementById('vd-versand'); if (vs) vs.onclick = () => { zu(); setTimeout(() => versendetMarkieren(v.id), 50); };
   const c = document.getElementById('vd-chat'); if (c) c.onclick = () => { zu(); offenesDetail = null; tab = 'nachrichten'; offeneNachricht = chat.id; zeichnen(); window.scrollTo(0, 0); };
   const sw = document.getElementById('vd-schreiben'); if (sw) sw.onclick = () => { zu(); setTimeout(() => nachrichtAnKaeufer(v), 50); };
+  const nk = document.getElementById('vd-nr-kopie');
+  if (nk) nk.onclick = async () => { try { await navigator.clipboard.writeText(v.sendungsnr); toast('✓ Sendungsnummer kopiert'); } catch { toast(v.sendungsnr); } };
 }
 // Käufer zu einem Verkauf anschreiben (wenn es noch keinen Chat gibt) – nur nach Bestätigung
 function nachrichtAnKaeufer(v) {
@@ -926,9 +932,39 @@ function versandDetail() {
 
 // Bereits versendete Bestellungen (neueste oben)
 // Versand-Status von eBay: zugestellt (mit Datum) oder unterwegs
+// Käufe des Kunden für die KI (Versandstatus + Sendungsverfolgung), damit „Wo bleibt mein Paket?“ richtig beantwortet wird
+function kiBestellungen(kaeufer) {
+  const k = String(kaeufer || '').toLowerCase();
+  return alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === k).sort((x, y) => y.datum.localeCompare(x.datum)).slice(0, 4).map(v => {
+    const l = sendungLink(v);
+    return { datum: v.datum.slice(0, 10), artikel: v.titel, status: v.zugestellt ? 'zugestellt am ' + v.zugestellt.slice(0, 10) : v.status === 'versendet' ? 'verschickt' + (v.versendetAm ? ' am ' + v.versendetAm.slice(0, 10) : '') : 'noch nicht verschickt',
+      ankunftBis: !v.zugestellt && v.lieferungBis ? v.lieferungBis.slice(0, 10) : null, paketdienst: l?.name || null, sendungsnummer: v.sendungsnr || null, verfolgen: l?.url || null };
+  });
+}
+// ---------- Sendungsverfolgung ----------
+// Link zur Verfolgungsseite des Paketdienstes (aus Versender-Name oder Nummernformat erkannt)
+function sendungLink(v) {
+  const nr = String(v?.sendungsnr || '').replace(/\s/g, ''); if (!nr) return null;
+  const f = String(v.versender || '').toLowerCase(), q = encodeURIComponent(nr);
+  if (/hermes/.test(f) || (/^\d{14}$/.test(nr) && !f)) return { name: 'Hermes', url: `https://www.myhermes.de/empfangen/sendungsverfolgung/sendungsinformation#${q}` };
+  if (/dpd/.test(f)) return { name: 'DPD', url: `https://tracking.dpd.de/status/de_DE/parcel/${q}` };
+  if (/gls/.test(f)) return { name: 'GLS', url: `https://gls-group.com/DE/de/paketverfolgung?match=${q}` };
+  if (/ups/.test(f) || /^1Z/i.test(nr)) return { name: 'UPS', url: `https://www.ups.com/track?loc=de_DE&tracknum=${q}` };
+  if (/post|dhl/.test(f) || /^(00340|JJD|JV|[A-Z]{2}\d{9}DE$)/i.test(nr) || /^\d{12,20}$/.test(nr)) return { name: /post/.test(f) ? 'Deutsche Post' : 'DHL', url: `https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=${q}` };
+  return { name: v.versender || 'Paketdienst', url: `https://www.google.com/search?q=${encodeURIComponent('Sendungsverfolgung ' + (v.versender || '') + ' ' + nr)}` };
+}
+function sendungKnopf(v, klein = true) {
+  const l = sendungLink(v); if (!l) return '';
+  return `<a class="sendung-link${klein ? ' klein' : ''}" href="${esc(l.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📦 ${klein ? 'Verfolgen' : esc(l.name) + ' verfolgen'} ›</a>`;
+}
+// Text für eine Antwort an den Käufer
+function sendungText(v) {
+  const l = sendungLink(v); if (!l) return '';
+  return `Ihre Sendungsnummer (${l.name}): ${v.sendungsnr}\nSendungsverfolgung: ${l.url}`;
+}
 function versandTag(v) {
-  if (v.zugestellt) return `<span class="tag gruen">📬 zugestellt ${datum(v.zugestellt)}</span>`;
-  return `<span class="tag">🚚 unterwegs${v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : ''}</span>`;
+  if (v.zugestellt) return `<span class="tag gruen">📬 zugestellt ${datum(v.zugestellt)}</span> ${sendungKnopf(v)}`;
+  return `<span class="tag">🚚 unterwegs${v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : ''}</span> ${sendungKnopf(v)}`;
 }
 function versendetDetail() {
   const l = S.daten.verkaeufe.filter(v => v.status === 'versendet').sort((a, b) => b.datum.localeCompare(a.datum));
@@ -2300,9 +2336,10 @@ function nachrichtDetail(nid) {
     ${(() => { // Verknüpfung zu den Käufen dieses Kunden
       const kaeufe = alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === (offen.kaeufer || '').toLowerCase()).sort((x, y) => y.datum.localeCompare(x.datum));
       if (!kaeufe.length) return '';
-      const status = v => v.zugestellt ? '✅ zugestellt' : v.status === 'versendet' ? '🚚 unterwegs' : '📦 zu versenden';
+      const status = v => v.zugestellt ? '✅ zugestellt ' + datum(v.zugestellt) : v.status === 'versendet' ? '🚚 unterwegs' + (v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : '') : '📦 zu versenden';
       return `<div class="karte n-kaeufe"><h3 style="margin-bottom:6px">🛒 Käufe von ${esc(offen.kaeufer)} (${kaeufe.length})</h3>
-        ${kaeufe.slice(0, 5).map(v => `<button type="button" class="ad-verkauf" data-nverkauf="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.titel)}${v.menge > 1 ? ' ×' + v.menge : ''}<br><small class="hinweis">${status(v)}</small></span><b>${euro(v.preis * v.menge)} ›</b></button>`).join('')}</div>`;
+        ${kaeufe.slice(0, 5).map(v => `<div class="n-kauf"><button type="button" class="ad-verkauf" data-nverkauf="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.titel)}${v.menge > 1 ? ' ×' + v.menge : ''}<br><small class="hinweis">${status(v)}</small></span><b>${euro(v.preis * v.menge)} ›</b></button>
+          ${v.sendungsnr ? `<div class="n-sendung">${sendungKnopf(v, false)}<button type="button" class="btn ghost klein" data-sendein="${esc(v.id)}">➕ Nummer in Antwort</button></div>` : ''}</div>`).join('')}</div>`;
     })()}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
@@ -2318,13 +2355,19 @@ function nachrichtDetail(nid) {
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
   $inhalt.querySelectorAll('[data-nverkauf]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.nverkauf));
+  $inhalt.querySelectorAll('[data-sendein]').forEach(b => b.onclick = () => {
+    const v = alleVerkaeufe().find(x => x.id === b.dataset.sendein), ta = document.getElementById('antwort'); if (!v || !ta) return;
+    const t = sendungText(v), gruss = ta.value.search(/\n\n(Viele Grüße|Mit freundlichen|Beste Grüße)/);
+    ta.value = !ta.value.trim() ? t : gruss > 0 ? ta.value.slice(0, gruss) + '\n\n' + t + ta.value.slice(gruss) : ta.value.trimEnd() + '\n\n' + t;
+    ta.dispatchEvent(new Event('input')); ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('✓ Sendungsnummer eingefügt');
+  });
   // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – optional nach deiner (diktierten) Vorgabe. Gesendet wird nur nach deiner Bestätigung.
   const kiAntwort = async (anweisung) => {
     const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
       .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
     const bisher = anweisung && ta.value.trim() ? ta.value.trim().slice(0, 3000) : '';
     return live()
-      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null })).text
+      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null, bestellungen: kiBestellungen(n.kaeufer) })).text
       : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! ${anweisung ? '[Demo – deine Vorgabe: „' + anweisung + '“]' : '[Demo: Hier steht im Live-Modus der KI-Vorschlag.]'}\n\n${unterschrift()}`;
   };
   document.getElementById('ki-vorschlag').onclick = async ev => {
@@ -2640,7 +2683,7 @@ function fbLoeschZeile(f) {
 function fbKontext(f) {
   const v = fbVerkauf(f);
   const chat = S.daten.nachrichten.filter(n => kundeSchl(n) === (f.von || '').toLowerCase()).flatMap(n => n.verlauf || []).sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
-  return { verkauf: v ? { bestellnr: v.bestellnr || '', datum: v.datum, artikel: v.titel, preis: v.preis, status: v.status, versendetAm: v.versendetAm || null, zugestellt: v.zugestellt || null, lieferungBis: v.lieferungBis || null, sendungsnummer: v.sendungsnummer || v.trackingNr || null } : null, chat, v };
+  return { verkauf: v ? { bestellnr: v.bestellnr || '', datum: v.datum, artikel: v.titel, preis: v.preis, status: v.status, versendetAm: v.versendetAm || null, zugestellt: v.zugestellt || null, lieferungBis: v.lieferungBis || null, paketdienst: v.sendungsnr ? sendungLink(v).name : (v.versender || null), sendungsnummer: v.sendungsnr || null } : null, chat, v };
 }
 function fbLoeschDemo(f) {
   const beleidigt = /idiot|betrug|abzocke|scheiß/i.test(f.text);
@@ -2667,6 +2710,7 @@ async function fbLoeschung(f, neu) {
     <div class="fb-urteil"><b class="${c[1]}">${c[0]}</b><span>${esc(LOESCH_GRUND[p.grund] || '')}</span></div>
     <p style="margin:6px 0">${esc(p.erklaerung)}</p>
     ${p.pruefen?.length ? `<p class="hinweis" style="margin:4px 0 0"><b>Vorher nachsehen:</b></p><ul class="fb-liste">${p.pruefen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${k.v?.sendungsnr ? `<div class="sendung-box" style="margin-top:8px"><span><small class="hinweis">Sendung an ${esc(f.von)}</small><b>${esc(k.v.sendungsnr)}</b></span>${sendungKnopf(k.v, false)}</div>` : ''}
     ${p.antrag ? `<h4 class="vari-h">1. Antrag an eBay</h4>
       <textarea id="fbl-antrag" rows="6">${esc(p.antrag)}</textarea>
       <div class="zeile" style="gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn klein" id="fbl-kopie">📋 Text kopieren</button><a class="btn klein ghost" href="https://www.ebay.de/help/home" target="_blank" rel="noopener">eBay Hilfe & Kontakt öffnen</a></div>

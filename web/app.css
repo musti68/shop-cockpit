@@ -942,3 +942,15 @@ html.thema .fb-urteil{background:rgba(var(--a-rgb),.1)}
 .fb-urteil b{font-size:16px}
 .fb-liste{margin:4px 0 0;padding-left:20px;font-size:14px}
 #dialog textarea{font-size:15px}
+
+/* Sendungsverfolgung */
+.sendung-link{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:var(--blau);text-decoration:none;white-space:nowrap}
+html.thema .sendung-link{color:var(--a)}
+.sendung-link.klein{font-size:12.5px;margin-left:4px}
+.sendung-box{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 10px;padding:10px 12px;margin:0 0 10px;border-radius:12px;background:var(--fuell)}
+html.thema .sendung-box{background:rgba(var(--a-rgb),.1)}
+.sendung-box>span:first-child{display:flex;flex-direction:column;min-width:0;flex:1 1 190px}
+.sendung-box b{font-variant-numeric:tabular-nums;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n-kauf{margin-bottom:6px}
+.n-kauf .ad-verkauf{margin-bottom:0}
+.n-sendung{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 4px 2px}
