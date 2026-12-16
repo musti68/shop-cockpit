@@ -63,7 +63,7 @@ function steuerSeite() {
         ${z('Einkauf', -summe.ek)}
         ${z('Gewinn', summe.gewinn, true)}
       </table>
-      <div class="zeile" style="margin-top:14px;gap:8px"><button class="btn" id="st-excel">📊 Excel (CSV)</button><button class="btn ghost" id="st-pdf">📄 PDF / Drucken</button></div>
+      <div class="zeile" style="margin-top:14px;gap:8px"><button class="btn" id="st-excel">📊 Excel (CSV)</button><button class="btn ghost" id="st-pdf">📄 PDF</button></div>
       <p class="hinweis" style="margin-bottom:0">Für deinen Steuerberater. Teils geschätzte Werte (Etikett, Gebühr) sind wie in der App berechnet.</p>
     </div>`;
   mehrKopfVerbinden();
@@ -88,24 +88,116 @@ function steuerCsv(zeilen, summe) {
     `"Werbe-/Anzeigegebühren";;;;;;;;;;;${zahlDe(-summe.werbung)}`, `"Gewinn gesamt";;;;;;;;;;;${zahlDe(summe.gewinn)}`].join('\r\n');
   dateiTeilen(`eBay-${steuerZeitraum}.csv`, '﻿' + text, 'text/csv');
 }
-function steuerPdf(zeilen, summe) {
-  const w = window.open('', '_blank');
-  if (!w) return toast('Bitte Pop-ups erlauben');
-  const num = n => zahlDe(n) + ' €';
-  w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>eBay ${esc(zrName(steuerZeitraum))}</title><style>
-    body{font:11px -apple-system,Segoe UI,Arial,sans-serif;margin:20px;color:#111}h1{font-size:18px}table{border-collapse:collapse;width:100%}
-    th,td{border-bottom:1px solid #ddd;padding:4px 5px;text-align:left}th{background:#f2f4f8}td.z,th.z{text-align:right;white-space:nowrap}.s td{font-weight:700}
-    .sum{width:auto;margin:14px 0}.sum td{padding:3px 12px 3px 0}</style></head><body>
-    <h1>eBay-Verkäufe – ${esc(zrName(steuerZeitraum))}</h1>
-    <table class="sum"><tr><td>Verkauf</td><td class="z">${num(summe.verkauf)}</td></tr><tr><td>Versand vom Käufer</td><td class="z">${num(summe.versand)}</td></tr>
-    <tr><td>eBay-Gebühren</td><td class="z">− ${num(summe.gebuehr)}</td></tr><tr><td>Werbe-/Anzeigegebühren</td><td class="z">− ${num(summe.werbung)}</td></tr>
-    <tr><td>Versandetiketten</td><td class="z">− ${num(summe.etikett)}</td></tr><tr><td>Verpackung</td><td class="z">− ${num(summe.verp)}</td></tr>
-    <tr><td>Einkauf</td><td class="z">− ${num(summe.ek)}</td></tr><tr class="s"><td>Gewinn</td><td class="z">${num(summe.gewinn)}</td></tr></table>
-    <table><tr>${STEUER_SPALTEN.map(([k, n]) => `<th${['datum', 'bestellnr', 'titel', 'kaeufer'].includes(k) ? '' : ' class="z"'}>${n.replace(' €', '')}</th>`).join('')}</tr>
-    ${zeilen.map(z => `<tr>${STEUER_SPALTEN.map(([k]) => typeof z[k] === 'number' && k !== 'menge' ? `<td class="z">${zahlDe(z[k])}</td>` : `<td${k === 'menge' ? ' class="z"' : ''}>${esc(z[k])}</td>`).join('')}</tr>`).join('')}
-    </table><p style="color:#666">Erstellt am ${new Date().toLocaleDateString('de-DE')} mit Shop-Cockpit.</p>
-    <script>setTimeout(()=>print(),300)<\/script></body></html>`);
-  w.document.close();
+// PDF direkt in der App erstellen (kein neues Fenster – man bleibt in der App) und teilen/speichern
+function skriptLaden(src) {
+  return new Promise((ok, fehler) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = () => fehler(new Error('PDF-Baustein konnte nicht geladen werden')); document.head.appendChild(sc); });
+}
+async function pdfBausteine() {
+  if (!window.jspdf) await skriptLaden('jspdf.min.js');
+  if (!window.jspdf.jsPDF.API.autoTable) await skriptLaden('jspdf-tabelle.min.js');
+  return window.jspdf.jsPDF;
+}
+// Nur Zeichen, die die PDF-Standardschrift kennt (Umlaute, € usw.); sonst ohne Akzent bzw. weglassen
+function pdfText(t) {
+  const erlaubt = /[\x20-\x7e\xa0-\xff€‚„…†‡‰‹›‘’“”•–—™]/;
+  return String(t ?? '').replace(/−/g, '-').split('').map(c => erlaubt.test(c) ? c : (c.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i').replace(/[^\x20-\x7e]/g, ''))).join('').replace(/\s+/g, ' ').trim();
+}
+let pdfLaeuft = false;
+async function steuerPdf(zeilen, summe) {
+  if (pdfLaeuft) return; pdfLaeuft = true;
+  const knopf = document.getElementById('st-pdf'), alt = knopf ? knopf.textContent : '';
+  if (knopf) { knopf.disabled = true; knopf.textContent = '⏳ PDF wird erstellt …'; }
+  try {
+    const jsPDF = await pdfBausteine();
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const B = 210, rand = 14, zr = zrName(steuerZeitraum), shop = pdfText(S.einst.marke || '');
+    const f = { tinte: [28, 30, 40], grau: [110, 114, 128], linie: [225, 228, 236], akzent: [47, 84, 200], akzentHell: [236, 241, 255], gruen: [22, 140, 84], rot: [200, 60, 50] };
+    const eur = n => zahlDe(n) + ' €', minus = n => n ? '- ' + eur(n) : eur(0);
+    // Kopf
+    doc.setFillColor(...f.akzent); doc.rect(0, 0, B, 34, 'F');
+    doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+    doc.text('eBay-Verkäufe ' + pdfText(zr), rand, 16);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+    doc.text([shop, 'Erstellt am ' + new Date().toLocaleDateString('de-DE')].filter(Boolean).join('  ·  '), rand, 25);
+    // Kennzahlen-Kästen
+    const einnahmen = summe.verkauf + summe.versand, ausgaben = summe.gebuehr + summe.werbung + summe.etikett + summe.verp + summe.ek;
+    const kaesten = [['Verkäufe', String(zeilen.length), f.tinte], ['Einnahmen', eur(einnahmen), f.tinte], ['Ausgaben', eur(ausgaben), f.rot], ['Gewinn', eur(summe.gewinn), summe.gewinn < 0 ? f.rot : f.gruen]];
+    const kb = (B - 2 * rand - 3 * 4) / 4;
+    kaesten.forEach(([t, w, farbe], i) => {
+      const x = rand + i * (kb + 4), y = 42;
+      doc.setFillColor(...(i === 3 ? f.akzentHell : [247, 248, 251])); doc.setDrawColor(...f.linie); doc.roundedRect(x, y, kb, 22, 2.5, 2.5, 'FD');
+      doc.setFontSize(8.5); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal'); doc.text(t.toUpperCase(), x + 4, y + 7);
+      doc.setFontSize(14); doc.setTextColor(...farbe); doc.setFont('helvetica', 'bold'); doc.text(w, x + 4, y + 16);
+    });
+    // Übersicht Einnahmen / Ausgaben
+    const tabStil = { font: 'helvetica', fontSize: 9.5, textColor: f.tinte, lineColor: f.linie, lineWidth: { top: 0, right: 0, bottom: 0.25, left: 0 }, cellPadding: { top: 2.2, bottom: 2.2, left: 3, right: 3 } };
+    doc.autoTable({
+      startY: 72, margin: { left: rand, right: rand }, theme: 'plain', styles: tabStil,
+      head: [['Übersicht', 'Betrag']], headStyles: { fillColor: f.akzentHell, textColor: f.akzent, fontStyle: 'bold' },
+      columnStyles: { 1: { halign: 'right', cellWidth: 45 } },
+      body: [
+        ['Verkaufserlöse', eur(summe.verkauf)], ['Versand vom Käufer', eur(summe.versand)],
+        [{ content: 'Einnahmen gesamt', styles: { fontStyle: 'bold' } }, { content: eur(einnahmen), styles: { fontStyle: 'bold' } }],
+        ['eBay-Gebühren', minus(summe.gebuehr)], ['Werbe-/Anzeigegebühren', minus(summe.werbung)], ['Versandetiketten', minus(summe.etikett)],
+        ['Verpackung', minus(summe.verp)], ['Wareneinkauf', minus(summe.ek)],
+        [{ content: 'Ausgaben gesamt', styles: { fontStyle: 'bold' } }, { content: minus(ausgaben), styles: { fontStyle: 'bold' } }],
+        [{ content: 'Gewinn', styles: { fontStyle: 'bold', fontSize: 11, fillColor: f.akzentHell } }, { content: eur(summe.gewinn), styles: { fontStyle: 'bold', fontSize: 11, fillColor: f.akzentHell, textColor: summe.gewinn < 0 ? f.rot : f.gruen } }],
+      ],
+      didParseCell: d => { if (d.section === 'head' && d.column.index === 1) d.cell.styles.halign = 'right'; if (d.section === 'body' && d.column.index === 1 && /^- /.test(d.cell.raw || '')) d.cell.styles.textColor = f.rot; },
+    });
+    // Beim ganzen Jahr: Monate im Vergleich
+    if (steuerZeitraum === 'jahr') {
+      const monate = [];
+      for (let m = 0; m <= heute().getMonth(); m++) {
+        const key = `${heute().getFullYear()}-${String(m + 1).padStart(2, '0')}`, r = steuerZeilen(key);
+        const mn = pdfText(new Date(key + '-01').toLocaleDateString('de-DE', { month: 'long' }));
+        monate.push(r.zeilen.length || r.summe.werbung ? [mn, String(r.zeilen.length), eur(r.summe.verkauf + r.summe.versand),
+          minus(r.summe.gebuehr + r.summe.werbung + r.summe.etikett + r.summe.verp + r.summe.ek), eur(r.summe.gewinn)] : [mn, '–', '–', '–', '–']);
+      }
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 8, margin: { left: rand, right: rand }, theme: 'plain',
+        head: [['Monat', 'Verkäufe', 'Einnahmen', 'Ausgaben', 'Gewinn']], headStyles: { fillColor: f.akzentHell, textColor: f.akzent, fontStyle: 'bold' },
+        columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } },
+        body: monate, alternateRowStyles: { fillColor: [250, 251, 253] },
+        styles: { ...tabStil, cellPadding: { top: 1.6, bottom: 1.6, left: 3, right: 3 } },
+        didParseCell: d => { if (d.section === 'head' && d.column.index > 0) d.cell.styles.halign = 'right'; if (d.section === 'body' && d.row.raw[1] === '–') d.cell.styles.textColor = f.grau; if (d.section === 'body' && d.column.index === 3 && d.cell.raw !== '–') d.cell.styles.textColor = f.rot; if (d.section === 'body' && d.column.index === 4 && /^-/.test(d.cell.raw)) d.cell.styles.textColor = f.rot; },
+      });
+    }
+    doc.setFontSize(8.5); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal');
+    let hy = doc.lastAutoTable.finalY + 7;
+    if (hy > 282) { doc.addPage('a4', 'portrait'); hy = 20; }
+    doc.text(doc.splitTextToSize('Hinweis: Wo eBay keine genaue Gebühr bzw. keine Etikettkosten liefert, sind die Werte wie in der App geschätzt. Einkauf und Verpackung laut deinen Angaben in der App.', B - 2 * rand), rand, hy);
+    // Alle Verkäufe (quer, damit alle Spalten Platz haben)
+    if (zeilen.length) {
+      doc.addPage('a4', 'landscape');
+      doc.setFontSize(14); doc.setTextColor(...f.tinte); doc.setFont('helvetica', 'bold'); doc.text('Alle Verkäufe – ' + pdfText(zr), rand, 16);
+      const zahl = k => ({ halign: 'right', cellWidth: k });
+      doc.autoTable({
+        startY: 22, margin: { left: rand, right: rand, top: 16, bottom: 14 }, theme: 'plain',
+        styles: { ...tabStil, fontSize: 8, cellPadding: { top: 1.8, bottom: 1.8, left: 2, right: 2 }, overflow: 'linebreak' },
+        head: [['Datum', 'Bestellnr.', 'Artikel', 'Käufer', 'Stk.', 'Verkauf', 'Versand', 'Gebühr', 'Etikett', 'Verp.', 'Einkauf', 'Gewinn']],
+        headStyles: { fillColor: f.akzent, textColor: 255, fontStyle: 'bold' },
+        columnStyles: { 0: { cellWidth: 19 }, 1: { cellWidth: 27 }, 3: { cellWidth: 26 }, 4: { halign: 'right', cellWidth: 10 }, 5: zahl(18), 6: zahl(16), 7: zahl(16), 8: zahl(15), 9: zahl(14), 10: zahl(17), 11: { ...zahl(18), fontStyle: 'bold' } },
+        alternateRowStyles: { fillColor: [247, 248, 251] },
+        body: zeilen.map(z => [z.datum, pdfText(z.bestellnr), pdfText(z.titel), pdfText(z.kaeufer), String(z.menge), zahlDe(z.verkauf), zahlDe(z.versand), zahlDe(z.gebuehr), zahlDe(z.etikett), zahlDe(z.verp), zahlDe(z.ek), zahlDe(z.gewinn)]),
+        foot: [['Summe', '', '', '', String(zeilen.reduce((s, z) => s + z.menge, 0)), zahlDe(summe.verkauf), zahlDe(summe.versand), zahlDe(summe.gebuehr), zahlDe(summe.etikett), zahlDe(summe.verp), zahlDe(summe.ek), zahlDe(summe.gewinn + summe.werbung)]],
+        footStyles: { fillColor: f.akzentHell, textColor: f.tinte, fontStyle: 'bold', halign: 'right' }, showFoot: 'lastPage',
+        didParseCell: d => { if (d.section === 'head' && d.column.index > 3) d.cell.styles.halign = 'right'; if (d.column.index === 11 && d.section === 'body' && parseFloat(String(d.cell.raw).replace(',', '.')) < 0) d.cell.styles.textColor = f.rot; if (d.section === 'foot' && d.column.index < 4) d.cell.styles.halign = 'left'; },
+      });
+      if (summe.werbung) { doc.setFontSize(8.5); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal'); doc.text(`Werbe-/Anzeigegebühren (${eur(summe.werbung)}) sind nicht einzelnen Verkäufen zugeordnet – sie stehen in der Übersicht auf Seite 1.`, rand, doc.lastAutoTable.finalY + 6); }
+    }
+    // Seitenzahlen
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i); const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
+      doc.setFontSize(8); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal');
+      doc.text('Shop-Cockpit · ' + pdfText(zr), rand, h - 7); doc.text(`Seite ${i} von ${n}`, w - rand, h - 7, { align: 'right' });
+    }
+    const name = `eBay-${steuerZeitraum === 'jahr' ? heute().getFullYear() : steuerZeitraum}.pdf`;
+    await dateiTeilen(name, doc.output('arraybuffer'), 'application/pdf');
+  } catch (e) { toast('PDF fehlgeschlagen: ' + e.message); }
+  pdfLaeuft = false;
+  if (knopf && knopf.isConnected) { knopf.disabled = false; knopf.textContent = alt; }
 }
 
 // ---------- Preis-Assistent ----------
