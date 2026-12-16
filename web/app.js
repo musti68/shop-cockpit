@@ -2005,6 +2005,13 @@ function nachrichtDetail(nid) {
     <button class="btn ghost klein" id="zurueck">← Zurück</button>
     <h2 style="margin-top:12px">${esc(offen.kaeufer)}</h2>
     <p class="hinweis">${gruppe.length > 1 ? `${gruppe.length} Unterhaltungen` : esc(n.betreff)}${a ? ` · Artikel: ${esc(a.titel)} (${euro(a.preis)}, ${a.bestand} auf Lager)` : ''}</p>
+    ${(() => { // Verknüpfung zu den Käufen dieses Kunden
+      const kaeufe = alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === (offen.kaeufer || '').toLowerCase()).sort((x, y) => y.datum.localeCompare(x.datum));
+      if (!kaeufe.length) return '';
+      const status = v => v.zugestellt ? '✅ zugestellt' : v.status === 'versendet' ? '🚚 unterwegs' : '📦 zu versenden';
+      return `<div class="karte n-kaeufe"><h3 style="margin-bottom:6px">🛒 Käufe von ${esc(offen.kaeufer)} (${kaeufe.length})</h3>
+        ${kaeufe.slice(0, 5).map(v => `<button type="button" class="ad-verkauf" data-nverkauf="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.titel)}${v.menge > 1 ? ' ×' + v.menge : ''}<br><small class="hinweis">${status(v)}</small></span><b>${euro(v.preis * v.menge)} ›</b></button>`).join('')}</div>`;
+    })()}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
     <div class="karte"${n.angebot ? ' hidden' : ''}>
@@ -2018,6 +2025,7 @@ function nachrichtDetail(nid) {
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
+  $inhalt.querySelectorAll('[data-nverkauf]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.nverkauf));
   // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – optional nach deiner (diktierten) Vorgabe. Gesendet wird nur nach deiner Bestätigung.
   const kiAntwort = async (anweisung) => {
     const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
@@ -2270,7 +2278,7 @@ let bewDaten = null, bewFrueher = false, bewLaedt = false;
 function bewDemo() {
   const t = n => new Date(Date.now() - n * 864e5).toISOString(), v = S.daten.verkaeufe.filter(x => x.status === 'versendet');
   return { an: !!S.einst.bewertungBitte, seit: t(10), nichtVersendet: S.daten.verkaeufe.filter(x => x.status === 'bezahlt').length,
-    faellig: v.slice(0, bewFrueher ? 3 : 1).map(x => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1), zugestellt: t(2) })),
+    faellig: v.slice(0, bewFrueher ? 3 : 1).map(x => ({ bestellnr: x.bestellnr || x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1), zugestellt: t(2) })),
     spaeter: v.slice(3, 5).map((x, i) => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(-1 - i) })),
     status: { lauf: t(0.3), letzteAnzahl: 1, gesendet: v.slice(5, 8).map((x, i) => ({ zeit: t(i + 1), kaeufer: x.kaeufer, titel: x.titel })), fehler: [] } };
 }
@@ -2288,7 +2296,9 @@ function bewertungSeite() {
   if (d.fehlerText) { box.innerHTML = `<div class="karte"><p class="rot-text">Konnte nicht geladen werden: ${esc(d.fehlerText)}</p><button class="btn ghost klein" id="bw-neu">Nochmal</button></div>`; document.getElementById('bw-neu').onclick = () => { bewDaten = null; bewertungSeite(); }; return; }
   const dz = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const st = d.status || {}, gesendet = st.gesendet || [], fehler = st.fehler || [];
-  const zeile = (links, rechts, klasse = '') => `<div class="ad-verkauf" style="cursor:default"><span>${links}</span><b class="${klasse}">${rechts}</b></div>`;
+  const vkVon = x => alleVerkaeufe().find(v => (x.bestellnr && (v.bestellnr === x.bestellnr || v.id === x.bestellnr)) || (!x.bestellnr && v.kaeufer === x.kaeufer && v.titel === x.titel));
+  const zeile = (links, rechts, klasse = '', x = null) => { const v = x && vkVon(x);
+    return v ? `<button type="button" class="ad-verkauf" data-bwvk="${esc(v.id)}"><span>${links}</span><b class="${klasse}">${rechts} ›</b></button>` : `<div class="ad-verkauf" style="cursor:default"><span>${links}</span><b class="${klasse}">${rechts}</b></div>`; };
   const unstimmig = live() && !!S.einst.bewertungBitte !== !!d.an;
   box.innerHTML = `
     <div class="karte">
@@ -2301,13 +2311,14 @@ function bewertungSeite() {
     ${bewFrueher ? '<p class="hinweis" style="margin-top:-8px">Zeigt auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur nach deiner Bestätigung – jeder höchstens einmal.</p>' : ''}
     <div class="karte"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">Jetzt fällig (${d.faellig.length})</h3>
       ${(d.an || bewFrueher) && d.faellig.length ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
-      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'seit ' + datum(x.ab))).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
+      ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, x.zugestellt ? 'zugestellt ' + datum(x.zugestellt) : 'seit ' + datum(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
     <div class="karte"><h3>Demnächst (${d.spaeter.length})</h3>
-      ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab))).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
+      ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
     <div class="karte"><h3>Gesendet (${gesendet.length})</h3>
-      ${gesendet.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text')).join('') || '<p class="hinweis" style="margin-bottom:0">Noch keine.</p>'}</div>
+      ${gesendet.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Noch keine.</p>'}</div>
     ${fehler.length ? `<div class="karte"><h3>Fehler (${fehler.length})</h3>${fehler.slice(0, 8).map(x => `<div class="blase" style="margin:5px 0"><b>${esc(x.kaeufer)}</b> · ${dz(x.zeit)}<br><span class="hinweis">${esc(x.meldung)}</span></div>`).join('')}<p class="hinweis" style="margin-bottom:0">Fehlgeschlagene werden bis zu 3× an verschiedenen Tagen erneut versucht.</p></div>` : ''}
     <button class="btn ghost klein" id="bw-aktual">↻ Neu laden</button>`;
+  box.querySelectorAll('[data-bwvk]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.bwvk));
   box.querySelectorAll('[data-bwf]').forEach(b => b.onclick = () => { bewFrueher = b.dataset.bwf === '1'; bewertungSeite(); });
   document.getElementById('bw-aktual').onclick = () => { bewDaten = null; bewertungSeite(); };
   document.getElementById('bw-an').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
