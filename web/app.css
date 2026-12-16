@@ -799,3 +799,5 @@ html{overscroll-behavior-y:contain}
 #ziehen.dreht{opacity:1 !important;transform:translate(-50%,40px) !important;color:var(--blau)}
 #ziehen.dreht span{animation:drehen .8s linear infinite}
 @keyframes drehen{to{transform:rotate(360deg)}}
+/* Am Handy wird oben runtergezogen – der Knopf ist dort überflüssig (am PC bleibt er) */
+@media (pointer: coarse){#btn-sync{display:none}}

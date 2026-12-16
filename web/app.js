@@ -2345,6 +2345,8 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0);
 });
 document.getElementById('btn-sync').onclick = synchronisieren;
+// Einmaliger Hinweis am Handy, wo das Aktualisieren jetzt ist
+if (matchMedia('(pointer: coarse)').matches && !S.ziehenTipp) setTimeout(() => { toast('Tipp: Zum Aktualisieren oben die Seite runterziehen ↓'); S.ziehenTipp = true; speichern(); }, 1500);
 document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offenesDetail = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
 
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
