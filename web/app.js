@@ -2140,13 +2140,42 @@ function kundenChats(liste) {
     return { liste: g, neueste: g[0], start: offen || ungel || g[0], ungelesen: !!ungel, offen };
   }).sort((a, b) => b.neueste.datum.localeCompare(a.neueste.datum));
 }
-function chatKnopf(c) {
+function chatKnopf(c, w = []) {
   const n = c.neueste, s = c.offen || n;
-  const letzte = c.liste.flatMap(x => x.verlauf).sort((a, b) => String(b.datum).localeCompare(String(a.datum)))[0];
+  const texte = c.liste.flatMap(x => x.verlauf).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
+  let letzte = texte[0], ausschnitt = '';
+  // Treffer im Text, der nicht in der Vorschau steht → passenden Ausschnitt zeigen
+  if (w.length && !w.every(x => normal(letzte?.text || '').includes(x))) {
+    const t = texte.find(v => w.some(x => normal(v.text).includes(x)));
+    if (t) { const i = Math.max(0, normal(t.text).indexOf(w.find(x => normal(t.text).includes(x))) - 30); letzte = { ...t, text: (i ? '… ' : '') + t.text.slice(i) }; }
+  }
+  if (w.length && c.treffer) ausschnitt = `<div class="n-treffer">🔎 ${c.treffer}</div>`;
   return `<button class="nachr ${c.ungelesen ? 'neu' : ''} ${kategorie(s)}" data-id="${c.start.id}">
-      <div class="kopf"><b>${esc(n.kaeufer)}</b><span class="hinweis">${zeit(n.datum)}</span></div>
-      <div>${esc(s.betreff)}${c.liste.length > 1 ? ` <span class="hinweis">+${c.liste.length - 1}</span>` : ''} ${c.offen ? '<span class="tag">Preisvorschlag</span>' : c.ungelesen ? '<span class="tag">neu</span>' : s.status === 'neu' ? '<span class="tag grau">gelesen</span>' : `<span class="tag gruen">${esc(s.erledigt || s.angebot?.erledigt || 'beantwortet')}</span>`}</div>
-      <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${esc(letzte?.text || '')}</div></button>`;
+      <div class="kopf"><b>${hl(n.kaeufer, w)}</b><span class="hinweis">${zeit(n.datum)}</span></div>
+      <div>${hl(s.betreff, w)}${c.liste.length > 1 ? ` <span class="hinweis">+${c.liste.length - 1}</span>` : ''} ${c.offen ? '<span class="tag">Preisvorschlag</span>' : c.ungelesen ? '<span class="tag">neu</span>' : s.status === 'neu' ? '<span class="tag grau">gelesen</span>' : `<span class="tag gruen">${esc(s.erledigt || s.angebot?.erledigt || 'beantwortet')}</span>`}</div>
+      <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${hl(letzte?.text || '', w)}</div>${ausschnitt}</button>`;
+}
+// Suche: Groß/klein egal, ä = ae, ö = oe, ü = ue, ß = ss, Akzente egal
+const normal = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '');
+// Text sicher ausgeben und Suchwörter markieren
+function hl(text, w) {
+  text = String(text || ''); if (!w.length) return esc(text);
+  // Positionen im Originaltext über eine Zeichen-Zuordnung zum normalisierten Text finden
+  const map = [], buchst = [];
+  for (let i = 0; i < text.length; i++) { const n = normal(text[i]); for (const ch of n) { buchst.push(ch); map.push(i); } }
+  const nt = buchst.join(''), an = new Array(text.length).fill(false);
+  for (const x of w) { let p = nt.indexOf(x); while (p >= 0) { for (let k = p; k < p + x.length; k++) an[map[k]] = true; p = nt.indexOf(x, p + x.length); } }
+  let aus = '', offen = false;
+  for (let i = 0; i < text.length; i++) { if (an[i] && !offen) { aus += '<mark>'; offen = true; } if (!an[i] && offen) { aus += '</mark>'; offen = false; } aus += esc(text[i]); }
+  return aus + (offen ? '</mark>' : '');
+}
+let nSuche = '', nFilter = 'alle';
+function chatSuchtext(c) {
+  if (c._such) return c._such;
+  const k = kundeSchl(c.neueste), teile = [c.neueste.kaeufer];
+  for (const n of c.liste) { teile.push(n.betreff, ...(n.verlauf || []).map(v => v.text)); const a = S.daten.artikel.find(x => x.id === n.artikelId || x.sku === n.sku); if (a) teile.push(a.titel); }
+  for (const v of alleVerkaeufe().filter(v => kundeSchl(v) === k)) teile.push(v.titel, v.bestellnr, v.artikelNr, v.name, v.ort);
+  return c._such = normal(teile.filter(Boolean).join(' \n '));
 }
 
 // Shop-Name unter dem Gruß (Standard: Enba Store)
@@ -2167,21 +2196,49 @@ function nachrichten() {
     $inhalt.querySelectorAll('[data-bunter]').forEach(b => b.onclick = () => { bewUnter = b.dataset.bunter; nachrichten(); });
     return bewUnter === 'bitten' ? bewertungSeite() : bewUnter === 'abgeben' ? fbAbgebenSeite() : fbErhaltenSeite();
   }
+  const zahl = { ungelesen: chats.filter(c => c.ungelesen).length, angebot: chats.filter(c => c.offen).length, rueckgabe: chats.filter(c => kategorie(c.neueste) === 'kat-rueckgabe').length };
+  const fk = (k, t) => `<button class="markt-chip ${nFilter === k ? 'an' : ''}" data-nfilter="${k}">${t}</button>`;
   $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}
-    ${l.some(ungelesen) ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
-    ${chats.length ? chats.map((c, i) => `<div class="wisch" data-ci="${i}"><div class="wisch-links">${c.ungelesen ? '✓ Gelesen' : '● Ungelesen'}</div><div class="wisch-rechts"><button type="button" class="wisch-loeschen">🗑<span>Löschen</span></button></div>${chatKnopf(c)}</div>`).join('') : '<div class="leer">Keine Nachrichten</div>'}
-    ${chats.length && !S.wischTipp ? '<p class="hinweis" style="text-align:center">Tipp: Chat nach links wischen = löschen, nach rechts = ungelesen/gelesen.</p>' : ''}`;
+    <div class="n-suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="n-suche" type="search" placeholder="Käufer, Artikel, Text, Bestellnr. …" value="${esc(nSuche)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="n-suche-weg" class="${nSuche ? '' : 'hidden'}" aria-label="Suche löschen">✕</button></div>
+    <div class="markt-chips n-filter">${fk('alle', 'Alle')}${zahl.ungelesen ? fk('ungelesen', `Ungelesen (${zahl.ungelesen})`) : ''}${zahl.angebot ? fk('angebot', `Preisvorschläge (${zahl.angebot})`) : ''}${zahl.rueckgabe ? fk('rueckgabe', `Rückgabe (${zahl.rueckgabe})`) : ''}</div>
+    <div id="n-liste"></div>`;
   reiterVerbinden();
-  $inhalt.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
-  $inhalt.querySelectorAll('.wisch').forEach(box => {
-    const c = chats[+box.dataset.ci];
-    wischVerbinden(box, () => {
-      if (c.ungelesen) { alsGelesen(c.liste.filter(ungelesen).map(n => n.id)); toast('Als gelesen markiert'); }
-      else { alsUngelesen(c.neueste); toast('Als ungelesen markiert'); }
-      S.wischTipp = true; speichern(); setTimeout(nachrichten, 250);
-    }, () => { S.wischTipp = true; speichern(); chatLoeschen(c); });
-  });
-  const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
+  const listeZeichnen = () => {
+    const w = normal(nSuche).split(/\s+/).filter(Boolean);
+    const treffer = chats.filter(c => (nFilter === 'alle' || (nFilter === 'ungelesen' ? c.ungelesen : nFilter === 'angebot' ? c.offen : kategorie(c.neueste) === 'kat-rueckgabe'))
+      && (!w.length || w.every(x => chatSuchtext(c).includes(x))));
+    // Wo hat es gepasst? (Artikel oder Bestellung statt Name/Text)
+    for (const c of treffer) {
+      c.treffer = '';
+      if (!w.length) continue;
+      const sicht = normal([c.neueste.kaeufer, ...c.liste.flatMap(n => [n.betreff, ...(n.verlauf || []).map(v => v.text)])].join(' '));
+      if (w.every(x => sicht.includes(x))) continue;
+      const v = alleVerkaeufe().find(v => kundeSchl(v) === kundeSchl(c.neueste) && w.some(x => normal([v.titel, v.bestellnr, v.artikelNr].join(' ')).includes(x)));
+      c.treffer = v ? `Kauf: ${hl(v.titel, w)}${v.bestellnr && w.some(x => normal(v.bestellnr).includes(x)) ? ' · ' + hl(v.bestellnr, w) : ''}` : 'passt zu einem Artikel in diesem Chat';
+    }
+    const box = document.getElementById('n-liste');
+    box.innerHTML = `${l.some(ungelesen) && !w.length && nFilter === 'alle' ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
+      ${w.length || nFilter !== 'alle' ? `<p class="hinweis" style="margin:0 0 8px">${treffer.length} ${treffer.length === 1 ? 'Chat' : 'Chats'} gefunden</p>` : ''}
+      ${treffer.length ? treffer.map(c => `<div class="wisch" data-ci="${chats.indexOf(c)}"><div class="wisch-links">${c.ungelesen ? '✓ Gelesen' : '● Ungelesen'}</div><div class="wisch-rechts"><button type="button" class="wisch-loeschen">🗑<span>Löschen</span></button></div>${chatKnopf(c, w)}</div>`).join('')
+        : `<div class="leer">${chats.length ? 'Nichts gefunden' + (nSuche ? ` für „${esc(nSuche)}“` : '') : 'Keine Nachrichten'}</div>`}
+      ${treffer.length && !S.wischTipp ? '<p class="hinweis" style="text-align:center">Tipp: Chat nach links wischen = löschen, nach rechts = ungelesen/gelesen.</p>' : ''}`;
+    box.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
+    box.querySelectorAll('.wisch').forEach(wb => {
+      const c = chats[+wb.dataset.ci];
+      wischVerbinden(wb, () => {
+        if (c.ungelesen) { alsGelesen(c.liste.filter(ungelesen).map(n => n.id)); toast('Als gelesen markiert'); }
+        else { alsUngelesen(c.neueste); toast('Als ungelesen markiert'); }
+        S.wischTipp = true; speichern(); setTimeout(nachrichten, 250);
+      }, () => { S.wischTipp = true; speichern(); chatLoeschen(c); });
+    });
+    const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
+  };
+  listeZeichnen();
+  const feld = document.getElementById('n-suche'), weg = document.getElementById('n-suche-weg');
+  feld.oninput = () => { nSuche = feld.value; weg.classList.toggle('hidden', !nSuche); listeZeichnen(); };
+  feld.onkeydown = e => { if (e.key === 'Enter') feld.blur(); if (e.key === 'Escape') { feld.value = ''; feld.oninput(); } };
+  weg.onclick = () => { feld.value = ''; feld.oninput(); feld.focus(); };
+  $inhalt.querySelectorAll('[data-nfilter]').forEach(b => b.onclick = () => { nFilter = b.dataset.nfilter; $inhalt.querySelectorAll('[data-nfilter]').forEach(x => x.classList.toggle('an', x === b)); listeZeichnen(); });
 }
 
 function nachrichtDetail(nid) {

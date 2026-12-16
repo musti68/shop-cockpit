@@ -917,3 +917,15 @@ html.thema .wisch-links{background:var(--a)}
 .btn.rot{background:var(--rot);color:#fff}
 .loesch-knoepfe{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .toast-knopf{border:0;background:none;color:#5ac8fa;font:inherit;font-weight:700;margin-left:8px;padding:2px 4px;cursor:pointer;pointer-events:auto}
+
+/* Suche in den Nachrichten */
+.n-suche{position:relative;margin:0 0 10px}
+.n-suche svg{position:absolute;left:12px;top:50%;width:18px;height:18px;margin-top:-9px;fill:none;stroke:var(--grau);stroke-width:2;stroke-linecap:round;pointer-events:none}
+.n-suche input{padding-left:38px;padding-right:38px;-webkit-appearance:none;appearance:none}
+.n-suche input::-webkit-search-cancel-button{display:none}
+.n-suche button{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:var(--grau);color:var(--karte);width:22px;height:22px;border-radius:50%;font-size:12px;line-height:22px;padding:0;cursor:pointer;opacity:.7}
+.n-filter{margin-top:-2px}
+.markt-chip.an{background:var(--blau);border-color:var(--blau);color:#fff;font-weight:600}
+html.thema .markt-chip.an{background:var(--a);border-color:var(--a);color:var(--knopf-text)}
+.nachr mark{background:rgba(255,204,0,.45);color:inherit;border-radius:3px;padding:0 1px}
+.n-treffer{font-size:13px;color:var(--grau);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
