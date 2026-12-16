@@ -183,6 +183,10 @@ async function synchronisieren() {
     // Gelesen-Status mit dem Server abgleichen (gilt für alle Geräte)
     const server = d.gelesen || [], lokal = S.gelesen || [];
     S.gelesen = [...new Set([...lokal, ...server])].slice(-1000);
+    if (d.ungelesenM) S.ungelesenM = d.ungelesenM;
+    if (d.geloescht) S.geloescht = d.geloescht;
+    S.gelesen = S.gelesen.filter(id => !(S.ungelesenM || []).includes(id));
+    delete d.ungelesenM; delete d.geloescht;
     const fehlt = lokal.filter(id => !server.includes(id));
     if (fehlt.length) api('/api/gelesen', { ids: fehlt.slice(-500) }).catch(() => {});
     delete d.gelesen;
@@ -422,7 +426,7 @@ let offeneNachricht = null;
 const $inhalt = document.getElementById('inhalt');
 
 // Ungelesen = noch nicht beantwortet UND noch nie geöffnet (gemerkt in S.gelesen, bleibt auch nach dem Aktualisieren)
-function ungelesen(n) { return n.status === 'neu' && !n.gelesenEbay && !(S.gelesen || []).includes(n.id); }
+function ungelesen(n) { return (S.ungelesenM || []).includes(n.id) || (n.status === 'neu' && !n.gelesenEbay && !(S.gelesen || []).includes(n.id)); }
 // Farbe in der Nachrichtenliste: Preisvorschlag gelb, Rückgabe/Fall rot, sonst normal
 function kategorie(n) {
   if (n.angebot) return 'kat-angebot';
@@ -430,12 +434,109 @@ function kategorie(n) {
   return '';
 }
 function alsGelesen(ids) {
-  ids = ids.filter(id => !(S.gelesen || []).includes(id));
+  ids = ids.filter(id => !(S.gelesen || []).includes(id) || (S.ungelesenM || []).includes(id));
   if (!ids.length) return;
-  S.gelesen = [...(S.gelesen || []), ...ids].slice(-1000); speichern(); zaehlerSetzen();
+  S.ungelesenM = (S.ungelesenM || []).filter(id => !ids.includes(id));
+  S.gelesen = [...new Set([...(S.gelesen || []), ...ids])].slice(-1000); speichern(); zaehlerSetzen();
   // eBay-Nachrichtennummern mitschicken → dort ebenfalls als gelesen markieren
   const mids = S.daten.nachrichten.filter(n => ids.includes(n.id) && n.mid).map(n => n.mid);
   if (live()) api('/api/gelesen', { ids, mids }).catch(() => {});
+}
+// Wischen nach rechts: Chat wieder als ungelesen markieren (auch bei eBay)
+function alsUngelesen(n) {
+  S.ungelesenM = [...new Set([...(S.ungelesenM || []), n.id])].slice(-300);
+  S.gelesen = (S.gelesen || []).filter(id => id !== n.id); speichern(); zaehlerSetzen();
+  if (live()) api('/api/gelesen', { ids: [], ungelesen: [n.id], ungelesenMids: n.mid ? [n.mid] : [] }).catch(() => {});
+}
+// Wischen nach links: Chat löschen – nur in der App ausblenden oder zusätzlich im eBay-Postfach löschen
+function chatLoeschen(c) {
+  const ids = c.liste.map(n => n.id), mids = c.liste.map(n => n.mid).filter(Boolean), name = esc(c.neueste.kaeufer);
+  const ebayGeht = live() && mids.length;
+  dialog(`<h3>🗑 Chat mit ${name} löschen?</h3>
+    <p class="hinweis" style="margin-top:0">${ids.length} Nachricht${ids.length === 1 ? '' : 'en'} · ${esc(c.neueste.betreff || '')}</p>
+    ${ebayGeht ? `<p><b>Auch bei eBay löschen</b> entfernt ${mids.length === 1 ? 'die Nachricht' : 'die Nachrichten'} aus deinem eBay-Postfach – das kann man nicht rückgängig machen.${mids.length < ids.length ? ' Fragen zum Artikel ohne Postfach-Eintrag werden nur ausgeblendet.' : ''}</p>` : '<p>Der Chat wird in der App ausgeblendet (auf allen Geräten). Bei eBay bleibt er erhalten.</p>'}
+    <div class="loesch-knoepfe">
+      ${ebayGeht ? '<button class="btn rot" value="ebay">Auch bei eBay löschen</button>' : ''}
+      <button class="btn ${ebayGeht ? 'ghost' : 'rot'}" value="ja">${ebayGeht ? 'Nur in der App ausblenden' : 'Ausblenden'}</button>
+      <button class="btn ghost" value="nein" formnovalidate>Abbrechen</button></div>`, () => {});
+  const d = document.getElementById('dialog');
+  d.addEventListener('close', async () => {
+    const wahl = d.returnValue; if (wahl !== 'ja' && wahl !== 'ebay') return;
+    S.geloescht = [...new Set([...(S.geloescht || []), ...ids])].slice(-3000);
+    S.daten.nachrichten = S.daten.nachrichten.filter(n => !ids.includes(n.id)); speichern(); zaehlerSetzen();
+    if (tab === 'nachrichten' && !offeneNachricht) nachrichten();
+    if (!live()) return toastAktion('Chat ausgeblendet', 'Rückgängig', () => wiederherstellen(c));
+    try {
+      const r = await api('/api/nachricht-loeschen', { ids, mids, ebay: wahl === 'ebay' });
+      if (r.fehler) toast('Bei eBay nicht alles gelöscht: ' + r.fehler);
+      else if (wahl === 'ebay') toast(`✓ Gelöscht${r.ebayGeloescht ? ' – auch bei eBay' : ''}`);
+      else toastAktion('Chat ausgeblendet', 'Rückgängig', () => wiederherstellen(c));
+    } catch (e) { toast('Löschen fehlgeschlagen: ' + e.message); }
+  }, { once: true });
+}
+function wiederherstellen(c) {
+  const ids = c.liste.map(n => n.id);
+  S.geloescht = (S.geloescht || []).filter(id => !ids.includes(id));
+  S.daten.nachrichten = [...S.daten.nachrichten, ...c.liste.filter(n => !S.daten.nachrichten.some(x => x.id === n.id))]; speichern(); zaehlerSetzen();
+  if (tab === 'nachrichten' && !offeneNachricht) nachrichten();
+  if (live()) api('/api/nachricht-loeschen', { ids: [], wiederherstellen: ids }).catch(() => {});
+  toast('Chat wiederhergestellt');
+}
+// Wisch-Gesten auf einer Zeile: nach rechts = Aktion sofort, nach links = Löschen-Knopf aufdecken
+let wischZu = null;
+function wischVerbinden(box, beiRechts, beiLinks) {
+  const k = box.querySelector('.nachr'), KNOPF = 88;
+  let x0 = null, y0 = 0, dx = 0, richtung = null, offen = false, pid = null, breite = 0, schwelle = false, gewischt = false;
+  const setze = (x, weich) => {
+    k.style.transition = weich ? 'transform .35s var(--weich)' : 'none';
+    k.style.transform = x ? `translateX(${x}px)` : '';
+    box.dataset.richtung = x > 0 ? 'rechts' : x < 0 ? 'links' : '';
+    box.style.setProperty('--w', Math.abs(x) + 'px');
+  };
+  const zu = () => { offen = false; setze(0, true); if (wischZu === zu) wischZu = null; };
+  k.addEventListener('pointerdown', e => {
+    if (e.button || e.clientX < 28) return; // linker Rand = Zurück-Geste
+    if (wischZu && wischZu !== zu) wischZu();
+    x0 = e.clientX; y0 = e.clientY; dx = 0; richtung = null; pid = e.pointerId; breite = box.offsetWidth; schwelle = false; gewischt = false;
+  });
+  k.addEventListener('pointermove', e => {
+    if (x0 === null || e.pointerId !== pid) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (richtung === null) {
+      if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+      richtung = Math.abs(mx) > Math.abs(my) * 1.2 ? 'quer' : 'hoch';
+      if (richtung === 'quer') { try { k.setPointerCapture(pid); } catch {} box.classList.add('wischt'); }
+    }
+    if (richtung !== 'quer') return;
+    gewischt = true;
+    dx = mx + (offen ? -KNOPF : 0);
+    if (dx > 0) dx = Math.min(dx, breite * 0.7);
+    else if (dx < -breite * 0.55) dx = -breite * 0.55 + (dx + breite * 0.55) * 0.3; // Gummiband
+    setze(dx);
+    const weit = dx > 80 || dx < -breite * 0.45;
+    if (weit !== schwelle) { schwelle = weit; box.classList.toggle('weit', weit); if (weit && navigator.vibrate) navigator.vibrate(8); }
+  });
+  const ende = () => {
+    if (x0 === null) return; x0 = null; box.classList.remove('wischt', 'weit');
+    if (richtung !== 'quer') return;
+    if (dx > 80) { setze(0, true); beiRechts(); }
+    else if (dx < -breite * 0.45) { setze(0, true); offen = false; beiLinks(); }
+    else if (dx < -40) { offen = true; setze(-KNOPF, true); wischZu = zu; }
+    else zu();
+  };
+  k.addEventListener('pointerup', ende); k.addEventListener('pointercancel', ende);
+  // Nach dem Wischen kein Öffnen des Chats; ist der Knopf offen, schließt ein Tipp ihn wieder
+  box.addEventListener('click', e => {
+    if (gewischt) { gewischt = false; e.stopPropagation(); e.preventDefault(); return; }
+    if (offen && !e.target.closest('.wisch-loeschen')) { e.stopPropagation(); e.preventDefault(); zu(); }
+  }, true);
+  box.querySelector('.wisch-loeschen').onclick = () => { zu(); beiLinks(); };
+}
+function toastAktion(text, knopf, fn) {
+  toast(text); const el = document.getElementById('toast');
+  const b = document.createElement('button'); b.className = 'toast-knopf'; b.textContent = knopf;
+  b.onclick = () => { el.classList.add('hidden'); fn(); }; el.append(' ', b);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.add('raus'); toastTimer = setTimeout(() => el.classList.add('hidden'), 260); }, 6000);
 }
 function zaehlerSetzen() {
   const neu = S.daten.nachrichten.filter(ungelesen).length;
@@ -467,7 +568,7 @@ function ansichtAnimieren() {
   ansichtAnimieren.t = setTimeout(() => $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'), 900);
 }
 // Bausteine nacheinander einblenden (nur die ersten auf dem Bildschirm, äußere Ebene)
-const STAFFEL = '.kachel,.karte,.nachr,.liste-zeile,.ad-verkauf,.segment,.unter-reiter,table';
+const STAFFEL = '.kachel,.karte,.wisch,.nachr,.liste-zeile,.ad-verkauf,.segment,.unter-reiter,table';
 function staffeln() {
   let i = 0; const h = innerHeight;
   $inhalt.querySelectorAll(STAFFEL).forEach(el => {
@@ -2068,9 +2169,18 @@ function nachrichten() {
   }
   $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}
     ${l.some(ungelesen) ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
-    ${chats.length ? chats.map(chatKnopf).join('') : '<div class="leer">Keine Nachrichten</div>'}`;
+    ${chats.length ? chats.map((c, i) => `<div class="wisch" data-ci="${i}"><div class="wisch-links">${c.ungelesen ? '✓ Gelesen' : '● Ungelesen'}</div><div class="wisch-rechts"><button type="button" class="wisch-loeschen">🗑<span>Löschen</span></button></div>${chatKnopf(c)}</div>`).join('') : '<div class="leer">Keine Nachrichten</div>'}
+    ${chats.length && !S.wischTipp ? '<p class="hinweis" style="text-align:center">Tipp: Chat nach links wischen = löschen, nach rechts = ungelesen/gelesen.</p>' : ''}`;
   reiterVerbinden();
   $inhalt.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
+  $inhalt.querySelectorAll('.wisch').forEach(box => {
+    const c = chats[+box.dataset.ci];
+    wischVerbinden(box, () => {
+      if (c.ungelesen) { alsGelesen(c.liste.filter(ungelesen).map(n => n.id)); toast('Als gelesen markiert'); }
+      else { alsUngelesen(c.neueste); toast('Als ungelesen markiert'); }
+      S.wischTipp = true; speichern(); setTimeout(nachrichten, 250);
+    }, () => { S.wischTipp = true; speichern(); chatLoeschen(c); });
+  });
   const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
 }
 

@@ -98,9 +98,10 @@ export default {
 
       if (url.pathname === '/api/daten') {
         const token = await zugang(env);
-        const [artikel, verkaeufe, nachrichten, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung] = await Promise.all([holeArtikel(token), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
+        const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
-          holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({}))]);
+          holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
+        const weg = new Set(geloescht || []), nachrichten = nachrichtenAlle.filter(n => !weg.has(n.id));
         const etiketten = finanzen;
         // Versand- und Zustell-Angaben von eBay (Sendungsverfolgung) an die Verkäufe hängen
         for (const v of verkaeufe) { const z = zustellung[v.bestellnr]; if (z) Object.assign(v, z); }
@@ -112,7 +113,7 @@ export default {
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id] && n.status === 'neu') n.kiEntwurf = entwuerfe[n.id].text;
-        return json({ artikel, verkaeufe, nachrichten, gelesen: gelesen || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
+        return json({ artikel, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), 1 Std. zwischengespeichert
@@ -157,10 +158,36 @@ export default {
         const ids = (b.ids || []).map(String).filter(s => s.length < 100).slice(0, 500);
         const mids = (b.mids || []).map(String).filter(s => /^\d{1,30}$/.test(s)).slice(0, 50);
         if (mids.length) ctx.waitUntil(zugang(env).then(t => beiEbayGelesen(t, mids)).catch(() => {}));
+        // Wieder als ungelesen markieren (Wischen nach rechts) – auch bei eBay
+        const zurueck = (b.ungelesen || []).map(String).filter(s_ => s_.length < 100).slice(0, 100);
+        const zurueckMids = (b.ungelesenMids || []).map(String).filter(s_ => /^\d{1,30}$/.test(s_)).slice(0, 50);
+        if (zurueckMids.length) ctx.waitUntil(zugang(env).then(t => beiEbayGelesen(t, zurueckMids, false)).catch(() => {}));
         const alt = await env.SPEICHER.get('gelesen', 'json') || [];
-        const neu = [...new Set([...alt, ...ids])].slice(-1000);
-        if (neu.length !== alt.length) await env.SPEICHER.put('gelesen', JSON.stringify(neu));
-        return json({ ok: true, anzahl: neu.length });
+        const neu = [...new Set([...alt, ...ids])].filter(i => !zurueck.includes(i)).slice(-1000);
+        if (neu.length !== alt.length || zurueck.length) await env.SPEICHER.put('gelesen', JSON.stringify(neu));
+        const uAlt = await env.SPEICHER.get('ungelesen', 'json') || [];
+        const uNeu = [...new Set([...uAlt.filter(i => !ids.includes(i)), ...zurueck])].slice(-300);
+        if (uNeu.length !== uAlt.length || zurueck.length) await env.SPEICHER.put('ungelesen', JSON.stringify(uNeu));
+        return json({ ok: true, anzahl: neu.length, ungelesen: uNeu });
+      }
+      // Chat löschen: in der App ausblenden (alle Geräte) und auf Wunsch auch im eBay-Postfach löschen – nur nach Bestätigung in der App
+      if (url.pathname === '/api/nachricht-loeschen' && req.method === 'POST') {
+        const b = await req.json();
+        const ids = (b.ids || []).map(String).filter(s_ => s_.length < 100).slice(0, 200);
+        const mids = (b.mids || []).map(String).filter(s_ => /^\d{1,30}$/.test(s_)).slice(0, 100);
+        const wieder = (b.wiederherstellen || []).map(String).slice(0, 200);
+        let ebayGeloescht = 0, fehler = null;
+        if (b.ebay && mids.length) {
+          const t = await zugang(env);
+          for (let i = 0; i < mids.length; i += 10) {
+            try { await trading(t, 'DeleteMyMessages', `<MessageIDs>${mids.slice(i, i + 10).map(id => `<MessageID>${x(id)}</MessageID>`).join('')}</MessageIDs>`); ebayGeloescht += Math.min(10, mids.length - i); }
+            catch (e) { fehler = e.message; }
+          }
+        }
+        const alt = await env.SPEICHER.get('geloescht', 'json') || [];
+        const neu = [...new Set([...alt, ...ids])].filter(i => !wieder.includes(i)).slice(-3000);
+        await env.SPEICHER.put('geloescht', JSON.stringify(neu));
+        return json({ ok: true, ebayGeloescht, fehler, geloescht: neu });
       }
 
       // --- Push-Meldungen ---
@@ -1103,9 +1130,9 @@ async function nachrichtenTexte(token, env, mids) {
   return texte;
 }
 // In der App gelesene Nachrichten auch bei eBay als gelesen markieren (max. 10 IDs pro Aufruf)
-async function beiEbayGelesen(token, mids) {
+async function beiEbayGelesen(token, mids, gelesen = true) {
   for (let i = 0; i < mids.length; i += 10) {
-    await trading(token, 'ReviseMyMessages', `<MessageIDs>${mids.slice(i, i + 10).map(id => `<MessageID>${x(id)}</MessageID>`).join('')}</MessageIDs><Read>true</Read>`);
+    await trading(token, 'ReviseMyMessages', `<MessageIDs>${mids.slice(i, i + 10).map(id => `<MessageID>${x(id)}</MessageID>`).join('')}</MessageIDs><Read>${gelesen}</Read>`);
   }
 }
 // HTML einer eBay-Nachricht in lesbaren Text umwandeln

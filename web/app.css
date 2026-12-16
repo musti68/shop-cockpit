@@ -898,3 +898,22 @@ html.thema .pr-vorschlag{background:rgba(var(--a-rgb),.12)}
 .markt-titel{font-size:14px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .markt-zahl{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;flex:none}
 .markt-zahl small{font-size:12px}
+
+/* Wischen in der Nachrichtenliste */
+.wisch{position:relative;margin-bottom:8px;border-radius:var(--r);overflow:hidden;isolation:isolate}
+.wisch>.nachr{margin-bottom:0;touch-action:pan-y;position:relative;z-index:1;will-change:transform}
+.wisch-links,.wisch-rechts{position:absolute;inset:0;display:none;align-items:center;font-weight:600;color:#fff}
+.wisch-links{background:var(--blau);padding-left:22px;justify-content:flex-start;right:auto;width:calc(var(--w,0px) + 24px);white-space:nowrap}
+html.thema .wisch-links{background:var(--a)}
+.wisch-rechts{background:var(--rot);justify-content:flex-end;left:auto;width:calc(var(--w,0px) + 24px);padding-right:0}
+.wisch-rechts .wisch-loeschen{width:var(--w,88px);min-width:88px}
+.wisch[data-richtung=rechts] .wisch-links,.wisch[data-richtung=links] .wisch-rechts{display:flex}
+.wisch-loeschen{border:0;background:none;color:#fff;font:inherit;font-size:20px;width:88px;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;transition:width .25s var(--weich)}
+.wisch-loeschen span{font-size:12.5px;font-weight:600}
+.wisch.weit[data-richtung=links] .wisch-loeschen{width:var(--w)}
+.wisch-links{transition:padding .25s var(--weich)}
+.wisch.weit[data-richtung=rechts] .wisch-links{padding-left:34px}
+.wisch.wischt .nachr{box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.btn.rot{background:var(--rot);color:#fff}
+.loesch-knoepfe{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.toast-knopf{border:0;background:none;color:#5ac8fa;font:inherit;font-weight:700;margin-left:8px;padding:2px 4px;cursor:pointer;pointer-events:auto}
