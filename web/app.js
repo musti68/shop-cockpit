@@ -869,6 +869,67 @@ function sortKopf(feld, name, cls = '') {
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
 let bestandFilter = 'alle';
+// ---------- Artikel-Details (im Bestand antippen) ----------
+async function artikelDetails(aid) {
+  const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
+  const k = kosten(), zeile = (n, w, extra = '') => `<tr><td>${n}</td><td class="zahl"${extra}>${w}</td></tr>`;
+  const gehoert = v => (a.sku && v.sku === a.sku) || v.artikelNr === a.id || v.itemId === a.id;
+  const vk = alleVerkaeufe().filter(gehoert).sort((x, y) => new Date(y.datum) - new Date(x.datum));
+  const g30 = Date.now() - 30 * 864e5, vk30 = vk.filter(v => new Date(v.datum) >= g30);
+  const stueck = l => l.reduce((s, v) => s + v.menge, 0), umsatz = l => l.reduce((s, v) => s + v.preis * v.menge + Number(v.versandEin || 0), 0);
+  const gewinn = l => l.reduce((s, v) => s + gewinnVonVerkauf(v, k) - werbungVon(v), 0);
+  const tage = a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null;
+  const rw = typeof reichweite === 'function' ? reichweite(a) : null;
+  // Was bleibt pro Stück beim aktuellen Preis (Schätzung)
+  const ek = ekVon(a.sku), probe = { preis: a.preis, menge: 1, sku: a.sku, versandEin: 0 };
+  const geb = gebuehrVon(probe, k), verp = k.verp[a.sku] !== undefined ? Number(k.verp[a.sku]) : k.verpackung, etik = k.versandProPaket;
+  const proStueck = a.preis - geb - (ek || 0) - verp - etik;
+  const marge = a.preis ? Math.round(proStueck / a.preis * 100) : 0;
+  const farbe = w => ` style="color:${w < 0 ? 'var(--rot)' : 'var(--gruen)'}"`;
+  dialog(`<div class="ad-kopf">${a.bild ? `<img class="ad-bild" src="${esc(a.bild.replace(/s-l\d+\./, 's-l500.'))}" alt="" onerror="this.src='${esc(a.bild)}'">` : '<div class="ad-bild leer-bild">📦</div>'}
+      <div><h3 style="margin:0 0 4px">${esc(a.titel)}</h3>
+      <p class="hinweis" style="margin:0">${a.sku && a.sku !== a.id ? 'Art.-Nr. ' + esc(a.sku) + ' · ' : ''}${live() ? 'eBay-Nr. ' + esc(a.id) : 'Demo-Artikel'}</p></div></div>
+    <div class="ad-werte">
+      <div><small>Preis</small><b>${euro(a.preis)}</b></div>
+      <div><small>Auf Lager</small><b class="${a.bestand <= a.mindest ? 'rot-text' : ''}">${a.bestand} Stk.</b></div>
+      <div><small>Reicht noch</small><b>${a.bestand <= 0 ? 'leer' : rw === null ? '–' : '~' + rw + ' Tage'}</b></div>
+      ${typeof a.aufrufe === 'number' ? `<div><small>Aufrufe</small><b>👁 ${a.aufrufe.toLocaleString('de-DE')}</b></div>` : ''}
+      <div><small>Beobachter</small><b>★ ${a.beobachter || 0}</b></div>
+      <div><small>Online seit</small><b>${tage === null ? '–' : tage + ' Tagen'}</b></div>
+    </div>
+    <div class="vd-liste" style="max-height:38vh;overflow:auto;outline:none">
+    <h4 class="vari-h">📈 Verkäufe</h4>
+    <table>${zeile('Letzte 30 Tage', `${stueck(vk30)} Stk. · ${euro(umsatz(vk30))}`)}
+      ${zeile(live() && jahrDaten ? 'Seit 1. Januar' : 'Insgesamt bekannt', `${stueck(vk)} Stk. · ${euro(umsatz(vk))}`)}
+      ${vk.length ? zeile('Gewinn damit', `<b>${euro(gewinn(vk))}</b>`, farbe(gewinn(vk))) : ''}
+      ${zeile('Letzter Verkauf', vk.length ? datum(vk[0].datum) : 'noch keiner')}</table>
+    <h4 class="vari-h">💶 Pro Stück beim jetzigen Preis</h4>
+    <table>${zeile('Verkaufspreis', euro(a.preis))}${zeile('eBay-Gebühr (geschätzt)', '− ' + euro(geb))}
+      ${zeile('Einkauf' + (ek === null ? ' <span class="rot-text">(EK fehlt)</span>' : ''), '− ' + euro(ek || 0))}
+      ${zeile('Versandetikett (geschätzt)', '− ' + euro(etik))}${zeile('Verpackung', '− ' + euro(verp))}
+      ${zeile('<b>Bleibt dir</b>', `<b>${euro(proStueck)}</b>${ek !== null && a.preis ? ` <small>(${marge} %)</small>` : ''}`, farbe(proStueck))}</table>
+    <div id="ad-varianten"></div>
+    ${vk.length ? `<h4 class="vari-h">🧾 Letzte Verkäufe</h4>${vk.slice(0, 8).map(v => `<button type="button" class="ad-verkauf" data-advk="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.kaeufer || 'Käufer')}${v.variante ? ' · ' + esc(v.variante) : ''}</span><b>${v.menge} × ${euro(v.preis)}</b></button>`).join('')}` : ''}
+    </div>
+    <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
+      ${live() ? '<button type="button" class="btn klein" id="ad-preis">💶 Preis</button><button type="button" class="btn klein ghost" id="ad-bestand">📦 Bestand</button>' : ''}
+      <button type="button" class="btn klein ghost" id="ad-vorlage">📋 Als Vorlage</button>
+      ${live() ? `<a class="btn klein ghost" href="https://www.ebay.de/itm/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
+      <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
+  const zu = () => document.getElementById('dialog').close();
+  const knopf = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { zu(); setTimeout(f, 50); }; };
+  knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id));
+  document.querySelectorAll('[data-advk]').forEach(b => b.onclick = () => { zu(); setTimeout(() => verkaufDetails(b.dataset.advk), 50); });
+  // Varianten (nur live, von eBay nachladen)
+  if (live()) {
+    const box = document.getElementById('ad-varianten');
+    try {
+      const info = await api('/api/preise-laden', { itemId: a.id });
+      if (box && box.isConnected && info.varianten && info.varianten.length) box.innerHTML = `<h4 class="vari-h">🎨 Varianten</h4><table>${info.varianten.map(v => zeile(esc(v.werte.map(w => w.wert).join(' / ') || v.sku), `${v.bestand} Stk. · ${euro(v.preis)}`, v.bestand === 0 ? ' class="rot-text"' : '')).join('')}</table>`;
+    } catch (e) {}
+  }
+}
+
 function bestand() {
   const alleArtikel = bestandSortiert();
   const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
@@ -898,9 +959,9 @@ function bestand() {
     <div class="artikel-liste">
       ${l.map(a => { const knapp = a.bestand <= a.mindest; return `<div class="art${knapp ? ' knapp' : ''}" data-suche="${esc((a.titel + ' ' + a.sku + ' ' + a.id).toLowerCase())}">
         <div class="art-oben">
-          ${a.bild ? `<img class="art-bild" src="${esc(a.bild)}" alt="" loading="lazy">` : '<div class="art-bild leer-bild">📦</div>'}
+          ${a.bild ? `<img class="art-bild art-klick" data-detail="${a.id}" src="${esc(a.bild)}" alt="" loading="lazy">` : `<div class="art-bild leer-bild art-klick" data-detail="${a.id}">📦</div>`}
           <div class="art-text">
-            <div class="art-titel">${esc(a.titel)}</div>
+            <div class="art-titel art-klick" data-detail="${a.id}">${esc(a.titel)} <span class="art-mehr">›</span></div>
             <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}</div>
           </div>
           <div class="art-bestand">${live() ? `<button data-nach="${a.id}" title="Bestand ändern">${a.bestand}<small>Stück ✎</small></button>` : `<input class="mini" type="number" min="0" data-feld="bestand" data-id="${a.id}" value="${a.bestand}"><small>Stück</small>`}</div>
@@ -917,6 +978,7 @@ function bestand() {
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
   $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
+  $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
   $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
     bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;
