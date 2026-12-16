@@ -354,6 +354,13 @@ export default {
         }
         return json({ ok: true });
       }
+      // Neue Nachricht an einen Käufer (zu seinem Kauf), wenn es noch keine Unterhaltung gibt – die App fragt vorher nach
+      if (url.pathname === '/api/nachricht-neu' && req.method === 'POST') {
+        const b = await req.json();
+        if (!b.text || !b.artikelId || !b.kaeufer) return json({ fehler: 'Angaben fehlen' }, 400);
+        await trading(await zugang(env), 'AddMemberMessageAAQToPartner', `<ItemID>${x(b.artikelId)}</ItemID><MemberMessage><Subject>${x(String(b.betreff || 'Ihre Bestellung').slice(0, 80))}</Subject><Body>${x(String(b.text).slice(0, 2000))}</Body><QuestionType>General</QuestionType><RecipientID>${x(b.kaeufer)}</RecipientID></MemberMessage>`);
+        return json({ ok: true });
+      }
       if (url.pathname === '/api/senden' && req.method === 'POST') {
         const b = await req.json();
         if (!b.text || !b.artikelId || !b.nachrichtId || !b.kaeufer) return json({ fehler: 'Angaben fehlen' }, 400);

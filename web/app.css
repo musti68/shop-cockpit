@@ -819,3 +819,7 @@ html.thema .lu-balken i{background:linear-gradient(90deg,var(--a2),var(--a))}
 /* kurz aufleuchten, wenn man per Kachel hierher springt */
 @keyframes aufblitzen{0%,100%{box-shadow:none}30%{box-shadow:0 0 0 3px rgba(var(--a-rgb,47,107,255),.55)}}
 .aufblitzen{animation:aufblitzen 1.2s ease-out .25s}
+
+.chat-link{border:0;background:var(--fuell);color:var(--text);border-radius:12px;padding:1px 7px;font:inherit;font-size:12px;cursor:pointer;margin-left:4px}
+.chat-link.neu{background:rgba(255,59,48,.14);color:var(--rot);font-weight:600}
+html.thema .chat-link{background:rgba(var(--a-rgb),.14)}

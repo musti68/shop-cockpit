@@ -337,13 +337,38 @@ function verkaufDetails(vid) {
     </div>
     <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       ${v.status === 'bezahlt' ? `<button type="button" class="btn klein" id="vd-etikett">🏷️ Etikett</button><button type="button" class="btn klein ghost" id="vd-versand">✓ Verschickt</button>` : ''}
-      ${chat ? '<button type="button" class="btn klein ghost" id="vd-chat">💬 Nachrichten</button>' : ''}
+      ${chat ? `<button type="button" class="btn klein ghost" id="vd-chat">💬 Chat${(() => { const n = S.daten.nachrichten.filter(x => kundeSchl(x) === kundeSchl(chat) && ungelesen(x)).length; return n ? ` <span class="tag rot">${n} neu</span>` : ''; })()}</button>` : `<button type="button" class="btn klein ghost" id="vd-schreiben">✉️ Nachricht schreiben</button>`}
       ${v.bestellnr && live() ? `<a class="btn klein ghost" href="https://www.ebay.de/sh/ord/details?orderid=${encodeURIComponent(v.bestellnr)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
       <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
   const zu = () => document.getElementById('dialog').close();
   const e = document.getElementById('vd-etikett'); if (e) e.onclick = () => { zu(); etikettOeffnen(v.id); };
   const vs = document.getElementById('vd-versand'); if (vs) vs.onclick = () => { zu(); setTimeout(() => versendetMarkieren(v.id), 50); };
   const c = document.getElementById('vd-chat'); if (c) c.onclick = () => { zu(); offenesDetail = null; tab = 'nachrichten'; offeneNachricht = chat.id; zeichnen(); window.scrollTo(0, 0); };
+  const sw = document.getElementById('vd-schreiben'); if (sw) sw.onclick = () => { zu(); setTimeout(() => nachrichtAnKaeufer(v), 50); };
+}
+// Käufer zu einem Verkauf anschreiben (wenn es noch keinen Chat gibt) – nur nach Bestätigung
+function nachrichtAnKaeufer(v) {
+  dialog(`<h3>✉️ Nachricht an ${esc(v.kaeufer)}</h3>
+    <p class="hinweis" style="margin-top:0">Zum Kauf: ${esc(v.titel)} (${datum(v.datum)})</p>
+    <label>Betreff</label><input name="betreff" maxlength="80" value="Ihre Bestellung: ${esc(v.titel.slice(0, 50))}">
+    <label>Text</label><textarea name="text" required placeholder="z. B. Vielen Dank für Ihren Kauf! Das Paket geht morgen raus.">Hallo ${esc(v.kaeufer)},
+
+
+
+${esc(S.einst.signatur || 'Viele Grüße')}</textarea>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">Weiter …</button></div>`,
+    f => {
+      const text = String(f.text || '').trim(); if (!text) return toast('Bitte einen Text eingeben');
+      setTimeout(() => bestaetigen(`Diese Nachricht an ${esc(v.kaeufer)} senden?`, text, async () => {
+        try {
+          if (live()) await api('/api/nachricht-neu', { artikelId: v.artikelNr || v.itemId || v.sku, kaeufer: v.kaeufer, betreff: f.betreff, text });
+          // gleich im Chat zeigen
+          const jetzt = new Date().toISOString();
+          S.daten.nachrichten.unshift({ id: 'lokal:' + Date.now(), datum: jetzt, kaeufer: v.kaeufer, betreff: f.betreff || 'Nachricht', sku: v.sku, artikelId: v.artikelNr, status: 'beantwortet', verlauf: [{ von: 'ich', text, datum: jetzt }] });
+          speichern(); toast('✓ Nachricht gesendet');
+        } catch (e) { toast('Senden fehlgeschlagen: ' + e.message); }
+      }), 50);
+    });
 }
 function etikettOeffnen(vid) {
   const v = S.daten.verkaeufe.find(x => x.id === vid);
@@ -1940,15 +1965,23 @@ async function angebotAbschicken(wirklich) {
   }
 }
 
+// Chat (keine Preisvorschläge) zu einem Käufer: neueste Nachricht + Anzahl ungelesener
+function chatVon(kaeufer) {
+  const k = String(kaeufer || '').trim().toLowerCase(); if (!k) return null;
+  const l = S.daten.nachrichten.filter(n => kundeSchl(n) === k).sort((a, b) => b.datum.localeCompare(a.datum));
+  return l.length ? { id: l[0].id, neu: l.filter(ungelesen).length } : null;
+}
 function verkaeufe() {
   const l = [...S.daten.verkaeufe].sort((a, b) => b.datum.localeCompare(a.datum));
   $inhalt.innerHTML = `<h2>Verkäufe</h2>
     <div class="karte" style="padding:6px 12px">${l.length ? `<table>
-      ${l.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}`)}</td>
+      ${l.map(v => { const c = chatVon(v.kaeufer); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${datum(v.datum)} · ${esc(v.kaeufer)}${c ? ` <button class="chat-link${c.neu ? ' neu' : ''}" data-zumchat="${esc(c.id)}" title="Chat öffnen">💬${c.neu ? ' ' + c.neu : ''}</button>` : ''}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px;white-space:nowrap">${euro(v.preis * v.menge)}</div>
-        ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`).join('')}
-    </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>`;
+        ${v.status === 'bezahlt' ? etikettKnopf(v) : versandTag(v)}</td></tr>`; }).join('')}
+    </table>` : '<div class="leer">Noch keine Verkäufe</div>'}</div>
+    <p class="hinweis">💬 = es gibt Nachrichten mit diesem Käufer (antippen öffnet den Chat)</p>`;
   etikettKnoepfeVerbinden();
+  $inhalt.querySelectorAll('[data-zumchat]').forEach(b => b.onclick = ev => { ev.stopPropagation(); tab = 'nachrichten'; nachrReiter = 'chats'; offeneNachricht = b.dataset.zumchat; zeichnen(); window.scrollTo(0, 0); });
 }
 
 // Alle Unterhaltungen eines Kunden zu einem Chat zusammenfassen
