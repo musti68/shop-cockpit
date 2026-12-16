@@ -364,9 +364,9 @@ html.dunkel .vari-zeile { border-color: rgba(255, 255, 255, .08); }
 @keyframes huepfen{0%{transform:scale(1)}35%{transform:scale(1.16) translateY(-2px)}70%{transform:scale(.97)}100%{transform:scale(1)}}
 main.anim-tab{animation:blendeEin .25s ease-out}
 main.anim-vor{animation:vonRechts .38s var(--weich)}
-main.anim-zurueck{animation:vonLinks .38s var(--weich)}
+main.anim-zurueck{animation:none}
 main.anim-tab .staffel,main.anim-vor .staffel{animation:einblenden .5s var(--weich) both;animation-delay:calc(var(--i,0) * 38ms)}
-main.anim-tab .balken div,main.anim-vor .balken div,main.anim-zurueck .balken div{transform-origin:bottom;animation:wachsen .8s var(--weich) both .15s}
+main.anim-tab .balken div,main.anim-vor .balken div{transform-origin:bottom;animation:wachsen .8s var(--weich) both .15s}
 button.kachel,.nachr,.btn,.liste-zeile,.ad-verkauf,.fb-artikel{transition:transform .3s var(--feder),box-shadow .25s,opacity .2s,background-color .25s}
 button.kachel:active,.nachr:active,tr[data-angebot]:active,tr[data-artikel-gewinn]:active,.liste-zeile:active,.ad-verkauf:active{transform:scale(.97);transition-duration:.1s}
 .btn:active{transform:scale(.95);opacity:.85;transition-duration:.08s}
@@ -929,3 +929,8 @@ html.thema .wisch-links{background:var(--a)}
 html.thema .markt-chip.an{background:var(--a);border-color:var(--a);color:var(--knopf-text)}
 .nachr mark{background:rgba(255,204,0,.45);color:inherit;border-radius:3px;padding:0 1px}
 .n-treffer{font-size:13px;color:var(--grau);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Zurück-Übergang: Bild der alten Ansicht */
+.zurueck-schicht{position:fixed;inset:0;z-index:4;pointer-events:none;overflow:hidden;will-change:transform}
+/* Platz für den „neu“-Punkt immer freihalten → Chat-Karte springt nicht, wenn sie gelesen wird */
+.wisch>.nachr{padding-left:26px}

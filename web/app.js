@@ -551,6 +551,28 @@ const ansichtSchluessel = () => tab + '|' + (offenesDetail || '') + '|' + (offen
 function scrollMerken() {
   if (letzteAnsicht && letzteAnsicht.schluessel !== ansichtSchluessel()) scrollMerk[letzteAnsicht.schluessel] = window.scrollY;
 }
+// Zurück wie beim iPhone: die alte Ansicht bleibt als Bild liegen und gleitet nach rechts weg,
+// die neue kommt leicht von links darunter hervor (kein Ausblenden → kein schwarzes Aufblitzen)
+function zurueckSchnappschuss() {
+  const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0), alt = letzteAnsicht;
+  if (!alt || alt.tab !== tab || tiefe >= alt.tiefe || wenigBewegung() || !$inhalt.firstElementChild) return null;
+  document.querySelectorAll('.zurueck-schicht').forEach(x => x.remove());
+  const r = $inhalt.getBoundingClientRect(), cs = getComputedStyle(document.body), hs = getComputedStyle(document.documentElement);
+  const schicht = document.createElement('div'); schicht.className = 'zurueck-schicht'; schicht.setAttribute('aria-hidden', 'true');
+  Object.assign(schicht.style, { backgroundColor: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : hs.backgroundColor, backgroundImage: cs.backgroundImage, backgroundSize: cs.backgroundSize, backgroundAttachment: 'fixed' });
+  const klon = $inhalt.cloneNode(true); klon.removeAttribute('id'); klon.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck');
+  Object.assign(klon.style, { position: 'absolute', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', margin: '0', boxSizing: 'border-box', animation: 'none' });
+  klon.querySelectorAll('input,textarea,select,button').forEach(e => { e.tabIndex = -1; });
+  schicht.append(klon);
+  return schicht;
+}
+function zurueckGleiten(schicht) {
+  $inhalt.after(schicht);
+  const dauer = 360, kurve = 'cubic-bezier(.32,.72,0,1)'; // wie iOS
+  const raus = schicht.animate([{ transform: 'translateX(0)', boxShadow: '-6px 0 24px rgba(0,0,0,.18)' }, { transform: 'translateX(100%)', boxShadow: '-6px 0 24px rgba(0,0,0,0)' }], { duration: dauer, easing: kurve, fill: 'forwards' });
+  $inhalt.animate([{ transform: 'translateX(-28%)', filter: 'brightness(.94)' }, { transform: 'none', filter: 'none' }], { duration: dauer, easing: kurve });
+  const weg = () => schicht.remove(); raus.onfinish = weg; raus.oncancel = weg; setTimeout(weg, dauer + 200);
+}
 function ansichtAnimieren() {
   const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0);
   const ansicht = { tab, schluessel: ansichtSchluessel(), tiefe };
@@ -615,8 +637,10 @@ function zeichnen() {
   scrollMerken();
   zaehlerSetzen(); leisteZeigen();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
+  const altesBild = zurueckSchnappschuss();
   ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
   ansichtAnimieren();
+  if (altesBild) zurueckGleiten(altesBild);
   if (MEHR.some(m => m[0] === tab)) {
     $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
     document.getElementById('zurueck-mehr').onclick = () => { tab = 'mehr'; zeichnen(); window.scrollTo(0, 0); };
