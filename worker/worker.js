@@ -219,8 +219,9 @@ export default {
         const token = await zugang(env);
         const b = req.method === 'POST' ? await req.json() : {};
         let gesendet = null;
-        if (b.senden) gesendet = await bewertungsBitten(env, token, { jetzt: true });
-        const vorschau = await bewertungsBitten(env, token, { vorschau: true });
+        const frueher = !!(b.frueher || url.searchParams.get('frueher'));
+        if (b.senden) gesendet = await bewertungsBitten(env, token, { jetzt: true, frueher });
+        const vorschau = await bewertungsBitten(env, token, { vorschau: true, frueher });
         return json({ ...vorschau, gesendetJetzt: gesendet, status: await env.SPEICHER.get('bewertung:status', 'json') || null });
       }
       if (url.pathname === '/api/automatik' && req.method === 'POST') {
@@ -1853,7 +1854,8 @@ async function bewertungsBitten(env, token, opts = {}) {
     await env.SPEICHER.put('bewertung:lauf:' + jetzt.tag, '1', { expirationTtl: 3 * 86400 });
   }
   const erledigt = await env.SPEICHER.get('bewertet', 'json') || {};
-  const seit = Date.parse(auto.bewertungSeit || 0) || 0;
+  // opts.frueher: auch Käufer von vor dem Einschalten (nur auf ausdrücklichen Wunsch in der App)
+  const seit = opts.frueher ? 0 : Date.parse(auto.bewertungSeit || 0) || 0;
   const [verkaeufe, zustellung] = await Promise.all([holeVerkaeufe(token, new Date(Date.now() - 21 * 864e5)), holeZustellungen(token).catch(() => ({}))]);
   // Ab wann ist eine Bestellung dran?
   const faelligAb = v => {

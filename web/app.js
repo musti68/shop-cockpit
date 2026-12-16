@@ -2231,7 +2231,7 @@ function einstellungen() {
     try { if (live()) await api('/api/automatik', { bewertungBitte: an, signatur: S.einst.signatur }); toast(an ? 'Bewertungs-Bitte ist an' : 'Bewertungs-Bitte ist aus'); }
     catch (err) { toast('Speichern fehlgeschlagen: ' + err.message); }
   };
-  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = bewertungStatus;
+  const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => bewertungStatus();
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
   document.getElementById('e-ebay').onclick = () => {
     if (!workerAdresse()) return toast('Bitte zuerst die Worker-Adresse eintragen');
@@ -2267,15 +2267,16 @@ function einstellungen() {
 }
 
 // Status der automatischen Bewertungs-Bitten (vom Worker)
-async function bewertungStatus() {
+async function bewertungStatus(frueher = false) {
   let d;
-  try { toast('Lade Status …'); d = await api('/api/bewertung'); }
+  try { toast('Lade Status …'); d = await api('/api/bewertung' + (frueher ? '?frueher=1' : '')); }
   catch (e) { return toast('Status nicht ladbar: ' + e.message); }
   const dz = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const st = d.status || {}, gesendet = st.gesendet || [], fehler = st.fehler || [];
   const zeile = (links, rechts, klasse = '') => `<div class="ad-verkauf" style="cursor:default"><span>${links}</span><b class="${klasse}">${rechts}</b></div>`;
   const unstimmig = !!S.einst.bewertungBitte !== !!d.an;
-  dialog(`<h3>⭐ Bewertungs-Bitten</h3>
+  dialog(`<h3>⭐ Bewertungs-Bitten${frueher ? ' – auch frühere Käufer' : ''}</h3>
+    ${frueher ? '<p class="hinweis" style="background:rgba(var(--a-rgb,47,107,255),.1);padding:8px 10px;border-radius:8px">Hier stehen auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur, wenn du unten bestätigst – jeder Käufer höchstens einmal.</p>' : ''}
     <p style="margin:0 0 6px">Beim Worker: <b class="${d.an ? 'gruen-text' : 'rot-text'}">${d.an ? 'eingeschaltet' : 'ausgeschaltet'}</b>${d.an && d.seit ? ` <span class="hinweis">(seit ${dz(d.seit)})</span>` : ''}</p>
     ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. Mit dem Knopf unten wird das angeglichen.</p>` : ''}
     <p class="hinweis" style="margin:0 0 8px">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht als versendet markiert` : ''}</p>
@@ -2291,13 +2292,15 @@ async function bewertungStatus() {
     <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       ${unstimmig ? '<button type="button" class="btn klein" id="bw-angleichen">Angleichen</button>' : ''}
       ${d.an && d.faellig.length ? `<button type="button" class="btn klein" id="bw-senden">Jetzt senden (${d.faellig.length})</button>` : ''}
+      ${!frueher ? '<button type="button" class="btn ghost klein" id="bw-frueher">Frühere Käufer einbeziehen</button>' : ''}
       <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
   const zu = () => document.getElementById('dialog').close();
   const ag = document.getElementById('bw-angleichen');
-  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); zu(); toast('✓ Angeglichen'); setTimeout(bewertungStatus, 300); } catch (e) { toast('Fehler: ' + e.message); } };
+  if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur }); zu(); toast('✓ Angeglichen'); setTimeout(() => bewertungStatus(frueher), 300); } catch (e) { toast('Fehler: ' + e.message); } };
+  const fr = document.getElementById('bw-frueher'); if (fr) fr.onclick = () => { zu(); setTimeout(() => bewertungStatus(true), 50); };
   const se = document.getElementById('bw-senden');
   if (se) se.onclick = () => { zu(); setTimeout(() => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
-    try { toast('Sende …'); const r = await api('/api/bewertung', { senden: true }); toast(`✓ ${r.gesendetJetzt || 0} gesendet`); setTimeout(bewertungStatus, 300); }
+    try { toast('Sende …'); const r = await api('/api/bewertung', { senden: true, frueher }); toast(`✓ ${r.gesendetJetzt || 0} gesendet`); setTimeout(() => bewertungStatus(), 300); }
     catch (e) { toast('Fehler: ' + e.message); }
   }), 50); };
 }
