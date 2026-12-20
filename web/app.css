@@ -963,4 +963,13 @@ td.zahl .sendung-spalte .sendung-link.klein{margin-left:0}
 .syncleiste .btn{flex-shrink:0;padding:6px 12px}
 html.dunkel .syncleiste{color:#ffc266}
 .sync-fehler{background:rgba(255,159,10,.1);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13.5px;line-height:1.45}
-.sync-stand{margin:-6px 0 12px;font-size:12.5px;color:var(--grau,#8a8a8e)}
+/* Statusanzeige */
+.sync-stand{display:inline-flex;align-items:center;gap:4px;margin:-6px 0 12px;padding:4px 10px;border:0;border-radius:99px;font:inherit;font-size:12.5px;color:var(--grau);background:rgba(120,120,128,.1);cursor:pointer}
+.sync-stand.rot{color:#c8231a;background:rgba(240,69,58,.1)}.sync-stand.gelb{color:#a05a00;background:rgba(255,159,10,.12)}
+.sync-stand .pfeil{opacity:.6}
+html.dunkel .sync-stand.rot{color:#ff8f88}html.dunkel .sync-stand.gelb{color:#ffc266}
+.status-liste{display:flex;flex-direction:column;gap:2px}
+.status-zeile{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:.5px solid var(--linie);font-size:14.5px}
+.status-zeile:last-child{border-bottom:0}
+.status-zeile>span{font-size:12px;line-height:20px}
+.status-zeile small{display:block;color:var(--grau);font-size:12.5px;margin-top:1px;line-height:1.35;word-break:break-word}

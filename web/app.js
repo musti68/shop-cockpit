@@ -165,7 +165,7 @@ function syncLeiste() {
   const s = syncS(), arten = Object.keys(s.fehler).filter(a => SYNC_NAMEN[a]);
   const knopf = document.getElementById('btn-sync');
   if (knopf) knopf.title = s.ok ? 'Zuletzt synchronisiert ' + vorZeit(s.ok) : 'Daten neu laden';
-  const st = document.getElementById('sync-stand'); if (st && s.ok) st.textContent = '✓ Synchronisiert ' + vorZeit(s.ok);
+  statusAuffrischen();
   if (!live() || !arten.length) { el.classList.add('hidden'); return; }
   const offline = !navigator.onLine || arten.some(a => s.fehler[a].text === 'Keine Verbindung zum Server');
   const was = s.fehler.daten ? (offline ? 'Keine Verbindung' : 'Laden fehlgeschlagen')
@@ -176,11 +176,84 @@ function syncLeiste() {
   el.classList.remove('hidden');
   document.getElementById('sync-nochmal').onclick = jetztNachholen;
 }
-async function jetztNachholen() {
+// ---------- Statusanzeige: eBay, Cloudflare, Synchronisierung, Hintergrundprüfung, Sicherung ----------
+let zustandLaedt = null;
+function zustandLaden() {
+  if (!live() || !workerAdresse()) return Promise.resolve();
+  return zustandLaedt || (zustandLaedt = api('/api/zustand')
+    .then(z => { S.zustand = z; delete syncS().fehler.zustand; })
+    .catch(e => { S.zustand = null; syncS().fehler.zustand = { text: fehlerText(e), zeit: Date.now(), status: e.status || 0 }; })
+    .finally(() => { zustandLaedt = null; speichern(); statusAuffrischen(); }));
+}
+function statusPunkte() {
+  const s = syncS(), z = S.zustand, p = [];
+  const fz = s.fehler.zustand;
+  // Cloudflare (dein Worker)
+  if (fz && fz.status === 401) p.push(['rot', 'App-Schlüssel stimmt nicht', 'Cloudflare ist erreichbar, aber der App-Schlüssel passt nicht – in den Einstellungen prüfen.']);
+  else if (fz && fz.status) p.push(['rot', 'Cloudflare meldet einen Fehler', fz.text]);
+  else if (fz) p.push(['rot', 'Cloudflare nicht erreichbar', fz.text]);
+  else if (z) p.push(['gruen', 'Cloudflare erreichbar', 'Geprüft ' + vorZeit(Date.parse(z.zeit))]);
+  else p.push(['gelb', 'Cloudflare noch nicht geprüft', '']);
+  // eBay
+  if (z) {
+    if (!z.ebay.verbunden) p.push(['rot', 'eBay nicht verbunden', 'Unten „eBay-Konto verbinden“ antippen.']);
+    else if (z.ebay.ok === false) p.push(['rot', 'eBay-Verbindung abgelaufen', 'Bitte eBay-Konto neu verbinden. (' + z.ebay.fehler + ')']);
+    else p.push(['gruen', 'eBay verbunden', '']);
+  }
+  // Letzte Synchronisierung
+  if (s.fehler.daten) p.push(['rot', 'Letzte Synchronisierung fehlgeschlagen', s.fehler.daten.text + (s.ok ? ' · zuletzt erfolgreich ' + vorZeit(s.ok) : '')]);
+  else if (s.ok) p.push(['gruen', 'Letzte Synchronisierung erfolgreich', vorZeit(s.ok)]);
+  else p.push(['gelb', 'Noch nicht synchronisiert', '']);
+  // Hintergrundprüfung (Worker prüft alle paar Minuten Bestellungen, Bestand, Nachrichten)
+  if (z) {
+    const h = z.hintergrund, l = h.letzter;
+    if (!h.aktiv) p.push(['gelb', 'Hintergrundprüfung aus', 'Läuft erst, wenn Meldungen aktiviert sind (Einstellungen → Meldungen aktivieren).']);
+    else if (l && l.fehler) p.push(['rot', 'Hintergrundprüfung fehlgeschlagen', l.fehler + ' · ' + vorZeit(Date.parse(l.zeit)) + (h.letzterOk ? ' · zuletzt ok ' + vorZeit(Date.parse(h.letzterOk)) : '')]);
+    else if (!l || Date.now() - Date.parse(l.zeit) > 2 * 36e5) p.push(['rot', 'Hintergrundprüfung läuft nicht', l ? 'Letzter Lauf ' + vorZeit(Date.parse(l.zeit)) : 'Noch kein Lauf gefunden']);
+    else if (l.teilFehler) p.push(['gelb', 'Hintergrundprüfung mit Teilfehler', l.teilFehler]);
+    else p.push(['gruen', 'Hintergrundprüfung läuft', 'Zuletzt ' + vorZeit(Date.parse(l.zeit))]);
+    const b = z.bewertung;
+    if (b.an) {
+      if (b.laufFehler) p.push(['rot', 'Bewertungs-Bitten fehlgeschlagen', b.laufFehler]);
+      else if (b.fehlerHeute) p.push(['gelb', 'Bewertungs-Bitten: ' + b.fehlerHeute + ' nicht gesendet', 'Details unter Nachrichten → Bewertungen → Bitten.']);
+      else p.push(['gruen', 'Bewertungs-Bitten ok', b.lauf ? 'Zuletzt ' + vorZeit(Date.parse(b.lauf)) + (b.gesendetHeute ? ` · ${b.gesendetHeute} gesendet` : '') : 'Heute noch nicht gelaufen']);
+    }
+  }
+  // Sicherung
+  const sich = S.sicherung || {};
+  if (s.fehler.sicherung) p.push(['rot', 'Sicherung fehlgeschlagen', s.fehler.sicherung.text]);
+  else if (sich.zeit && sich.hash === kurzHash(JSON.stringify(sicherungDaten()))) p.push(['gruen', 'Sicherung bestätigt', datumZeit(sich.zeit)]);
+  else p.push(['gelb', 'Sicherung noch nicht bestätigt', sich.zeit ? 'Neue Änderungen seit ' + datumZeit(sich.zeit) + ' – werden automatisch gesichert.' : 'Noch keine Sicherung vorhanden.']);
+  if (s.warte.length) p.push(['gelb', `${s.warte.length} Änderung${s.warte.length === 1 ? '' : 'en'} noch nicht übertragen`, 'Werden automatisch nachgeholt.']);
+  return p;
+}
+const PUNKT = { gruen: '🟢', gelb: '🟡', rot: '🔴' };
+function statusListe() {
+  return `<div class="status-liste">${statusPunkte().map(([f, t, d]) => `<div class="status-zeile ${f}"><span>${PUNKT[f]}</span><div><b>${esc(t)}</b>${d ? `<small>${esc(d)}</small>` : ''}</div></div>`).join('')}</div>`;
+}
+function statusGesamt() {
+  const p = statusPunkte(), rot = p.filter(x => x[0] === 'rot').length, gelb = p.filter(x => x[0] === 'gelb').length;
+  return rot ? ['rot', rot + (rot === 1 ? ' Problem' : ' Probleme')] : gelb ? ['gelb', 'Fast alles ok'] : ['gruen', 'Alles in Ordnung'];
+}
+function statusZeigen() {
+  dialog(`<h3>🩺 Status</h3><div id="status-dlg">${statusListe()}</div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Schließen</button><button class="btn" type="button" id="status-nochmal">Nochmal prüfen</button></div>`, () => {});
+  const b = document.getElementById('status-nochmal');
+  b.onclick = async () => { b.disabled = true; b.textContent = 'Prüfe …'; await jetztNachholen(true); b.disabled = false; b.textContent = 'Nochmal prüfen'; };
+  zustandLaden();
+}
+// Offene Statusanzeigen (Übersicht, Dialog, Einstellungen) neu befüllen
+function statusAuffrischen() {
+  const d = document.getElementById('status-dlg'); if (d) d.innerHTML = statusListe();
+  const e = document.getElementById('e-status-liste'); if (e) e.innerHTML = statusListe();
+  const st = document.getElementById('sync-stand');
+  if (st) { const [f, t] = statusGesamt(); st.className = 'sync-stand ' + f; st.innerHTML = `${PUNKT[f]} ${esc(t)}${syncS().ok ? ' · synchronisiert ' + vorZeit(syncS().ok) : ''} <span class="pfeil">›</span>`; }
+}
+async function jetztNachholen(ohneToast) {
   const b = document.getElementById('sync-nochmal'); if (b) { b.disabled = true; b.textContent = 'Versuche …'; }
-  await synchronisieren(); await nachholen();
+  await synchronisieren(ohneToast === true || undefined); await nachholen(); await zustandLaden();
   const rest = Object.keys(syncS().fehler);
-  if (!rest.length) toast('✓ Alles synchronisiert');
+  if (!rest.length && ohneToast !== true) toast('✓ Alles synchronisiert');
   if (tab === 'einstellungen') zeichnen();
 }
 // Nach einem Fehler beim Laden automatisch nochmal versuchen: nach 30 s, 2 Min., 5 Min. (danach normal alle 10 Min.)
@@ -273,7 +346,7 @@ async function synchronisieren(still) {
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen(); toast('Daten aktualisiert');
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
-    sicherungPruefen(); nachholen();
+    sicherungPruefen(); nachholen(); zustandLaden();
   } catch (e) {
     syncFehler('daten', e); syncWiederPlanen();
     if (still !== true) toast('Verbindung fehlgeschlagen: ' + fehlerText(e));
@@ -729,6 +802,7 @@ function zeichnen() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
   ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
+  statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
   if (MEHR.some(m => m[0] === tab)) {
@@ -858,7 +932,7 @@ function uebersicht() {
   S.daten.verkaeufe.forEach(v => { top[v.titel] = (top[v.titel] || 0) + v.menge; });
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $inhalt.innerHTML = `
-    <h2>Übersicht</h2>${live() && syncS().ok ? `<p class="sync-stand" id="sync-stand">✓ Synchronisiert ${vorZeit(syncS().ok)}</p>` : ''}
+    <h2>Übersicht</h2>${live() ? '<button class="sync-stand" id="sync-stand"></button>' : ''}
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
         ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
@@ -2632,6 +2706,7 @@ function einstellungen() {
     <div class="karte"><h3>📦 Bestand</h3>
       <label style="margin-top:0">Standard-Mindestbestand (darunter gibt es eine Warnung)</label><input id="e-min" type="number" min="0" value="${e.mindestStandard}">
     </div>
+    ${live() ? `<div class="karte" id="e-status"><h3>🩺 Status</h3><div id="e-status-liste">${statusListe()}</div><button class="btn ghost klein" id="e-status-pruefen" style="margin-top:8px">Nochmal prüfen</button></div>` : ''}
     <div class="karte" id="e-sicherung"><h3>💾 Sicherung</h3>
       ${live() ? `<p class="hinweis" style="margin-top:0">Deine Einstellungen werden automatisch bei deinem Worker gesichert (ohne App-Schlüssel). Bei neuem Handy einfach verbinden – die App bietet die Sicherung dann an.</p>
       <p style="margin:0 0 4px">Zuletzt synchronisiert: <b>${syncS().ok ? vorZeit(syncS().ok) : 'noch nie'}</b></p>
@@ -2690,6 +2765,8 @@ function einstellungen() {
     catch (err) { toast('Sichern fehlgeschlagen: ' + err.message); }
     sj.disabled = false;
   };
+  const ep = document.getElementById('e-status-pruefen');
+  if (ep) { ep.onclick = async () => { ep.disabled = true; ep.textContent = 'Prüfe …'; await jetztNachholen(true); ep.disabled = false; ep.textContent = 'Nochmal prüfen'; }; zustandLaden(); }
   const sn = document.getElementById('e-s-nochmal');
   if (sn) sn.onclick = async () => { sn.disabled = true; sn.textContent = 'Versuche …'; await jetztNachholen(); zeichnen(); };
   const sz = document.getElementById('e-s-zurueck');
@@ -3101,6 +3178,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0);
 });
 document.getElementById('btn-sync').onclick = synchronisieren;
+document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('#sync-stand')) statusZeigen(); });
 // Einmaliger Hinweis am Handy, wo das Aktualisieren jetzt ist
 if (matchMedia('(pointer: coarse)').matches && !S.ziehenTipp) setTimeout(() => { toast('Tipp: Zum Aktualisieren oben die Seite runterziehen ↓'); S.ziehenTipp = true; speichern(); }, 1500);
 document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offenesDetail = 'bestand'; zeichnen(); window.scrollTo(0, 0); };

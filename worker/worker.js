@@ -94,6 +94,7 @@ export default {
       // --- Ab hier nur mit App-Schlüssel ---
       if (!gleich(req.headers.get('X-App-Key'), env.APP_SCHLUESSEL)) return json({ fehler: 'Falscher App-Schlüssel' }, 401);
 
+      if (url.pathname === '/api/zustand') return json(await zustand(env));
       if (url.pathname === '/api/status') return json({ ok: true, ebayVerbunden: !!(await env.SPEICHER.get('refresh_token')), mengenrabattRecht: String(await env.SPEICHER.get('scopes') || '').includes('sell.marketing'), kiBilder: !!env.GEMINI_API_KEY });
 
       if (url.pathname === '/api/daten') {
@@ -445,20 +446,47 @@ export default {
 
   // Läuft automatisch alle 10 Minuten (Cron-Trigger im Cloudflare-Dashboard).
   async scheduled(event, env, ctx) {
-    // Bewertungs-Bitten einmal am Tag in einem eigenen Lauf (nicht abhängig davon, ob die übrige Prüfung klappt)
-    const j = berlin();
-    if (j.stunde >= 10 && j.stunde <= 20 && !(await env.SPEICHER.get('bewertung:lauf:' + j.tag)) && (await env.SPEICHER.get('automatik', 'json'))?.bewertungBitte) {
-      await env.SPEICHER.put('bewertung:lauf:' + j.tag, '1', { expirationTtl: 3 * 86400 }); // nur 1 Versuch pro Tag, damit die übrige Prüfung nicht ausfällt
-      ctx.waitUntil(zugang(env).then(t => bewertungsBitten(env, t, { jetzt: true })).catch(async e => {
-        const st = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
-        st.lauf = new Date().toISOString(); st.laufFehler = String(e.message || e).slice(0, 200);
-        await env.SPEICHER.put('bewertung:status', JSON.stringify(st));
-      }));
-      return;
-    }
-    ctx.waitUntil(pruefen(env));
+    // Bewertungs-Bitten (1× am Tag) und die normale Prüfung laufen unabhängig voneinander:
+    // Fehler im einen Teil halten den anderen nicht auf, und keiner beendet den Lauf vorzeitig.
+    ctx.waitUntil((async () => {
+      await bewertungsLauf(env).catch(() => {}); // Fehler stehen in 'bewertung:status' (laufFehler)
+      await pruefen(env).catch(async e => {
+        const log = await env.SPEICHER.get('pruefen:log', 'json').catch(() => null) || [];
+        await env.SPEICHER.put('pruefen:log', JSON.stringify([{ zeit: new Date().toISOString(), quelle: 'zeitplan', fehler: String(e.message || e).slice(0, 200) }, ...log].slice(0, 40))).catch(() => {});
+      });
+    })());
   },
 };
+
+// Täglicher Versand der Bewertungs-Bitten (10–20 Uhr, 1 Versuch pro Tag)
+async function bewertungsLauf(env) {
+  const j = berlin();
+  if (j.stunde < 10 || j.stunde > 20 || await env.SPEICHER.get('bewertung:lauf:' + j.tag)) return;
+  if (!(await env.SPEICHER.get('automatik', 'json'))?.bewertungBitte) return;
+  await env.SPEICHER.put('bewertung:lauf:' + j.tag, '1', { expirationTtl: 3 * 86400 });
+  try { await bewertungsBitten(env, await zugang(env), { jetzt: true }); }
+  catch (e) {
+    const st = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
+    st.lauf = new Date().toISOString(); st.laufFehler = String(e.message || e).slice(0, 200);
+    await env.SPEICHER.put('bewertung:status', JSON.stringify(st));
+    throw e;
+  }
+}
+
+// Zustand für die Statusanzeige in der App: eBay-Verbindung, Hintergrundprüfung, Bewertungs-Bitten
+async function zustand(env) {
+  const [refresh, abos, log, bew, auto] = await Promise.all([env.SPEICHER.get('refresh_token'), env.SPEICHER.get('push:abos', 'json'),
+    env.SPEICHER.get('pruefen:log', 'json'), env.SPEICHER.get('bewertung:status', 'json'), env.SPEICHER.get('automatik', 'json')]);
+  const ebay = { verbunden: !!refresh };
+  if (refresh) { try { await zugang(env); ebay.ok = true; } catch (e) { ebay.ok = false; ebay.fehler = String(e.message || e).slice(0, 200); } }
+  const laeufe = (log || []).filter(l => (l.quelle || 'zeitplan') === 'zeitplan');
+  const letzter = laeufe[0] || null, letzterOk = laeufe.find(l => !l.fehler) || null;
+  const hintergrund = { aktiv: !!(refresh && abos?.length), geraete: abos?.length || 0, letzter: letzter && { zeit: letzter.zeit, fehler: letzter.fehler || null, teilFehler: letzter.bewertungenFehler || letzter.bericht || letzter.monat || null }, letzterOk: letzterOk?.zeit || null };
+  const heute = Date.now() - 864e5;
+  const bewertung = { an: !!auto?.bewertungBitte, lauf: bew?.lauf || null, laufFehler: bew?.laufFehler && bew.lauf && Date.parse(bew.lauf) > heute ? bew.laufFehler : null,
+    fehlerHeute: (bew?.fehler || []).filter(f => Date.parse(f.zeit) > heute).length, gesendetHeute: (bew?.gesendet || []).filter(g => Date.parse(g.zeit) > heute).length };
+  return { ok: true, zeit: new Date().toISOString(), ebay, hintergrund, bewertung };
+}
 
 // ---------- Regelmäßige Prüfung: neue Bestellungen, wenig Bestand, neue Nachrichten ----------
 const schlafen = ms => new Promise(r => setTimeout(r, ms));
@@ -2186,7 +2214,7 @@ async function bewertungsBitten(env, token, opts = {}) {
   for (const k of Object.keys(erledigt)) if (Date.now() - (versucht(erledigt[k])?.zeit || 0) > 60 * 864e5) delete erledigt[k];
   await env.SPEICHER.put('bewertet', JSON.stringify(erledigt));
   status.gesendet = status.gesendet.slice(0, 30); status.fehler = status.fehler.slice(0, 15);
-  status.lauf = new Date().toISOString(); status.letzteAnzahl = n; status.geprueft = offen.length;
+  status.lauf = new Date().toISOString(); status.letzteAnzahl = n; status.geprueft = offen.length; delete status.laufFehler;
   await env.SPEICHER.put('bewertung:status', JSON.stringify(status));
   return n;
 }
