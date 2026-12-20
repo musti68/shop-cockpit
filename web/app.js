@@ -1229,6 +1229,7 @@ async function alsVorlage(aid) {
 function bestandAendern(aid) {
   const a = S.daten.artikel.find(x => x.id === aid);
   if (!a) return;
+  if ((a.varianten || []).length) return variantenBestandAendern(a);
   dialog(`<h3>Bestand ändern</h3><p class="hinweis">${esc(a.titel)}<br>Aktuell bei eBay: <b>${a.bestand} Stück</b></p>
     <label>Neu eingetroffen (Stück dazu)</label><input name="dazu" type="number" min="0" placeholder="z. B. 20">
     <label>oder: neuer Bestand insgesamt</label><input name="neu" type="number" min="0" placeholder="${a.bestand}">
@@ -1245,6 +1246,39 @@ function bestandAendern(aid) {
   });
 }
 
+// Bestand bei Varianten-Angeboten: je Variante (geht bei eBay nur über die Art.-Nr. der Variante)
+function variantenBestandAendern(a) {
+  const v = a.varianten;
+  dialog(`<h3>Bestand ändern</h3><p class="hinweis">${esc(a.titel)}<br>Bei eBay insgesamt: <b>${a.bestand} Stück</b> in ${v.length} Varianten</p>
+    <div class="preis-vari">${v.map((x, i) => `<label>${esc(x.werte || x.sku || 'Variante ' + (i + 1))} <span class="hinweis">(jetzt ${x.bestand})</span></label>${x.sku ? `<div class="mit-einheit"><input name="v${i}" type="number" min="0" inputmode="numeric" value="${x.bestand}"><span>Stk.</span></div>` : '<p class="hinweis" style="margin:4px 0 8px">Ohne Art.-Nr. – bitte direkt bei eBay ändern</p>'}`).join('')}</div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
+  async f => {
+    const neu = v.map((x, i) => ({ x, menge: f['v' + i] === undefined || f['v' + i] === '' ? null : parseInt(f['v' + i], 10) }))
+      .filter(({ x, menge }) => x.sku && menge !== null && menge >= 0 && menge !== x.bestand);
+    if (!neu.length) return toast('Keine Änderung');
+    toast('Ändere Bestand bei eBay …');
+    let ok = 0; const fehler = [];
+    for (const { x, menge } of neu) {
+      try { await api('/api/bestand', { itemId: a.id, sku: x.sku, menge }); x.bestand = menge; ok++; }
+      catch (e) { fehler.push((x.werte || x.sku) + ': ' + e.message); }
+    }
+    a.bestand = v.reduce((s, x) => s + x.bestand, 0); speichern(); pruefeBestand(); if (tab === 'bestand') bestand();
+    toast(fehler.length ? `${ok} geändert, ${fehler.length} nicht: ${fehler[0]}` : `✓ ${ok} Variante${ok === 1 ? '' : 'n'} bei eBay geändert`);
+  });
+}
+// Varianten eines Angebots als kleine Chips (ausverkaufte rot)
+function variantenChips(a) {
+  const v = a.varianten || []; if (!v.length) return '';
+  const aus = v.filter(x => x.bestand === 0).length;
+  return `<div class="art-vari"><span class="hinweis">${v.length} Varianten${aus ? ` · <span class="rot-text">${aus} ausverkauft</span>` : ''}:</span> ${v.map(x => `<span class="vari-chip${x.bestand === 0 ? ' aus' : x.bestand <= 1 ? ' knapp' : ''}">${esc(x.werte || x.sku || 'Variante')} <b>${x.bestand}</b></span>`).join('')}</div>`;
+}
+// Wie vollständig die Angebote von eBay geladen wurden
+function artikelAbrufInfo() {
+  const i = S.daten.artikelInfo; if (!live() || !i) return '';
+  const wann = i.zeit ? ' · aktualisiert ' + vorZeit(Date.parse(i.zeit)) : '';
+  if (i.unvollstaendig) return `<div class="abruf-info warn">⚠️ <b>Nicht alle Angebote geladen:</b> ${i.geladen} von ${i.gesamt}. ${esc(i.fehler || '')} Bestand und Warnungen können unvollständig sein.${wann}</div>`;
+  return `<div class="abruf-info">✓ Alle ${i.geladen} aktiven Angebote von eBay geladen${wann}</div>`;
+}
 // Preis eines eingestellten Angebots ändern – bei Varianten je Variante; geändert wird erst nach „Bei eBay speichern“
 async function preisAendern(aid, vorschlag, danach) {
   const a = S.daten.artikel.find(x => x.id === aid);
@@ -1460,6 +1494,7 @@ function bestand() {
       <button class="kachel" id="k-warenwert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
       ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}${aktiv('schwach')}" data-bfilter="schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
     </div>
+    ${artikelAbrufInfo()}
     ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${bestandFilter === 'wenig' ? 'Wenig Bestand' : 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
     ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
     <div class="suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -1479,7 +1514,7 @@ function bestand() {
           ${a.bild ? `<img class="art-bild art-klick" data-detail="${a.id}" src="${esc(a.bild)}" alt="" loading="lazy">` : `<div class="art-bild leer-bild art-klick" data-detail="${a.id}">📦</div>`}
           <div class="art-text">
             <div class="art-titel art-klick" data-detail="${a.id}">${esc(a.titel)} <span class="art-mehr">›</span></div>
-            <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}</div>
+            <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}${a.ohneSku ? ' · <span class="hinweis">ohne Art.-Nr.</span>' : ''}</div>
           </div>
           <div class="art-bestand">${live() ? `<button data-nach="${a.id}" title="Bestand ändern">${a.bestand}<small>Stück ✎</small></button>` : `<input class="mini" type="number" min="0" data-feld="bestand" data-id="${a.id}" value="${a.bestand}"><small>Stück</small>`}</div>
         </div>
@@ -1488,6 +1523,7 @@ function bestand() {
           <label>EK €<input type="number" min="0" step="0.01" inputmode="decimal" data-ek="${esc(a.sku)}" placeholder="?" value="${ekVon(a.sku) ?? ''}"></label>
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
+        ${variantenChips(a)}
         <div class="zeile" style="gap:6px;margin-top:8px">${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
     </div>

@@ -99,7 +99,8 @@ export default {
 
       if (url.pathname === '/api/daten') {
         const token = await zugang(env);
-        const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
+        const artikelInfo = {};
+        const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token, artikelInfo), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
           holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
         const weg = new Set(geloescht || []), nachrichten = nachrichtenAlle.filter(n => !weg.has(n.id));
@@ -114,7 +115,7 @@ export default {
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id] && n.status === 'neu') n.kiEntwurf = entwuerfe[n.id].text;
-        return json({ artikel, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
+        return json({ artikel, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), 1 Std. zwischengespeichert
@@ -389,7 +390,10 @@ export default {
         const b = await req.json();
         const menge = Math.floor(Number(b.menge));
         if (!/^\d+$/.test(String(b.itemId || '')) || !(menge >= 0 && menge <= 100000)) return json({ fehler: 'Ungültige Angaben' }, 400);
-        await trading(await zugang(env), 'ReviseInventoryStatus', `<InventoryStatus><ItemID>${x(b.itemId)}</ItemID><Quantity>${menge}</Quantity></InventoryStatus>`);
+        const sku = String(b.sku || '').trim();
+        if (sku.length > 80) return json({ fehler: 'Ungültige Art.-Nr.' }, 400);
+        // Bei Varianten wird über die Art.-Nr. der Variante geändert
+        await trading(await zugang(env), 'ReviseInventoryStatus', `<InventoryStatus><ItemID>${x(b.itemId)}</ItemID>${sku ? `<SKU>${x(sku)}</SKU>` : ''}<Quantity>${menge}</Quantity></InventoryStatus>`);
         return json({ ok: true, menge });
       }
 
@@ -761,17 +765,61 @@ async function holeZustellungen(token) {
 }
 
 // ---------- Artikel + Bestand (Trading API) ----------
-async function holeArtikel(token) {
-  const xml = await trading(token, 'GetMyeBaySelling', '<ActiveList><Include>true</Include><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>1</PageNumber></Pagination></ActiveList>');
-  const aktiv = teil(xml, 'ActiveList');
-  return alle(aktiv, 'Item').map(it => ({
-    id: wert(it, 'ItemID'), sku: wert(it, 'SKU') || wert(it, 'ItemID'), titel: entx(wert(it, 'Title')),
-    bestand: Number(wert(it, 'QuantityAvailable') || wert(it, 'Quantity') || 0),
-    preis: Number(wert(teil(it, 'SellingStatus'), 'CurrentPrice') || wert(it, 'CurrentPrice') || 0),
-    beobachter: Number(wert(it, 'WatchCount') || 0),
-    seit: wert(teil(it, 'ListingDetails'), 'StartTime') || null,
-    bild: entx(wert(teil(it, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
+// Alle aktiven Angebote laden – Seite für Seite (je 200), bis eBay keine weiteren mehr hat.
+// info (optional) bekommt: gesamt (laut eBay), geladen, seiten, unvollstaendig, fehler
+async function holeArtikel(token, info = {}) {
+  const MAX_SEITEN = 15; // 3000 Angebote – reicht und bleibt unter Cloudflares Grenze für Anfragen pro Aufruf
+  const liste = [], gesehen = new Set();
+  let seiten = 1;
+  for (let seite = 1; seite <= Math.min(seiten, MAX_SEITEN); seite++) {
+    let xml;
+    try { xml = await trading(token, 'GetMyeBaySelling', `<ActiveList><Include>true</Include><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>${seite}</PageNumber></Pagination></ActiveList>`); }
+    catch (e) {
+      if (seite === 1) throw e; // ohne erste Seite gibt es nichts Brauchbares
+      info.fehler = `Seite ${seite} von ${seiten} nicht geladen: ${String(e.message || e).slice(0, 150)}`; break;
+    }
+    const aktiv = teil(xml, 'ActiveList'), pag = teil(aktiv, 'PaginationResult');
+    seiten = Number(wert(pag, 'TotalNumberOfPages')) || 1;
+    info.gesamt = Number(wert(pag, 'TotalNumberOfEntries')) || 0;
+    info.seiten = seite;
+    for (const it of alle(teil(aktiv, 'ItemArray') || aktiv, 'Item')) {
+      const a = artikelAus(it);
+      if (a.id && !gesehen.has(a.id)) { gesehen.add(a.id); liste.push(a); } // doppelt (Angebot rutscht beim Blättern) → einmal
+    }
+  }
+  info.geladen = liste.length;
+  if (!info.gesamt) info.gesamt = liste.length;
+  if (seiten > MAX_SEITEN && !info.fehler) info.fehler = `Nur die ersten ${MAX_SEITEN * 200} von ${info.gesamt} Angeboten geladen.`;
+  info.unvollstaendig = !!info.fehler || liste.length < info.gesamt;
+  if (info.unvollstaendig && !info.fehler) info.fehler = `${info.gesamt - liste.length} Angebote fehlen (eBay hat sie beim Abruf nicht geliefert).`;
+  info.zeit = new Date().toISOString();
+  return liste;
+}
+// Ein Angebot aus GetMyeBaySelling. Die Varianten werden vorher herausgeschnitten,
+// damit SKU, Bestand und Preis nicht versehentlich von einer Variante gelesen werden.
+function artikelAus(it) {
+  const varXml = teil(it, 'Variations'), kopf = varXml ? it.replace(/<Variations>[\s\S]*<\/Variations>/, '') : it;
+  const id = wert(kopf, 'ItemID'), status = teil(kopf, 'SellingStatus');
+  const rest = t => { const verf = wert(t, 'QuantityAvailable'); if (verf !== '') return Math.max(0, Number(verf) || 0);
+    return Math.max(0, Number(wert(t, 'Quantity') || 0) - Number(wert(teil(t, 'SellingStatus'), 'QuantitySold') || 0)); };
+  const varianten = alle(varXml, 'Variation').map(v => ({
+    sku: entx(wert(v, 'SKU')),
+    werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => entx(wert(n, 'Value'))).filter(Boolean).join(' / ') || entx(wert(v, 'VariationTitle')),
+    bestand: rest(v), preis: Number(wert(v, 'StartPrice') || wert(teil(v, 'SellingStatus'), 'CurrentPrice') || 0) || undefined,
   }));
+  const eigeneSku = entx(wert(kopf, 'SKU'));
+  return {
+    // Ohne eigene Art.-Nr.: wie bisher die erste Varianten-Art.-Nr., sonst die eBay-Nummer (damit EK/Mindest erhalten bleiben)
+    id, sku: eigeneSku || varianten.find(v => v.sku)?.sku || id, ohneSku: !eigeneSku && !varianten.some(v => v.sku) || undefined,
+    titel: entx(wert(kopf, 'Title')),
+    // Bei Varianten ist die Summe der Varianten maßgeblich (verkaufte Varianten schon abgezogen)
+    bestand: varianten.length ? varianten.reduce((s, v) => s + v.bestand, 0) : rest(kopf),
+    preis: Number(wert(status, 'CurrentPrice') || wert(kopf, 'CurrentPrice') || wert(kopf, 'StartPrice') || 0),
+    beobachter: Number(wert(kopf, 'WatchCount') || 0),
+    seit: wert(teil(kopf, 'ListingDetails'), 'StartTime') || null,
+    bild: entx(wert(teil(kopf, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
+    ...(varianten.length ? { varianten } : {}),
+  };
 }
 
 // Preise eines Angebots (bei Varianten: jede Variante mit Preis, Bestand und Merkmalen)
