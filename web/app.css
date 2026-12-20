@@ -957,3 +957,10 @@ html.thema .sendung-box{background:rgba(var(--a-rgb),.1)}
 
 td.zahl .sendung-spalte{margin-top:4px}
 td.zahl .sendung-spalte .sendung-link.klein{margin-left:0}
+
+/* Sync-Status: Leiste bei Fehlern + Liste in den Einstellungen */
+.syncleiste{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 16px;font-size:13.5px;font-weight:500;background:linear-gradient(90deg,rgba(255,159,10,.16),rgba(255,159,10,.06));color:#a05a00}
+.syncleiste .btn{flex-shrink:0;padding:6px 12px}
+html.dunkel .syncleiste{color:#ffc266}
+.sync-fehler{background:rgba(255,159,10,.1);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13.5px;line-height:1.45}
+.sync-stand{margin:-6px 0 12px;font-size:12.5px;color:var(--grau,#8a8a8e)}

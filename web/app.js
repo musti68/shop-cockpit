@@ -108,7 +108,7 @@ async function api(pfad, body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (/Google-Guthaben ist aufgebraucht/.test(j.fehler || '')) { guthaben().leer = true; speichern(); }
-    throw new Error(j.fehler || ('Fehler ' + r.status));
+    const f = new Error(j.fehler || ('Fehler ' + r.status)); f.status = r.status; throw f;
   }
   if (j.googleKosten > 0) googleVerbrauch(j.googleKosten, j.googleArt, googleInfo(pfad, body));
   return j;
@@ -117,6 +117,82 @@ const live = () => S.einst.modus === 'live';
 // Läuft die App selbst auf dem Worker (online), ist die eigene Adresse auch die Worker-Adresse.
 const aufWorker = () => location.hostname.endsWith('.workers.dev');
 function workerAdresse() { return (S.einst.workerUrl || (aufWorker() ? location.origin : '')).replace(/\/$/, ''); }
+
+// ---------- Sync-Status: letzte erfolgreiche Synchronisierung, Fehler melden, später nachholen ----------
+const SYNC_NAMEN = { daten: 'Daten von eBay laden', sicherung: 'Sicherung', einst: 'Mindestbestände abgleichen', kosten: 'Kosten abgleichen', warte: 'Änderungen übertragen' };
+function syncS() { S.sync = S.sync || {}; S.sync.warte = S.sync.warte || []; S.sync.fehler = S.sync.fehler || {}; return S.sync; }
+function vorZeit(t) {
+  const m = Math.round((Date.now() - t) / 60e3);
+  if (m < 1) return 'gerade eben'; if (m < 60) return `vor ${m} Min.`;
+  const h = Math.round(m / 60); return h < 24 ? `vor ${h} Std.` : 'am ' + datumZeit(t);
+}
+const fehlerText = e => (!e.status && /fetch|network|load failed/i.test(e.message || '')) ? 'Keine Verbindung zum Server' : (e.message || String(e));
+function syncFehler(art, e) { syncS().fehler[art] = { text: fehlerText(e), zeit: Date.now() }; speichern(); syncLeiste(); }
+function syncOk(art) { const s = syncS(); delete s.fehler[art]; if (art === 'daten') s.ok = Date.now(); speichern(); syncLeiste(); }
+// Kleine Änderungen (gelesen, wiederherstellen, Signatur …): klappt das Senden nicht, wird es gemerkt und später nachgeholt
+async function nachreichen(pfad, body) {
+  if (!live()) return;
+  try { await api(pfad, body); }
+  catch (e) { const s = syncS(); s.warte = [...s.warte, { pfad, body, zeit: Date.now(), versuche: 1 }].slice(-50); syncFehler('warte', e); }
+}
+let nachholenLaeuft = null;
+function nachholen() {
+  if (!live() || !workerAdresse()) return Promise.resolve();
+  return nachholenLaeuft || (nachholenLaeuft = nachholenEcht());
+}
+async function nachholenEcht() {
+  const s = syncS();
+  try {
+    while (s.warte.length) {
+      const w = s.warte[0];
+      try { await api(w.pfad, w.body); s.warte.shift(); }
+      catch (e) {
+        // Vom Server abgelehnt (kein Verbindungsproblem) oder zu oft versucht → verwerfen, sonst später nochmal
+        if ((e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 429) || ++w.versuche > 8) { s.warte.shift(); continue; }
+        throw e;
+      }
+    }
+    delete s.fehler.warte;
+    if (s.fehler.einst) await einstellungenSenden();
+    if (s.fehler.kosten) await kostenSenden();
+    if (s.fehler.sicherung) { if (S.sicherung && S.sicherung.geprueft) await sicherungSenden(true).catch(() => {}); else await sicherungPruefen(); }
+  } catch (e) { syncFehler('warte', e); }
+  finally { nachholenLaeuft = null; speichern(); syncLeiste(); }
+}
+// Rote Leiste oben, solange etwas nicht geklappt hat – mit „Nochmal versuchen“
+function syncLeiste() {
+  const el = document.getElementById('syncleiste'); if (!el) return;
+  const s = syncS(), arten = Object.keys(s.fehler).filter(a => SYNC_NAMEN[a]);
+  const knopf = document.getElementById('btn-sync');
+  if (knopf) knopf.title = s.ok ? 'Zuletzt synchronisiert ' + vorZeit(s.ok) : 'Daten neu laden';
+  const st = document.getElementById('sync-stand'); if (st && s.ok) st.textContent = '✓ Synchronisiert ' + vorZeit(s.ok);
+  if (!live() || !arten.length) { el.classList.add('hidden'); return; }
+  const offline = !navigator.onLine || arten.some(a => s.fehler[a].text === 'Keine Verbindung zum Server');
+  const was = s.fehler.daten ? (offline ? 'Keine Verbindung' : 'Laden fehlgeschlagen')
+    : s.fehler.sicherung ? 'Sicherung fehlgeschlagen'
+    : s.warte.length ? `${s.warte.length} Änderung${s.warte.length === 1 ? '' : 'en'} noch nicht übertragen`
+    : SYNC_NAMEN[arten[0]] + ' fehlgeschlagen';
+  el.innerHTML = `<span>⚠️ ${esc(was)}${s.ok ? ` · zuletzt synchronisiert ${vorZeit(s.ok)}` : ''}</span><button class="btn klein" id="sync-nochmal">Nochmal versuchen</button>`;
+  el.classList.remove('hidden');
+  document.getElementById('sync-nochmal').onclick = jetztNachholen;
+}
+async function jetztNachholen() {
+  const b = document.getElementById('sync-nochmal'); if (b) { b.disabled = true; b.textContent = 'Versuche …'; }
+  await synchronisieren(); await nachholen();
+  const rest = Object.keys(syncS().fehler);
+  if (!rest.length) toast('✓ Alles synchronisiert');
+  if (tab === 'einstellungen') zeichnen();
+}
+// Nach einem Fehler beim Laden automatisch nochmal versuchen: nach 30 s, 2 Min., 5 Min. (danach normal alle 10 Min.)
+let syncWiederTimer = null;
+function syncWiederPlanen() {
+  clearTimeout(syncWiederTimer);
+  const s = syncS(), n = s.versuche = (s.versuche || 0) + 1;
+  if (n > 3) return;
+  syncWiederTimer = setTimeout(() => { if (live() && navigator.onLine) synchronisieren(true); }, [30e3, 120e3, 300e3][n - 1]);
+}
+window.addEventListener('online', () => { if (!live()) return; if (syncS().fehler.daten) synchronisieren(true); else nachholen(); });
+window.addEventListener('offline', () => syncLeiste());
 
 // ---------- Sicherung (Einstellungen beim Worker, ohne Schlüssel) ----------
 const OHNE_SICHERUNG = ['appSchluessel', 'workerUrl', 'modus'];
@@ -131,16 +207,19 @@ function sicherungPlanen() {
   if (!live() || !S.einst.appSchluessel || !workerAdresse()) return;
   clearTimeout(sicherungTimer);
   const warte = Math.max(60e3, 10 * 60e3 - (Date.now() - (S.sicherung?.versucht || 0)));
-  sicherungTimer = setTimeout(() => sicherungSenden().catch(() => {}), warte);
+  sicherungTimer = setTimeout(() => sicherungSenden().catch(() => {}), warte); // Fehler meldet sicherungSenden selbst (Leiste oben)
 }
 async function sicherungSenden(immer) {
   const daten = sicherungDaten(), h = kurzHash(JSON.stringify(daten));
   S.sicherung = S.sicherung || {};
   if (!immer && S.sicherung.hash === h) return S.sicherung.zeit;
   S.sicherung.versucht = Date.now();
-  const r = await api('/api/sicherung', { daten, geraet: (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Mac/) || ['Gerät'])[0] });
+  let r;
+  try { r = await api('/api/sicherung', { daten, geraet: (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Mac/) || ['Gerät'])[0] }); }
+  catch (e) { syncFehler('sicherung', e); throw e; }
   Object.assign(S.sicherung, { hash: h, zeit: r.zeit });
   localStorage.setItem(SPEICHER, JSON.stringify(S));
+  syncOk('sicherung');
   return r.zeit;
 }
 function sicherungUebernehmen(b) {
@@ -171,13 +250,13 @@ async function sicherungPruefen() {
     if (kurzHash(JSON.stringify(b.daten)) === kurzHash(JSON.stringify(sicherungDaten()))) { S.sicherung.hash = kurzHash(JSON.stringify(sicherungDaten())); S.sicherung.zeit = b.zeit; localStorage.setItem(SPEICHER, JSON.stringify(S)); return; }
     localStorage.setItem(SPEICHER, JSON.stringify(S));
     sicherungFragen(b, true);
-  } catch (e) {}
+  } catch (e) { syncFehler('sicherung', e); }
 }
 
-async function synchronisieren() {
+async function synchronisieren(still) {
   if (!live()) { pruefeBestand(); zeichnen(); toast('Demo-Daten geladen'); return; }
   try {
-    toast('Lade Daten von eBay …');
+    if (still !== true) toast('Lade Daten von eBay …');
     const d = await api('/api/daten');
     geraeteAbgleich(d);
     d.artikel.forEach(a => { a.mindest = S.mindestLive[a.sku] ?? S.einst.mindestStandard; });
@@ -189,12 +268,16 @@ async function synchronisieren() {
     S.gelesen = S.gelesen.filter(id => !(S.ungelesenM || []).includes(id));
     delete d.ungelesenM; delete d.geloescht;
     const fehlt = lokal.filter(id => !server.includes(id));
-    if (fehlt.length) api('/api/gelesen', { ids: fehlt.slice(-500) }).catch(() => {});
+    if (fehlt.length) nachreichen('/api/gelesen', { ids: fehlt.slice(-500) });
     delete d.gelesen;
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen(); toast('Daten aktualisiert');
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
-    sicherungPruefen();
-  } catch (e) { toast('Verbindung fehlgeschlagen: ' + e.message); }
+    syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
+    sicherungPruefen(); nachholen();
+  } catch (e) {
+    syncFehler('daten', e); syncWiederPlanen();
+    if (still !== true) toast('Verbindung fehlgeschlagen: ' + fehlerText(e));
+  }
 }
 
 // ---------- Bestand prüfen + Benachrichtigung ----------
@@ -446,13 +529,13 @@ function alsGelesen(ids) {
   S.gelesen = [...new Set([...(S.gelesen || []), ...ids])].slice(-1000); speichern(); zaehlerSetzen();
   // eBay-Nachrichtennummern mitschicken → dort ebenfalls als gelesen markieren
   const mids = S.daten.nachrichten.filter(n => ids.includes(n.id) && n.mid).map(n => n.mid);
-  if (live()) api('/api/gelesen', { ids, mids }).catch(() => {});
+  nachreichen('/api/gelesen', { ids, mids });
 }
 // Wischen nach rechts: Chat wieder als ungelesen markieren (auch bei eBay)
 function alsUngelesen(n) {
   S.ungelesenM = [...new Set([...(S.ungelesenM || []), n.id])].slice(-300);
   S.gelesen = (S.gelesen || []).filter(id => id !== n.id); speichern(); zaehlerSetzen();
-  if (live()) api('/api/gelesen', { ids: [], ungelesen: [n.id], ungelesenMids: n.mid ? [n.mid] : [] }).catch(() => {});
+  nachreichen('/api/gelesen', { ids: [], ungelesen: [n.id], ungelesenMids: n.mid ? [n.mid] : [] });
 }
 // Wischen nach links: Chat löschen – nur in der App ausblenden oder zusätzlich im eBay-Postfach löschen
 function chatLoeschen(c) {
@@ -485,7 +568,7 @@ function wiederherstellen(c) {
   S.geloescht = (S.geloescht || []).filter(id => !ids.includes(id));
   S.daten.nachrichten = [...S.daten.nachrichten, ...c.liste.filter(n => !S.daten.nachrichten.some(x => x.id === n.id))]; speichern(); zaehlerSetzen();
   if (tab === 'nachrichten' && !offeneNachricht) nachrichten();
-  if (live()) api('/api/nachricht-loeschen', { ids: [], wiederherstellen: ids }).catch(() => {});
+  nachreichen('/api/nachricht-loeschen', { ids: [], wiederherstellen: ids });
   toast('Chat wiederhergestellt');
 }
 // Wisch-Gesten auf einer Zeile: nach rechts = Aktion sofort, nach links = Löschen-Knopf aufdecken
@@ -642,7 +725,7 @@ function zeichnen() {
   document.getElementById('modus-badge').textContent = live() ? 'Live' : 'Demo';
   document.getElementById('modus-badge').className = 'badge' + (live() ? ' live' : '');
   scrollMerken();
-  zaehlerSetzen(); leisteZeigen();
+  zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
   ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
@@ -775,7 +858,7 @@ function uebersicht() {
   S.daten.verkaeufe.forEach(v => { top[v.titel] = (top[v.titel] || 0) + v.menge; });
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $inhalt.innerHTML = `
-    <h2>Übersicht</h2>
+    <h2>Übersicht</h2>${live() && syncS().ok ? `<p class="sync-stand" id="sync-stand">✓ Synchronisiert ${vorZeit(syncS().ok)}</p>` : ''}
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
         ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
@@ -2551,7 +2634,9 @@ function einstellungen() {
     </div>
     <div class="karte" id="e-sicherung"><h3>💾 Sicherung</h3>
       ${live() ? `<p class="hinweis" style="margin-top:0">Deine Einstellungen werden automatisch bei deinem Worker gesichert (ohne App-Schlüssel). Bei neuem Handy einfach verbinden – die App bietet die Sicherung dann an.</p>
+      <p style="margin:0 0 4px">Zuletzt synchronisiert: <b>${syncS().ok ? vorZeit(syncS().ok) : 'noch nie'}</b></p>
       <p style="margin:0 0 10px">Letzte Sicherung: <b id="e-s-zeit">${S.sicherung?.zeit ? datumZeit(S.sicherung.zeit) : 'noch keine'}</b></p>
+      ${Object.keys(syncS().fehler).length ? `<div class="sync-fehler">${Object.entries(syncS().fehler).filter(([a]) => SYNC_NAMEN[a]).map(([a, f]) => `<div>⚠️ <b>${SYNC_NAMEN[a]}</b> fehlgeschlagen (${vorZeit(f.zeit)}): ${esc(f.text)}</div>`).join('')}${syncS().warte.length ? `<div>${syncS().warte.length} Änderung${syncS().warte.length === 1 ? '' : 'en'} warten auf Übertragung.</div>` : ''}<button class="btn klein" id="e-s-nochmal" style="margin-top:8px">Nochmal versuchen</button></div>` : ''}
       <div class="zeile" style="gap:8px"><button class="btn klein" id="e-s-jetzt">Jetzt sichern</button><button class="btn ghost klein" id="e-s-zurueck">Wiederherstellen</button></div>`
       : '<p class="hinweis" style="margin:0">Nur im Live-Modus (mit Worker).</p>'}
     </div>
@@ -2575,8 +2660,8 @@ function einstellungen() {
   $inhalt.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { sp('stil', b.dataset.stil); $inhalt.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); });
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
-  document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); if (live()) api('/api/automatik', { signatur: ev.target.value }).catch(() => {}); };
-  document.getElementById('e-shopname').onchange = ev => { sp('shopName', ev.target.value.trim()); if (live()) api('/api/automatik', { shopName: ev.target.value.trim() }).catch(() => {}); toast('✓ Shop-Name gespeichert'); };
+  document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); nachreichen('/api/automatik', { signatur: ev.target.value }); };
+  document.getElementById('e-shopname').onchange = ev => { sp('shopName', ev.target.value.trim()); nachreichen('/api/automatik', { shopName: ev.target.value.trim() }); toast('✓ Shop-Name gespeichert'); };
   document.getElementById('e-bewertung').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
   const bs = document.getElementById('e-bew-status'); if (bs) bs.onclick = () => { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'bitten'; offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); };
   document.getElementById('e-min').onchange = ev => { sp('mindestStandard', Math.max(0, parseInt(ev.target.value, 10) || 0)); einstGeaendert('standard'); };
@@ -2601,10 +2686,12 @@ function einstellungen() {
   const sj = document.getElementById('e-s-jetzt');
   if (sj) sj.onclick = async () => {
     sj.disabled = true;
-    try { const z = await sicherungSenden(true); document.getElementById('e-s-zeit').textContent = datumZeit(z); toast('✓ Gesichert'); }
+    try { await sicherungSenden(true); toast('✓ Gesichert'); zeichnen(); return; }
     catch (err) { toast('Sichern fehlgeschlagen: ' + err.message); }
     sj.disabled = false;
   };
+  const sn = document.getElementById('e-s-nochmal');
+  if (sn) sn.onclick = async () => { sn.disabled = true; sn.textContent = 'Versuche …'; await jetztNachholen(); zeichnen(); };
   const sz = document.getElementById('e-s-zurueck');
   if (sz) sz.onclick = async () => {
     try { const b = await api('/api/sicherung'); if (b.leer || !b.daten) return toast('Noch keine Sicherung vorhanden'); sicherungFragen(b, false); }
@@ -2871,7 +2958,8 @@ async function einstellungenSenden() {
   try {
     const j = await api('/api/einstellungen', einstStand());
     if (j.einst) einstUebernehmen(j.einst);
-  } catch (e) {}
+    syncOk('einst');
+  } catch (e) { syncFehler('einst', e); }
 }
 
 // ---------- Abgleich zwischen Geräten: jeder Wert einzeln, die neueste Änderung gewinnt ----------
@@ -2924,7 +3012,7 @@ function einstGeaendert(schluessel) {
 }
 async function kostenSenden() {
   if (!live() || !workerAdresse() || !S.einst.appSchluessel || !S.kosten) return;
-  try { const j = await api('/api/kosten', { kosten: S.kosten }); if (j.kosten) { S.kosten = mischen(S.kosten, j.kosten); speichern(); } } catch (e) {}
+  try { const j = await api('/api/kosten', { kosten: S.kosten }); if (j.kosten) S.kosten = mischen(S.kosten, j.kosten); syncOk('kosten'); } catch (e) { syncFehler('kosten', e); }
 }
 // Beim Laden: neuere Werte vom Server übernehmen, eigene neuere Werte hochschicken
 function geraeteAbgleich(d) {
@@ -3035,7 +3123,10 @@ appNameAnwenden();
 zeichnen();
 bilderLaden();
 if (live()) synchronisieren();
-setInterval(() => { if (live()) synchronisieren(); }, 10 * 60 * 1000); // alle 10 Minuten
+setInterval(() => { if (live()) synchronisieren(true); }, 10 * 60 * 1000); // alle 10 Minuten (still, Fehler zeigt die Leiste)
+setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
+// App wieder geöffnet und länger nicht synchronisiert → gleich nachladen
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live() && Date.now() - (syncS().ok || 0) > 10 * 60e3) synchronisieren(true); });
 
 // Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben
 const kopfHoeheSetzen = () => { const k = document.querySelector('header.top'); if (k) document.documentElement.style.setProperty('--kopf-h', k.offsetHeight + 'px'); };
