@@ -181,12 +181,12 @@ let zustandLaedt = null;
 function zustandLaden() {
   if (!live() || !workerAdresse()) return Promise.resolve();
   return zustandLaedt || (zustandLaedt = api('/api/zustand')
-    .then(z => { S.zustand = z; delete syncS().fehler.zustand; })
+    .then(z => { if (!z || !z.ebay || !z.hintergrund || !z.bewertung) { const f = new Error('Worker ist veraltet – bitte neu online stellen'); f.status = 200; throw f; } S.zustand = z; delete syncS().fehler.zustand; })
     .catch(e => { S.zustand = null; syncS().fehler.zustand = { text: fehlerText(e), zeit: Date.now(), status: e.status || 0 }; })
     .finally(() => { zustandLaedt = null; speichern(); statusAuffrischen(); }));
 }
 function statusPunkte() {
-  const s = syncS(), z = S.zustand, p = [];
+  const s = syncS(), z = S.zustand && S.zustand.ebay && S.zustand.hintergrund && S.zustand.bewertung ? S.zustand : null, p = [];
   const fz = s.fehler.zustand;
   // Cloudflare (dein Worker)
   if (fz && fz.status === 401) p.push(['rot', 'App-Schlüssel stimmt nicht', 'Cloudflare ist erreichbar, aber der App-Schlüssel passt nicht – in den Einstellungen prüfen.']);
