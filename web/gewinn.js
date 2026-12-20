@@ -54,6 +54,27 @@ function gewinnVonVerkauf(v, k = kosten()) {
   const etik = typeof v.etikett === 'number' ? v.etikett : k.versandProPaket;
   return wert + vEin - geb - ek * v.menge - etik - verp;
 }
+// Aufstellung eines Verkaufs mit Herkunft jedes Betrags:
+// 'echt' = von eBay oder deine eigene Angabe · 'geschaetzt' = Standardwert · 'fehlt' = keine Angabe (mit 0 € gerechnet)
+const HERKUNFT = { echt: ['✅', 'Tatsächlich'], geschaetzt: ['🟡', 'Geschätzt'], fehlt: ['❗', 'Fehlt'] };
+function gewinnPosten(v, k = kosten()) {
+  const wert = v.preis * v.menge, vEin = Number(v.versandEin || 0), ek = ekVon(v.sku), werb = werbungVon(v);
+  const eigeneVerp = k.verp[v.sku] !== undefined && k.verp[v.sku] !== '';
+  const posten = [
+    { name: `Verkaufspreis${v.menge > 1 ? ` (${v.menge} × ${euro(v.preis)})` : ''}`, betrag: wert, art: 'echt' },
+    ...(vEin ? [{ name: 'Versand vom Käufer', betrag: vEin, art: 'echt' }] : []),
+    { name: 'Einkaufspreis', betrag: -(ek || 0) * v.menge, art: ek === null ? 'fehlt' : 'echt', hinweis: ek === null ? 'nicht eingetragen' : 'deine Angabe', ekFehlt: ek === null },
+    { name: 'eBay-Gebühren', betrag: -gebuehrVon(v, k), art: gebuehrEcht(v) ? 'echt' : 'geschaetzt', hinweis: gebuehrEcht(v) ? 'laut eBay' : `${String(k.gebuehrProzent).replace('.', ',')} % + ${euro(k.gebuehrFix)} (eBay rechnet noch ab)` },
+    ...(werb ? [{ name: 'Anzeigen-Gebühr (Werbung)', betrag: -werb, art: 'echt', hinweis: 'laut eBay' }] : []),
+    { name: 'Versand (Etikett)', betrag: -(typeof v.etikett === 'number' ? v.etikett : k.versandProPaket), art: typeof v.etikett === 'number' ? 'echt' : 'geschaetzt', hinweis: typeof v.etikett === 'number' ? 'laut eBay' : 'Standardwert aus den Kosten' },
+    { name: 'Verpackung', betrag: -(eigeneVerp ? Number(k.verp[v.sku]) : k.verpackung), art: eigeneVerp ? 'echt' : 'geschaetzt', hinweis: eigeneVerp ? 'deine Angabe für diesen Artikel' : 'Standardwert' },
+  ];
+  const gewinn = posten.reduce((s, p) => s + p.betrag, 0);
+  const sicher = posten.some(p => p.art === 'fehlt') ? 'fehlt' : posten.some(p => p.art === 'geschaetzt') ? 'geschaetzt' : 'echt';
+  return { posten, gewinn, sicher };
+}
+const herkunftLegende = () => `<p class="hinweis herkunft-legende">${Object.values(HERKUNFT).map(([z, n]) => `${z} ${n}`).join(' · ')}${''}</p>`;
+
 // Alle bekannten Verkäufe: die aktuellen (letzte 30 Tage) + die Jahresdaten (seit 1. Januar), ohne doppelte
 function alleVerkaeufe() {
   const l = [...S.daten.verkaeufe], ids = new Set(l.map(v => v.id));
@@ -166,8 +187,11 @@ function gewinnDetail() {
   const r = gewinnRechnung(gewinnTage), k = kosten();
   const einnahmen = r.umsatz + r.versandEin;
   const marge = einnahmen ? Math.round(100 * r.gewinn / einnahmen) : 0;
-  const zeile = (name, betrag, hinweis = '', stark = false) => `<tr${stark ? ' style="font-weight:700"' : ''}><td>${name}${hinweis ? `<div class="hinweis">${hinweis}</div>` : ''}</td><td class="zahl"${betrag < 0 ? ' style="color:var(--rot)"' : ''}>${betrag < 0 ? '− ' + euro(-betrag) : euro(betrag)}</td></tr>`;
+  const zeile = (name, betrag, hinweis = '', stark = false, art = '') => `<tr${stark ? ' style="font-weight:700"' : ''}><td>${art ? `<span class="herkunft" title="${HERKUNFT[art][1]}">${HERKUNFT[art][0]}</span> ` : ''}${name}${hinweis ? `<div class="hinweis">${hinweis}</div>` : ''}</td><td class="zahl"${betrag < 0 ? ' style="color:var(--rot)"' : ''}>${betrag < 0 ? '− ' + euro(-betrag) : euro(betrag)}</td></tr>`;
   const artikel = Object.values(r.proArtikel).sort((a, b) => b.gewinn - a.gewinn);
+  const qVerk = Object.values(r.proArtikel).flatMap(p => p.verkaeufe), qual = { echt: 0, geschaetzt: 0, fehlt: 0 };
+  qVerk.forEach(v => qual[gewinnPosten(v, k).sicher]++);
+  const verpEcht = qVerk.length && qVerk.every(v => k.verp[v.sku] !== undefined && k.verp[v.sku] !== '');
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Gewinn</h2>
     <div class="segment">${[[1, 'Heute'], [7, '7 Tage'], [30, '30 Tage'], ['jahr', String(heute().getFullYear())]].map(([t, n]) => `<button data-tage="${t}" class="${gewinnTage === t ? 'aktiv' : ''}">${n}</button>`).join('')}</div>
@@ -179,17 +203,19 @@ function gewinnDetail() {
     ${r.ekFehlt.length ? `<div class="karte" style="background:rgba(255,149,0,.1)"><b>⚠️ Einkaufspreis fehlt</b> bei: ${r.ekFehlt.map(esc).join(', ')}.<br><span class="hinweis">Gewinn dadurch zu hoch – EK im Bestand eintragen.</span></div>` : ''}
     ${live() && S.daten.etikettFehler === 'zugriff' ? '<div class="karte"><b>🏷️ Echte Etikett-Preise</b><p class="hinweis">Einmal eBay neu verbinden, dann sieht die App die Etikett-Preise.</p><button class="btn" id="g-neu-verbinden">eBay neu verbinden</button></div>' : ''}
     <div class="karte" id="g-zusammen"><h3>So setzt sich der Gewinn zusammen</h3><table>
-      ${zeile('Verkaufspreise', r.umsatz)}
-      ${zeile('Versand, vom Käufer bezahlt', r.versandEin)}
-      ${zeile('eBay-Gebühren für Verkäufe', -r.gebuehren, r.geschaetzt ? `teils geschätzt (${k.gebuehrProzent} % + ${euro(k.gebuehrFix)})` : 'laut eBay')}
-      ${Object.entries(r.sonstigeArten).filter(([, b]) => Math.abs(b) >= 0.005).map(([a, b]) => zeile(gebuehrName(a), -b, 'laut eBay')).join('')}
-      ${zeile('Versandetiketten', -r.versand, r.etikettEcht === r.pakete ? `${r.pakete} Pakete, Preise laut eBay` : r.etikettEcht ? `${r.etikettEcht} von ${r.pakete} laut eBay, Rest je ${euro(k.versandProPaket)}` : `${r.pakete} Pakete × ${euro(k.versandProPaket)} (geschätzt)`)}
-      ${zeile('Verpackung & Sonstiges', -r.verpackung)}
-      ${zeile('Einkauf der Ware', -r.einkauf)}
-      ${k.fixMonat ? zeile('Fixkosten (anteilig)', -r.fix, `${euro(k.fixMonat)} pro Monat`) : ''}
-      ${k.ust ? zeile('Umsatzsteuer (19 %)', -r.ust) : ''}
-      ${zeile('Gewinn', r.gewinn, '', true)}
+      ${zeile('Verkaufspreise', r.umsatz, '', false, 'echt')}
+      ${zeile('Versand, vom Käufer bezahlt', r.versandEin, '', false, 'echt')}
+      ${zeile('eBay-Gebühren für Verkäufe', -r.gebuehren, r.geschaetzt ? `teils geschätzt (${k.gebuehrProzent} % + ${euro(k.gebuehrFix)})` : 'laut eBay', false, r.geschaetzt ? 'geschaetzt' : 'echt')}
+      ${Object.entries(r.sonstigeArten).filter(([, b]) => Math.abs(b) >= 0.005).map(([a, b]) => zeile(gebuehrName(a), -b, 'laut eBay', false, 'echt')).join('')}
+      ${zeile('Versandetiketten', -r.versand, r.etikettEcht === r.pakete ? `${r.pakete} Pakete, Preise laut eBay` : r.etikettEcht ? `${r.etikettEcht} von ${r.pakete} laut eBay, Rest je ${euro(k.versandProPaket)}` : `${r.pakete} Pakete × ${euro(k.versandProPaket)} (geschätzt)`, false, r.etikettEcht === r.pakete ? 'echt' : 'geschaetzt')}
+      ${zeile('Verpackung & Sonstiges', -r.verpackung, verpEcht ? 'deine Angaben je Artikel' : 'teils Standardwert', false, verpEcht ? 'echt' : 'geschaetzt')}
+      ${zeile('Einkauf der Ware', -r.einkauf, r.ekFehlt.length ? `bei ${r.ekFehlt.length} Artikel${r.ekFehlt.length === 1 ? '' : 'n'} fehlt der EK (mit 0 € gerechnet)` : 'deine Angaben', false, r.ekFehlt.length ? 'fehlt' : 'echt')}
+      ${k.fixMonat ? zeile('Fixkosten (anteilig)', -r.fix, `${euro(k.fixMonat)} pro Monat`, false, 'echt') : ''}
+      ${k.ust ? zeile('Umsatzsteuer (19 %)', -r.ust, '', false, 'echt') : ''}
+      ${zeile(qual.geschaetzt || qual.fehlt ? 'Geschätzter Gewinn' : 'Gewinn', r.gewinn, '', true)}
     </table>
+    ${herkunftLegende()}
+    ${qVerk.length ? `<div class="daten-qualitaet"><b>Wie genau ist die Zahl?</b> Von ${qVerk.length} Verkäufen: <span>✅ ${qual.echt} mit tatsächlichen Kosten</span> · <span>🟡 ${qual.geschaetzt} mit Schätzungen</span>${qual.fehlt ? ` · <span class="rot-text">❗ ${qual.fehlt} mit fehlendem EK</span>` : ''}</div>` : ''}
     <p class="hinweis" style="margin-bottom:0">Ohne Einkommensteuer</p></div>
     <div class="karte" id="g-artikel"><h3>Gewinn pro Artikel</h3>
       ${artikel.length ? `<table>

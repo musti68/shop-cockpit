@@ -1,3 +1,13 @@
+/* ===== Inhalt (Reihenfolge ist wichtig: spätere Regeln überschreiben frühere) =====
+   1. Grunddesign: Farben, Karten, Knöpfe, Tabellen, Navigation ........ ab „Knöpfe, Schilder“
+   2. Edleres Design + Artikel-Karten + schwebende Leiste .............. „Edleres Design“
+   3. Mehr Farbe (hell) und Dunkelmodus ................................ „Mehr Farbe“, „Dunkelmodus“
+   4. Animationen ....................................................... „Animationen“
+   5. Bereiche: Anbieten, Vorschau, Fotos, Startseite, Diagramm ......... ab „Preisvorschlag beim Anbieten“
+   6. Farbdesigns Gold, Roségold, Smaragd ............................... „Edle Designs“
+   7. Bereiche: Lager, Bewertungen, Preis-Assistent, Nachrichten ........ ab „Runterziehen zum Aktualisieren“
+   8. Neueste Ergänzungen (Sync-Status, Gewinn-Herkunft, Bedienung) ...... am Ende
+   ============================================================================ */
 :root{--bg:#f2f2f7;--karte:#fff;--text:#1c1c1e;--grau:#8e8e93;--linie:rgba(60,60,67,.14);--blau:#007aff;--gruen:#34c759;--rot:#ff3b30;--gelb:#ff9500;--r:14px;--fuell:#e9e9ee}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;background:var(--bg);color:var(--text);padding-bottom:calc(84px + env(safe-area-inset-bottom));letter-spacing:-.01em}
@@ -989,3 +999,19 @@ html.dunkel .speicher-chip.ok{color:#5fe39a}html.dunkel .speicher-chip.fehler{co
 .konflikt-liste{display:flex;flex-direction:column;gap:10px;max-height:55vh;overflow:auto}
 .konflikt{padding:10px 12px;border-radius:12px;background:rgba(255,159,10,.08);font-size:14px;line-height:1.5}
 .konflikt .btn{margin-top:6px}
+/* Gewinn: Herkunft der Beträge */
+.herkunft{font-size:11px;display:inline-block;width:16px}
+.gewinn-posten tr.fehlt td{color:#c8231a}html.dunkel .gewinn-posten tr.fehlt td{color:#ff8f88}
+.gewinn-posten tr.summe td{border-top:1px solid var(--linie);padding-top:8px}
+.herkunft-legende{margin:8px 0 0;font-size:12px}
+.daten-qualitaet{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(120,120,128,.08);font-size:13px;line-height:1.5}
+.ek-schnell{display:inline-flex;align-items:center;gap:4px;margin-top:5px}.ek-schnell input{width:120px;padding:6px 8px;font-size:14px}
+/* Bedienung: größere Tippflächen, Beschriftungen, Hervorhebung (Aussehen sonst gleich) */
+.tabs button span{font-size:11.5px}
+.btn.klein{min-height:36px}
+.btn:focus-visible,.tabs button:focus-visible{outline:2px solid var(--blau);outline-offset:2px}
+/* Kleine Symbole: unsichtbar vergrößerte Tippfläche (mind. ~40 px) */
+.suche button,.preis-knopf,.toast-knopf,.filter-chip button,.sync-stand{position:relative}
+.suche button::after,.preis-knopf::after,.toast-knopf::after,.filter-chip button::after{content:'';position:absolute;inset:-11px}
+.suche button{width:22px;height:22px;line-height:22px;font-size:11px}
+.chat-leiste{justify-content:space-between;flex-wrap:wrap;gap:8px}
