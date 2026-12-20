@@ -3068,11 +3068,15 @@ async function pushAktivieren() {
 // Der Worker braucht die Mindestbestände, um selbst warnen zu können.
 async function einstellungenSenden() {
   if (!live() || !workerAdresse() || !S.einst.appSchluessel) return;
+  const offen = { ...(unbestaetigt().einst) };
   try {
-    const j = await api('/api/einstellungen', einstStand());
+    const j = await api('/api/einstellungen', { ...einstStand(), basis: syncVer().einst ?? null, geraet: geraetKennung(), felder: Object.keys(offen) });
     if (j.einst) einstUebernehmen(j.einst);
+    if (j.ver != null) syncVer().einst = j.ver;
+    bestaetigt('einst', offen, j.einst?.zeiten);
     syncOk('einst');
-  } catch (e) { syncFehler('einst', e); }
+    if (j.konflikte?.length) konflikteZeigen('einst', j.konflikte);
+  } catch (e) { syncFehler('einst', e); if (Object.keys(offen).length) speicherChip('fehler'); }
 }
 
 // ---------- Abgleich zwischen Geräten: jeder Wert einzeln, die neueste Änderung gewinnt ----------
@@ -3115,22 +3119,119 @@ function einstUebernehmen(e) {
 let kostenTimer = null;
 function kostenGeaendert(schluessel) {
   zeitenAnlegen();
-  kosten().zeiten[schluessel] = Date.now(); speichern();
+  const t = Date.now(); kosten().zeiten[schluessel] = t; unbestaetigt().kosten[schluessel] = t; speichern(); speicherChip('laeuft');
   clearTimeout(kostenTimer);
   kostenTimer = setTimeout(kostenSenden, 600);
 }
 function einstGeaendert(schluessel) {
   zeitenAnlegen();
-  S.einstZeiten[schluessel] = Date.now(); speichern(); einstellungenSenden();
+  const t = Date.now(); S.einstZeiten[schluessel] = t; unbestaetigt().einst[schluessel] = t; speichern(); speicherChip('laeuft'); einstellungenSenden();
 }
 async function kostenSenden() {
   if (!live() || !workerAdresse() || !S.einst.appSchluessel || !S.kosten) return;
-  try { const j = await api('/api/kosten', { kosten: S.kosten }); if (j.kosten) S.kosten = mischen(S.kosten, j.kosten); syncOk('kosten'); } catch (e) { syncFehler('kosten', e); }
+  const offen = { ...(unbestaetigt().kosten) };
+  try {
+    const j = await api('/api/kosten', { kosten: S.kosten, basis: syncVer().kosten ?? null, geraet: geraetKennung(), felder: Object.keys(offen) });
+    if (j.kosten) S.kosten = mischen(S.kosten, j.kosten);
+    if (j.ver != null) syncVer().kosten = j.ver;
+    bestaetigt('kosten', offen, j.kosten?.zeiten);
+    syncOk('kosten');
+    if (j.konflikte?.length) konflikteZeigen('kosten', j.konflikte);
+  } catch (e) { syncFehler('kosten', e); if (Object.keys(offen).length) speicherChip('fehler'); }
+}
+// ---------- Speichern über Geräte: Versionen, Bestätigung durch den Server, Konflikte ----------
+const unbestaetigt = () => { S.unbestaetigt = S.unbestaetigt || {}; S.unbestaetigt.kosten = S.unbestaetigt.kosten || {}; S.unbestaetigt.einst = S.unbestaetigt.einst || {}; return S.unbestaetigt; };
+const syncVer = () => (S.syncVer = S.syncVer || {});
+// Gerät eindeutig kennzeichnen (z. B. „iPhone·k3f9“), damit zwei iPhones auseinandergehalten werden
+function geraetKennung() {
+  if (!S.geraetId) { S.geraetId = Math.random().toString(36).slice(2, 6); speichern(); }
+  return (navigator.userAgent.match(/iPhone|iPad|Android|Windows|Mac/) || ['Gerät'])[0] + '·' + S.geraetId;
+}
+const geraetAnzeige = g => String(g || 'anderes Gerät').split('·')[0] + (String(g).split('·')[0] === geraetKennung().split('·')[0] ? ' (anderes)' : '');
+// Ein Feld gilt erst als gespeichert, wenn der Server es mit (mindestens) dieser Zeit zurückmeldet
+function bestaetigt(bereich, gesendet, serverZeiten) {
+  const u = unbestaetigt()[bereich];
+  for (const [f, t] of Object.entries(gesendet)) if ((serverZeiten?.[f] || 0) >= t && u[f] === t) delete u[f];
+  speichern();
+  if (Object.keys(gesendet).length && !Object.keys(unbestaetigt().kosten).length && !Object.keys(unbestaetigt().einst).length) speicherChip('ok');
+}
+// Kleiner Hinweis unten: „Speichert …“ → „✓ Auf allen Geräten gespeichert“ (erst nach Antwort des Servers)
+let chipTimer = null;
+function speicherChip(zustand) {
+  if (!live()) return;
+  const el = document.getElementById('speicher-chip'); if (!el) return;
+  clearTimeout(chipTimer);
+  el.className = 'speicher-chip ' + zustand;
+  el.textContent = { laeuft: '☁️ Speichert …', ok: '✓ Auf allen Geräten gespeichert', fehler: '⚠️ Noch nicht gespeichert – wird nachgeholt' }[zustand];
+  if (zustand !== 'laeuft') chipTimer = setTimeout(() => el.classList.add('hidden'), zustand === 'ok' ? 1800 : 4500);
+}
+const KOSTEN_NAMEN = { versandProPaket: 'Versand pro Paket', verpackung: 'Verpackung (Standard)', gebuehrProzent: 'eBay-Gebühr in %', gebuehrFix: 'eBay-Gebühr fest', fixMonat: 'Fixkosten pro Monat', ust: 'Umsatzsteuer' };
+function feldName(bereich, f) {
+  const i = f.indexOf(':'), art = i > 0 ? f.slice(0, i) : f, sku = i > 0 ? f.slice(i + 1) : '';
+  const titel = sku ? (S.daten.artikel.find(a => a.sku === sku)?.titel || sku) : '';
+  if (bereich === 'einst') return art === 'mindest' ? `Mindestbestand „${titel}“` : 'Standard-Mindestbestand';
+  return ({ ek: 'Einkaufspreis', verp: 'Verpackung', lief: 'Lieferant' }[art] ? `${{ ek: 'Einkaufspreis', verp: 'Verpackung', lief: 'Lieferant' }[art]} „${titel}“` : KOSTEN_NAMEN[f] || f);
+}
+function feldWert(bereich, f, w) {
+  if (w === undefined || w === null || w === '') return 'leer';
+  if (bereich === 'einst') return w + ' Stück';
+  if (typeof w === 'boolean') return w ? 'an' : 'aus';
+  if (f === 'gebuehrProzent') return String(w).replace('.', ',') + ' %';
+  return typeof w === 'number' ? euro(w) : esc(String(w));
+}
+function feldSetzen(bereich, f, w) {
+  const i = f.indexOf(':'), art = i > 0 ? f.slice(0, i) : f, sku = i > 0 ? f.slice(i + 1) : '';
+  if (bereich === 'einst') {
+    if (art === 'mindest') { if (w === undefined) delete S.mindestLive[sku]; else S.mindestLive[sku] = w; const a = S.daten.artikel.find(x => x.sku === sku); if (a) a.mindest = w ?? S.einst.mindestStandard; }
+    else S.einst.mindestStandard = w;
+    einstGeaendert(f);
+  } else {
+    const k = kosten();
+    if (sku) { k[art] = k[art] || {}; if (w === undefined) delete k[art][sku]; else k[art][sku] = w; } else k[f] = w;
+    kostenGeaendert(f);
+  }
+  pruefeBestand(); zeichnen();
+}
+// Konflikte anzeigen: pro Wert wählen, welcher gelten soll
+function konflikteZeigen(bereich, liste) {
+  if (!liste.length) return;
+  const zeit = t => t ? new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  dialog(`<h3>⚠️ Auf einem anderen Gerät geändert</h3>
+    <p class="hinweis" style="margin-top:0">Derselbe Wert wurde auf zwei Geräten verschieden geändert. Wähle, was gelten soll.</p>
+    <div class="konflikt-liste">${liste.map((k, i) => `<div class="konflikt">
+      <b>${esc(feldName(bereich, k.feld))}</b>
+      ${k.art === 'abgelehnt'
+        ? `<div>Gilt jetzt: <b>${feldWert(bereich, k.feld, k.gilt)}</b> <span class="hinweis">(${esc(geraetAnzeige(k.geraet))}, ${zeit(k.zeit)})</span></div><div>Deine Änderung: ${feldWert(bereich, k.feld, k.deins)} – <span class="rot-text">nicht übernommen</span></div><button type="button" class="btn ghost klein" data-konflikt="${i}">Meinen Wert nehmen</button>`
+        : `<div>Gilt jetzt: <b>${feldWert(bereich, k.feld, k.deins)}</b> (deine Änderung)</div><div>Vorher von ${esc(geraetAnzeige(k.geraet))} (${zeit(k.zeit)}): ${feldWert(bereich, k.feld, k.anderer)}</div><button type="button" class="btn ghost klein" data-konflikt="${i}">Anderen Wert zurückholen</button>`}
+    </div>`).join('')}</div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn" value="ja">Ok</button></div>`, () => {});
+  document.querySelectorAll('[data-konflikt]').forEach(b => b.onclick = () => {
+    const k = liste[+b.dataset.konflikt];
+    feldSetzen(bereich, k.feld, k.art === 'abgelehnt' ? k.deins : k.anderer);
+    b.disabled = true; b.textContent = '✓ Übernommen';
+  });
 }
 // Beim Laden: neuere Werte vom Server übernehmen, eigene neuere Werte hochschicken
 function geraeteAbgleich(d) {
   zeitenAnlegen();
   const sk = d.kosten?.kosten;
+  if (d.kosten?.meta?.ver != null) syncVer().kosten = d.kosten.meta.ver;
+  if (d.einst?._meta?.ver != null) syncVer().einst = d.einst._meta.ver;
+  // Eigene, noch nicht bestätigte Änderung, die ein anderes Gerät inzwischen neuer überschrieben hat → als Konflikt zeigen
+  const wertVon = (o, f) => { const i = f.indexOf(':'); return i > 0 ? o?.[f.slice(0, i)]?.[f.slice(i + 1)] : o?.[f]; };
+  const konfliktLaden = (bereich, lokal, server, meta) => {
+    const u = unbestaetigt()[bereich], l = [];
+    for (const [f, t] of Object.entries(u)) {
+      const st = server?.zeiten?.[f] || 0;
+      if (st > t) { if (JSON.stringify(wertVon(lokal, f) ?? null) !== JSON.stringify(wertVon(server, f) ?? null)) l.push({ feld: f, art: 'abgelehnt', deins: wertVon(lokal, f), gilt: wertVon(server, f), geraet: meta?.wer?.[f], zeit: st }); delete u[f]; }
+      else if (st === t) delete u[f]; // schon angekommen
+    }
+    return l;
+  };
+  const kKonflikte = konfliktLaden('kosten', S.kosten, sk, d.kosten?.meta);
+  const eKonflikte = konfliktLaden('einst', einstStand(), d.einst, d.einst?._meta);
+  if (kKonflikte.length) setTimeout(() => konflikteZeigen('kosten', kKonflikte), 400);
+  else if (eKonflikte.length) setTimeout(() => konflikteZeigen('einst', eKonflikte), 400);
   const kPush = hatNeueres(S.kosten, sk);
   if (sk) S.kosten = mischen(S.kosten, sk);
   if (kPush) kostenSenden();

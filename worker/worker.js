@@ -225,19 +225,21 @@ export default {
       if (url.pathname === '/api/einstellungen' && req.method === 'POST') {
         const b = await req.json();
         const alt = await env.SPEICHER.get('einst', 'json') || { mindest: {}, standard: 3 };
-        const neu = mischen(alt, { mindest: b.mindest || {}, standard: Number(b.standard) || 3, zeiten: b.zeiten || {} });
+        const ein = { mindest: b.mindest || {}, standard: Number(b.standard) || 3, zeiten: b.zeiten || {} };
+        const { r: neu, konflikte } = mischenGeprueft(alt, ein, b.basis, b.geraet, b.felder);
         if (!alt.zeiten && !b.zeiten) Object.assign(neu, { mindest: b.mindest || {}, standard: Number(b.standard) || 3 }); // alte App-Version
         await env.SPEICHER.put('einst', JSON.stringify(neu));
-        return json({ ok: true, einst: neu });
+        return json({ ok: true, einst: neu, ver: neu._meta.ver, konflikte });
       }
       // Kosten (Verpackung, Gebühren, Einkaufspreise …) für alle Geräte gemeinsam merken – jeder Wert einzeln, der neueste gewinnt
       if (url.pathname === '/api/kosten' && req.method === 'POST') {
         const b = await req.json();
         if (!b.kosten || typeof b.kosten !== 'object') return json({ fehler: 'Keine Kosten' }, 400);
         const alt = await env.SPEICHER.get('kosten', 'json');
-        const neu = mischen(alt?.kosten, b.kosten);
-        await env.SPEICHER.put('kosten', JSON.stringify({ kosten: neu }));
-        return json({ ok: true, kosten: neu });
+        const { r: neu, konflikte } = mischenGeprueft({ ...(alt?.kosten || {}), _meta: alt?.meta }, b.kosten, b.basis, b.geraet, b.felder);
+        const meta = neu._meta; delete neu._meta;
+        await env.SPEICHER.put('kosten', JSON.stringify({ kosten: neu, meta }));
+        return json({ ok: true, kosten: neu, ver: meta.ver, konflikte });
       }
 
       if (url.pathname === '/api/entwurf' && req.method === 'POST') return json({ text: await kiEntwurf(env, await req.json()) });
@@ -958,6 +960,35 @@ function mischen(a, b) {
     } else r[s] = b[s];
   }
   return r;
+}
+
+// Wie mischen, aber mit Versionsnummer und Konflikt-Erkennung.
+// _meta = { ver: laufende Nummer, vers: {feld: Nummer der letzten Änderung}, wer: {feld: Gerät} }
+// basis = Versionsnummer, die das Gerät zuletzt gesehen hat.
+// Konflikt 'abgelehnt': die Änderung des Geräts ist älter als ein Wert, den ein anderes Gerät inzwischen gespeichert hat.
+// Konflikt 'ueberschrieben': das Gerät überschreibt einen Wert, den ein anderes Gerät nach seinem letzten Abgleich geändert hatte.
+function mischenGeprueft(alt, ein, basis, geraet, felder) {
+  // Nur Felder prüfen, die das Gerät selbst geändert hat (sonst gäbe es Schein-Konflikte durch alte, unveränderte Werte)
+  const pruefen = Array.isArray(felder) ? new Set(felder.map(String)) : null;
+  const meta = JSON.parse(JSON.stringify(alt?._meta || { ver: 0, vers: {}, wer: {} }));
+  meta.vers = meta.vers || {}; meta.wer = meta.wer || {};
+  const wert = (d, s) => { const i = s.indexOf(':'); return i > 0 ? d?.[s.slice(0, i)]?.[s.slice(i + 1)] : d?.[s]; };
+  const gleich = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const konflikte = [], geaendert = [];
+  const basisVer = Number(basis);
+  for (const [s, t] of Object.entries(ein?.zeiten || {})) {
+    const serverT = alt?.zeiten?.[s] || 0, deins = wert(ein, s), gilt = wert(alt, s), mein = !pruefen || pruefen.has(s);
+    if (t > serverT) {
+      if (!gleich(deins, gilt)) geaendert.push(s);
+      if (mein && basis != null && (meta.vers[s] || 0) > basisVer && meta.wer[s] && meta.wer[s] !== geraet && !gleich(deins, gilt))
+        konflikte.push({ feld: s, art: 'ueberschrieben', deins, anderer: gilt, geraet: meta.wer[s], zeit: serverT });
+    } else if (mein && t < serverT && !gleich(deins, gilt) && (basis == null || (meta.vers[s] || 0) > basisVer))
+      konflikte.push({ feld: s, art: 'abgelehnt', deins, gilt, geraet: meta.wer[s] || 'anderes Gerät', zeit: serverT });
+  }
+  const r = mischen(alt, ein);
+  if (geaendert.length) { meta.ver++; for (const s of geaendert) { meta.vers[s] = meta.ver; meta.wer[s] = String(geraet || 'Gerät').slice(0, 30); } }
+  r._meta = meta;
+  return { r, konflikte: konflikte.slice(0, 20) };
 }
 
 // ---------- Digitale Unterschrift (eBay verlangt sie für die Finances API bei EU-Verkäufern) ----------
