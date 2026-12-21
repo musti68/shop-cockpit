@@ -95,6 +95,8 @@ export default {
       if (!gleich(req.headers.get('X-App-Key'), env.APP_SCHLUESSEL)) return json({ fehler: 'Falscher App-Schlüssel' }, 401);
 
       if (url.pathname === '/api/zustand') return json(await zustand(env));
+      // Rückgaben (nur lesen – Annehmen/Erstatten macht der Nutzer bei eBay)
+      if (url.pathname === '/api/rueckgaben') return json(await holeRueckgaben(await zugang(env)));
       if (url.pathname === '/api/status') return json({ ok: true, ebayVerbunden: !!(await env.SPEICHER.get('refresh_token')), mengenrabattRecht: String(await env.SPEICHER.get('scopes') || '').includes('sell.marketing'), kiBilder: !!env.GEMINI_API_KEY });
 
       if (url.pathname === '/api/daten') {
@@ -1236,6 +1238,43 @@ async function holePostfach(token, env) {
     })),
   };
 }
+// ---------- Rückgaben (Post-Order API, nur lesen) ----------
+async function holeRueckgaben(token) {
+  const kopf = { Authorization: 'IAF ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE', 'Content-Type': 'application/json', Accept: 'application/json' };
+  const ab = new Date(Date.now() - 90 * 864e5).toISOString();
+  const liste = [];
+  for (let seite = 1; seite <= 4; seite++) {
+    const r = await fetch(`${EBAY}/post-order/v2/return/search?limit=50&offset=${seite}&sort=FILED_DATE_DESC&creation_date_range_from=${encodeURIComponent(ab)}`, { headers: kopf });
+    const txt = await r.text(); let j = {};
+    try { j = JSON.parse(txt); } catch {}
+    if (!r.ok) {
+      const meldung = j.error?.[0]?.message || j.errors?.[0]?.message || j.errorMessage?.error?.[0]?.message || ('Fehler ' + r.status);
+      if (seite === 1) throw new Error('eBay-Rückgaben: ' + meldung);
+      break;
+    }
+    const m = j.members || [];
+    for (const x of m) {
+      const ci = x.creationInfo || {}, item = ci.item || {};
+      const geld = a => a && a.value != null ? Number(a.value) : null;
+      liste.push({
+        id: String(x.returnId || ''), bestellnr: x.orderId || '', kaeufer: x.buyerLoginName || '',
+        status: x.status || '', zustand: x.state || '', art: x.currentType || '',
+        artikelNr: String(item.itemId || ''), menge: Number(item.returnQuantity || 1),
+        grund: ci.reason || '', kommentar: ci.comments?.content || '',
+        datum: ci.creationDate?.value || '',
+        betrag: geld(x.sellerTotalRefund?.estimatedRefundAmount) ?? geld(x.buyerTotalRefund?.estimatedRefundAmount) ?? geld(x.sellerTotalRefund?.actualRefundAmount),
+        erstattet: geld(x.sellerTotalRefund?.actualRefundAmount),
+        frist: x.sellerResponseDue?.respondByDate?.value || x.timeoutDate?.value || null,
+        naechster: x.sellerResponseDue?.activityDue || '',
+        eskaliert: !!(x.escalationInfo?.caseId || /ESCALAT/.test(x.status || '')),
+      });
+    }
+    const gesamt = Number(j.total ?? j.paginationOutput?.totalEntries ?? m.length);
+    if (m.length < 50 || liste.length >= gesamt) break;
+  }
+  return { liste, zeit: new Date().toISOString() };
+}
+
 // Meldungen von eBay (Rückgabe, Fall, Erstattung …) haben den Absender „eBay“ und landeten so alle in einem Chat.
 // Hier wird der passende Käufer gesucht: zuerst sein Name im Betreff/Text, sonst der Verkauf mit derselben Artikelnummer.
 // Ohne Treffer bekommt jede Meldung einen eigenen Chat je Artikel bzw. Betreff.

@@ -1017,3 +1017,11 @@ html.dunkel .speicher-chip.ok{color:#5fe39a}html.dunkel .speicher-chip.fehler{co
 .chat-leiste{justify-content:space-between;flex-wrap:wrap;gap:8px}
 /* Meldungen von eBay im Chat (Rückgabe, Fall …) */
 .chat .blase.ebay{background:rgba(255,159,10,.12);border:1px dashed rgba(255,159,10,.5);color:inherit}
+/* Rückgaben */
+.rg-karte.dran{box-shadow:inset 3px 0 0 #f0453a}
+.rg-kopf{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.rg-status{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;background:rgba(120,120,128,.12)}
+.rg-status.rot{background:rgba(240,69,58,.12);color:#c8231a}.rg-status.blau{background:rgba(47,107,255,.1);color:#2f6bff}.rg-status.gelb{background:rgba(255,159,10,.14);color:#a05a00}
+html.dunkel .rg-status.rot{color:#ff8f88}html.dunkel .rg-status.blau{color:#8fb0ff}html.dunkel .rg-status.gelb{color:#ffc266}
+.reiter-zahl{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#f0453a;color:#fff;font-size:11px;line-height:18px;margin-left:2px}
+#n-reiter button{white-space:nowrap}

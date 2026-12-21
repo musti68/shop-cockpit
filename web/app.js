@@ -122,6 +122,7 @@ async function synchronisieren(still) {
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
     sicherungPruefen(); nachholen(); zustandLaden();
+    rgLaden(true).then(() => { if (tab === 'nachrichten' && !offeneNachricht && nachrReiter !== 'chats') nachrichten(); });
   } catch (e) {
     syncFehler('daten', e); syncWiederPlanen();
     if (still !== true) toast('Verbindung fehlgeschlagen: ' + fehlerText(e));
@@ -2231,8 +2232,13 @@ function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
   const l = S.daten.nachrichten;
   const chats = kundenChats(l);
-  const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungen</button></div>`;
+  const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungen</button><button data-nreiter="rueckgabe" class="${nachrReiter === 'rueckgabe' ? 'aktiv' : ''}">↩️ Rückgaben${rgDaten && rgDaten.liste.filter(x => rgStatus(x)[3]).length ? ` <b class="reiter-zahl">${rgDaten.liste.filter(x => rgStatus(x)[3]).length}</b>` : ''}</button></div>`;
   const reiterVerbinden = () => $inhalt.querySelectorAll('[data-nreiter]').forEach(b => b.onclick = () => { nachrReiter = b.dataset.nreiter; nachrichten(); });
+  if (nachrReiter === 'rueckgabe') {
+    $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}<div id="rg-bereich"></div>`;
+    reiterVerbinden();
+    return rueckgabenSeite();
+  }
   if (nachrReiter === 'bewertung') {
     const unter = [['erhalten', 'Erhalten'], ['abgeben', `Käufer bewerten${fbDaten?.offen?.length ? ` (${fbDaten.offen.length})` : ''}`], ['bitten', 'Bitten']];
     $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}<div class="unter-reiter">${unter.map(([k, t]) => `<button data-bunter="${k}" class="${bewUnter === k ? 'an' : ''}">${t}</button>`).join('')}</div><div id="bew-bereich"></div>`;
@@ -2940,6 +2946,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 function hashOeffnen() {
   const h = location.hash.slice(1);
   if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }
   else return false;
