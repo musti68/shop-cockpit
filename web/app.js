@@ -2754,7 +2754,14 @@ function fbAbgebenSeite() {
   const senden = auswahl => bestaetigen(`${auswahl.length === 1 ? esc(auswahl[0].kaeufer) : auswahl.length + ' Käufer'} positiv bewerten mit „${esc(tf.value.trim())}“?`, '', async () => {
     try { toast('Bewerte …'); const r = await api('/api/bewertung-abgeben', { liste: auswahl, text: tf.value.trim() });
       const ok = r.ergebnis.filter(e => e.ok).length, f = r.ergebnis.filter(e => !e.ok);
-      toast(`✓ ${ok} bewertet${f.length ? ` · ${f.length} Fehler: ${f[0].fehler}` : ''}`);
+      const echteFehler = f.filter(e => !e.uebersprungen), ueber = f.length - echteFehler.length;
+      if (!f.length) toast(`✓ ${ok} bewertet`);
+      else dialog(`<h3>${ok ? `✓ ${ok} bewertet, ` : ''}${f.length} nicht bewertet</h3>
+        ${ueber ? `<p class="hinweis" style="margin-top:0">Nach ${echteFehler.length} Fehlern hintereinander abgebrochen – ${ueber} wurden gar nicht erst versucht.</p>` : ''}
+        <p><b>eBay sagt:</b> ${esc(echteFehler[0]?.fehler || '')}</p>
+        ${echteFehler.length > 1 ? `<p class="hinweis">Betrifft: ${echteFehler.map(e => esc(e.kaeufer)).join(', ')}</p>` : ''}
+        <p class="hinweis">Du kannst die Käufer auch direkt bei eBay unter „Bewertungen abgeben“ bewerten.</p>
+        <div class="zeile rechts" style="margin-top:12px"><a class="btn ghost" href="https://www.ebay.de/fdbk/leave_feedback" target="_blank" rel="noopener">Bei eBay öffnen</a><button class="btn" value="ja">Ok</button></div>`, () => {});
       fbDaten.offen = l.filter(t => !r.ergebnis.find(e => e.ok && e.kaeufer === t.kaeufer)); nachrichten();
     } catch (e) { toast('Fehler: ' + e.message); }
   });

@@ -274,11 +274,23 @@ export default {
         const liste = Array.isArray(b.liste) ? b.liste.slice(0, 50) : [];
         const text = String(b.text || 'Schnelle Zahlung, gerne wieder. Vielen Dank!').slice(0, 80);
         const token = await zugang(env), ergebnis = [];
+        let fehlerFolge = 0;
         for (const t of liste) {
-          try {
-            await trading(token, 'LeaveFeedback', `<ItemID>${x(t.itemId)}</ItemID>${t.transaktion ? `<TransactionID>${x(t.transaktion)}</TransactionID>` : ''}${t.bestellposten ? `<OrderLineItemID>${x(t.bestellposten)}</OrderLineItemID>` : ''}<TargetUser>${x(t.kaeufer)}</TargetUser><CommentType>Positive</CommentType><CommentText>${x(text)}</CommentText>`);
-            ergebnis.push({ kaeufer: t.kaeufer, ok: true });
-          } catch (e) { ergebnis.push({ kaeufer: t.kaeufer, ok: false, fehler: String(e.message).slice(0, 150) }); }
+          // Laut eBay reicht die Bestellposten-Nr. (OrderLineItemID); zusätzliche Angaben, die nicht exakt passen
+          // (z. B. Käufername), führen zu Fehler 55. Darum zuerst nur damit, sonst die klassische Variante.
+          const rest = `<CommentType>Positive</CommentType><CommentText>${x(text)}</CommentText>`;
+          const versuche = [];
+          if (t.bestellposten) versuche.push(`<OrderLineItemID>${x(t.bestellposten)}</OrderLineItemID>${rest}`);
+          if (t.itemId) versuche.push(`<ItemID>${x(t.itemId)}</ItemID>${t.transaktion ? `<TransactionID>${x(t.transaktion)}</TransactionID>` : ''}<TargetUser>${x(t.kaeufer)}</TargetUser>${rest}`);
+          let ok = false, fehler = '';
+          for (const v of versuche) {
+            try { await trading(token, 'LeaveFeedback', v); ok = true; break; }
+            catch (e) { fehler = fehler || String(e.message || e).slice(0, 400); }
+          }
+          ergebnis.push(ok ? { kaeufer: t.kaeufer, ok: true } : { kaeufer: t.kaeufer, ok: false, fehler: fehler || 'Keine Bestell-Nummer vorhanden' });
+          fehlerFolge = ok ? 0 : fehlerFolge + 1;
+          // Gleicher Fehler 3× hintereinander am Anfang → abbrechen statt alle durchzuprobieren
+          if (fehlerFolge >= 3 && !ergebnis.some(e => e.ok)) { ergebnis.push(...liste.slice(ergebnis.length).map(u => ({ kaeufer: u.kaeufer, ok: false, uebersprungen: true }))); break; }
         }
         return json({ ok: true, ergebnis });
       }
