@@ -2972,6 +2972,20 @@ if (live()) synchronisieren();
 setInterval(() => { if (live()) synchronisieren(true); }, 10 * 60 * 1000); // alle 10 Minuten (still, Fehler zeigt die Leiste)
 setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
 // App wieder geöffnet und länger nicht synchronisiert → gleich nachladen
+// eBay-Links: Seite merken und beim Zurückkommen in die App automatisch wieder schließen
+// (sonst bleibt nach der Weiterleitung in die eBay-App ein leeres Fenster offen)
+let ebayFenster = null;
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[target="_blank"]');
+  if (!a || !/^https:\/\/([a-z0-9-]+\.)*ebay\.(de|com)\//i.test(a.href) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const w = window.open(a.href, '_blank');
+  if (!w) return; // Browser lässt es nicht zu → normaler Link
+  e.preventDefault();
+  ebayFenster = w;
+}, true);
+function ebayFensterZu() { if (ebayFenster) { try { ebayFenster.close(); } catch (x) {} ebayFenster = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(ebayFensterZu, 300); });
+window.addEventListener('focus', () => setTimeout(ebayFensterZu, 300));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live() && Date.now() - (syncS().ok || 0) > 10 * 60e3) synchronisieren(true); });
 
 // Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben
