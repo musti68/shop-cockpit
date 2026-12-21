@@ -103,7 +103,7 @@ export default {
         const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token, artikelInfo), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
           holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
-        const weg = new Set(geloescht || []), nachrichten = nachrichtenAlle.filter(n => !weg.has(n.id));
+        const weg = new Set(geloescht || []), nachrichten = ebayMeldungenZuordnen(nachrichtenAlle.filter(n => !weg.has(n.id)), verkaeufe);
         const etiketten = finanzen;
         // Versand- und Zustell-Angaben von eBay (Sendungsverfolgung) an die Verkäufe hängen
         for (const v of verkaeufe) { const z = zustellung[v.bestellnr]; if (z) Object.assign(v, z); }
@@ -579,17 +579,17 @@ async function pruefenKern(env, eintrag) {
   if (standText(neu) !== gespeichert) { await env.SPEICHER.put('push:stand', JSON.stringify(neu)); gespeichert = standText(neu); }
 
   // Schritt 2 (langsamer): Nachrichten und Preisvorschläge
-  const nachrichten = await holeNachrichten(token, env);
+  const nachrichten = ebayMeldungenZuordnen(await holeNachrichten(token, env), verkaeufe);
   neu.nachrichten = nachrichten.map(n => n.id);
   if (alt && (alt.v || 0) < 3) alt.nachrichten = [...alt.nachrichten, ...nachrichten.filter(n => n.postfach).map(n => n.id)];
   if (alt) {
     const gelesen = new Set(alt.nachrichten);
     const neueN = nachrichten.filter(n => !gelesen.has(n.id) && n.status === 'neu');
     // KI bereitet für neue Kundennachrichten eine Antwort vor (wird nie automatisch gesendet)
-    eintrag.ki = await kiEntwuerfeVorbereiten(env, neueN.filter(n => !n.angebot && n.kaeufer && n.kaeufer !== 'eBay'), artikel, eintrag.quelle || '', { token, verkaeufe }).catch(() => 0);
+    eintrag.ki = await kiEntwuerfeVorbereiten(env, neueN.filter(n => !n.angebot && !n.vonEbay && n.kaeufer && n.kaeufer !== 'eBay'), artikel, eintrag.quelle || '', { token, verkaeufe }).catch(() => 0);
     for (const n of neueN) {
       const letzte = [...(n.verlauf || [])].reverse().find(v => v.von !== 'ich')?.text || n.betreff || '';
-      meldungen.push({ titel: n.angebot ? '💶 Preisvorschlag von ' + n.kaeufer : '💬 Neue Nachricht von ' + n.kaeufer,
+      meldungen.push({ titel: n.angebot ? '💶 Preisvorschlag von ' + n.kaeufer : n.vonEbay ? '📦 eBay-Meldung' + (n.kaeufer.startsWith('eBay') ? '' : ' zu ' + n.kaeufer) : '💬 Neue Nachricht von ' + n.kaeufer,
         text: letzte.slice(0, 120) + (n.kiFertig ? '\n✨ Antwort vorbereitet' : ''), tag: 'nachricht-' + n.id, ziel: '/#chat=' + encodeURIComponent(n.id) });
     }
   }
@@ -1235,6 +1235,30 @@ async function holePostfach(token, env) {
       verlauf: [{ von: 'kunde', text: (/ebay/i.test(m.absender) ? texte[m.mid] : nurNeuerText(texte[m.mid])) || m.betreff || '', datum: m.datum }],
     })),
   };
+}
+// Meldungen von eBay (Rückgabe, Fall, Erstattung …) haben den Absender „eBay“ und landeten so alle in einem Chat.
+// Hier wird der passende Käufer gesucht: zuerst sein Name im Betreff/Text, sonst der Verkauf mit derselben Artikelnummer.
+// Ohne Treffer bekommt jede Meldung einen eigenen Chat je Artikel bzw. Betreff.
+function ebayMeldungenZuordnen(nachrichten, verkaeufe) {
+  const namen = [...new Set((verkaeufe || []).map(v => v.kaeufer).filter(k => k && k.length >= 3))].sort((a, b) => b.length - a.length);
+  const klein = t => String(t || '').toLowerCase();
+  for (const n of nachrichten) {
+    if (!n.vonEbay) continue;
+    const text = klein(n.betreff + ' ' + (n.verlauf || []).map(v => v.text).join(' '));
+    let kaeufer = namen.find(k => new RegExp('(^|[^a-z0-9._-])' + klein(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9._-])').test(text));
+    if (!kaeufer && n.artikelId) {
+      const vorher = (verkaeufe || []).filter(v => v.artikelNr === n.artikelId && (!n.datum || v.datum <= n.datum)).sort((a, b) => b.datum.localeCompare(a.datum));
+      if (vorher.length && new Set(vorher.map(v => v.kaeufer)).size === 1) kaeufer = vorher[0].kaeufer;
+    }
+    n.absender = 'eBay';
+    n.verlauf = (n.verlauf || []).map(v => v.von === 'kunde' ? { ...v, von: 'ebay' } : v);
+    if (kaeufer) n.kaeufer = kaeufer;
+    else {
+      const titel = (verkaeufe || []).find(v => v.artikelNr === n.artikelId)?.titel;
+      n.kaeufer = 'eBay · ' + (titel || String(n.betreff || 'Meldung').replace(/^(re|aw|fw):\s*/i, '')).slice(0, 60);
+    }
+  }
+  return nachrichten;
 }
 // Käufer-Nachrichten enthalten bei eBay den ganzen alten Verlauf, Unterschrift und Bestelldaten.
 // Hier bleibt nur der neue Text übrig.

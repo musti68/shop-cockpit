@@ -1015,3 +1015,5 @@ html.dunkel .speicher-chip.ok{color:#5fe39a}html.dunkel .speicher-chip.fehler{co
 .suche button::after,.preis-knopf::after,.toast-knopf::after,.filter-chip button::after{content:'';position:absolute;inset:-11px}
 .suche button{width:22px;height:22px;line-height:22px;font-size:11px}
 .chat-leiste{justify-content:space-between;flex-wrap:wrap;gap:8px}
+/* Meldungen von eBay im Chat (Rückgabe, Fall …) */
+.chat .blase.ebay{background:rgba(255,159,10,.12);border:1px dashed rgba(255,159,10,.5);color:inherit}

@@ -2290,13 +2290,14 @@ function nachrichtDetail(nid) {
   if (!offen) { offeneNachricht = null; return nachrichten(); }
   // ganzer Chat mit diesem Kunden; geantwortet wird in der neuesten Unterhaltung
   const gruppe = S.daten.nachrichten.filter(x => kundeSchl(x) === kundeSchl(offen)).sort((x, y) => x.datum.localeCompare(y.datum));
-  const n = offen.angebot ? offen : ([...gruppe].reverse().find(x => !x.angebot && (x.artikelId || !live())) || [...gruppe].reverse().find(x => !x.angebot) || offen);
+  // Geantwortet wird nie auf eine Meldung von eBay (Rückgabe usw.), sondern auf die neueste Käufer-Nachricht
+  const n = offen.angebot ? offen : ([...gruppe].reverse().find(x => !x.angebot && !x.vonEbay && (x.artikelId || !live())) || [...gruppe].reverse().find(x => !x.angebot && !x.vonEbay) || offen);
   const a = S.daten.artikel.find(x => x.sku === n.sku);
   const alle = gruppe.flatMap(g => g.verlauf.map(m => ({ ...m, thema: g.betreff }))).sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
   let thema = '';
   const blasen = alle.map(m => {
     const trenner = gruppe.length > 1 && m.thema !== thema ? `<div class="chat-thema">${esc(thema = m.thema)}</div>` : '';
-    return trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : ''}"><div class="hinweis">${m.von === 'ich' ? 'Du' : esc(offen.kaeufer)} · ${zeit(m.datum)}</div>${esc(m.text)}</div>`;
+    return trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : m.von === 'ebay' ? 'ebay' : ''}"><div class="hinweis">${m.von === 'ich' ? 'Du' : m.von === 'ebay' ? '📦 eBay' : esc(offen.kaeufer)} · ${zeit(m.datum)}</div>${esc(m.text)}</div>`;
   }).join('');
   $inhalt.innerHTML = `
     <div class="zeile chat-leiste"><button class="btn ghost klein" id="zurueck">← Zurück</button>
@@ -2313,7 +2314,8 @@ function nachrichtDetail(nid) {
     })()}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
-    <div class="karte"${n.angebot ? ' hidden' : ''}>
+    ${n.vonEbay ? `<div class="karte"><p style="margin:0 0 8px">📦 Das ist eine Meldung von eBay – darauf kann man hier nicht antworten. Rückgaben bearbeitest du bei eBay.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
+    <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
       <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><div class="zeile" style="gap:6px"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div></div>
       <p class="hinweis" id="ki-diktat-status" style="margin:2px 0 6px">🎤 Sag, was du antworten willst – z. B. „Bedank dich, schreib dass es morgen rausgeht“. Claude schreibt die Nachricht daraus.</p>
