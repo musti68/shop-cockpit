@@ -52,7 +52,7 @@ async function rueckgabenSeite() {
   const offen = alle.filter(r => r.st[2]), dran = offen.filter(r => r.st[3]);
   const monat = alle.filter(r => Date.now() - Date.parse(r.datum) < 30 * 864e5);
   const erstattet = monat.reduce((s, r) => s + (r.erstattet || 0), 0);
-  const l = (rgFilter === 'offen' ? offen : rgFilter === 'dran' ? dran : alle).sort((a, b) => (b.st[3] - a.st[3]) || String(a.frist || '9').localeCompare(String(b.frist || '9')) || String(b.datum).localeCompare(String(a.datum)));
+  const l = (rgFilter === 'offen' ? offen : rgFilter === 'dran' ? dran : alle).sort((a, b) => String(b.datum).localeCompare(String(a.datum))); // neueste oben
   const gruende = {}; monat.forEach(r => { const g = rgGrund(r.grund); gruende[g] = (gruende[g] || 0) + 1; });
   const fristText = f => { if (!f) return ''; const h = Math.round((Date.parse(f) - Date.now()) / 36e5); return h < 0 ? '<span class="rot-text">Frist abgelaufen</span>' : h < 48 ? `<span class="rot-text">noch ${h} Std.</span>` : `bis ${datum(f)}`; };
   const fk = (k, t) => `<button class="markt-chip ${rgFilter === k ? 'an' : ''}" data-rgfilter="${k}">${t}</button>`;

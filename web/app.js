@@ -569,10 +569,12 @@ function tabPille() {
 }
 addEventListener('resize', () => tabPille());
 $inhalt.addEventListener('animationend', ev => { if (ev.target === $inhalt) $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'); });
+let chatGescrollt = null; // zu welchem Chat schon nach unten gesprungen wurde
 function zeichnen() {
   document.getElementById('modus-badge').textContent = live() ? 'Live' : 'Demo';
   document.getElementById('modus-badge').className = 'badge' + (live() ? ' live' : '');
   scrollMerken();
+  if (tab !== 'nachrichten' || !offeneNachricht) chatGescrollt = null;
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
@@ -2230,6 +2232,7 @@ function bewertungsMuster() { return `Hallo Käufername,\n\nvielen Dank für Ihr
 let nachrReiter = 'chats';
 function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
+  chatGescrollt = null;
   const l = S.daten.nachrichten;
   const chats = kundenChats(l);
   const reiter = `<div class="segment" id="n-reiter"><button data-nreiter="chats" class="${nachrReiter === 'chats' ? 'aktiv' : ''}">💬 Chats</button><button data-nreiter="bewertung" class="${nachrReiter === 'bewertung' ? 'aktiv' : ''}">⭐ Bewertungen</button><button data-nreiter="rueckgabe" class="${nachrReiter === 'rueckgabe' ? 'aktiv' : ''}">↩️ Rückgaben${rgDaten && rgDaten.liste.filter(x => rgStatus(x)[3]).length ? ` <b class="reiter-zahl">${rgDaten.liste.filter(x => rgStatus(x)[3]).length}</b>` : ''}</button></div>`;
@@ -2330,6 +2333,8 @@ function nachrichtDetail(nid) {
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
+  // Beim Öffnen gleich zur neuesten Nachricht springen (nicht bei jedem Neuzeichnen)
+  if (chatGescrollt !== nid) { chatGescrollt = nid; setTimeout(() => { const b = [...$inhalt.querySelectorAll('.chat .blase')].pop(); if (b && offeneNachricht === nid) b.scrollIntoView({ block: 'center' }); }, 60); }
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
