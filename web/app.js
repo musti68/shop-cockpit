@@ -2249,11 +2249,12 @@ function nachrichten() {
     $inhalt.querySelectorAll('[data-bunter]').forEach(b => b.onclick = () => { bewUnter = b.dataset.bunter; nachrichten(); });
     return bewUnter === 'bitten' ? bewertungSeite() : bewUnter === 'abgeben' ? fbAbgebenSeite() : fbErhaltenSeite();
   }
+  if (nFilter === 'rueckgabe') nFilter = 'alle'; // Rückgaben haben jetzt einen eigenen Reiter
   const zahl = { ungelesen: chats.filter(c => c.ungelesen).length, angebot: chats.filter(c => c.offen).length, rueckgabe: chats.filter(c => kategorie(c.neueste) === 'kat-rueckgabe').length };
   const fk = (k, t) => `<button class="markt-chip ${nFilter === k ? 'an' : ''}" data-nfilter="${k}">${t}</button>`;
   $inhalt.innerHTML = `<h2>Nachrichten</h2>${reiter}
     <div class="n-suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="n-suche" type="search" placeholder="Käufer, Artikel, Text, Bestellnr. …" value="${esc(nSuche)}" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="n-suche-weg" class="${nSuche ? '' : 'hidden'}" aria-label="Suche löschen">✕</button></div>
-    <div class="markt-chips n-filter">${fk('alle', 'Alle')}${zahl.ungelesen ? fk('ungelesen', `Ungelesen (${zahl.ungelesen})`) : ''}${zahl.angebot ? fk('angebot', `Preisvorschläge (${zahl.angebot})`) : ''}${zahl.rueckgabe ? fk('rueckgabe', `Rückgabe (${zahl.rueckgabe})`) : ''}</div>
+    <div class="markt-chips n-filter">${fk('alle', 'Alle')}${zahl.ungelesen ? fk('ungelesen', `Ungelesen (${zahl.ungelesen})`) : ''}${zahl.angebot ? fk('angebot', `Preisvorschläge (${zahl.angebot})`) : ''}</div>
     <div id="n-liste"></div>`;
   reiterVerbinden();
   const listeZeichnen = () => {
