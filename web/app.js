@@ -2974,38 +2974,29 @@ setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
 // App wieder geöffnet und länger nicht synchronisiert → gleich nachladen
 // eBay-Links: Seite merken und beim Zurückkommen in die App automatisch wieder schließen
 // (sonst bleibt nach der Weiterleitung in die eBay-App ein leeres Fenster offen)
-let ebayFenster = null, ebaySeit = 0, ebayWeg = false;
-const istAndroid = /Android/i.test(navigator.userAgent);
+let ebayFenster = null, ebaySeit = 0;
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[target="_blank"]');
   if (!a || !/^https:\/\/([a-z0-9-]+\.)*ebay\.(de|com)\//i.test(a.href) || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (istAndroid) {
-    // Android: direkt die eBay-App öffnen – es bleibt keine leere Zwischenseite offen.
-    // Ist die eBay-App nicht installiert, öffnet sich die Seite normal im Browser.
-    e.preventDefault();
-    const u = new URL(a.href);
-    location.href = 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=com.ebay.mobile;S.browser_fallback_url=' + encodeURIComponent(a.href) + ';end';
-    return;
-  }
   const w = window.open(a.href, '_blank');
   if (!w) return; // Browser lässt es nicht zu → normaler Link
   e.preventDefault();
-  ebayFenster = w; ebaySeit = Date.now(); ebayWeg = false;
+  ebayFenster = w; ebaySeit = Date.now();
+  try { localStorage.setItem('ebayLog', 'auf ' + new Date().toLocaleTimeString()); } catch (x) {}
 }, true);
-// Andere Geräte: erst schließen, wenn du weg warst und zurückkommst – nicht während der Weiterleitung
-function ebayFensterZu() {
+// Beim Zurückkommen in die App schließen – aber erst nach 3 Sekunden, damit die Weiterleitung zu eBay durchläuft
+function ebayFensterZu(grund) {
   if (!ebayFenster) return;
+  const t = Date.now() - ebaySeit;
+  try { localStorage.setItem('ebayLog', (localStorage.getItem('ebayLog') || '').slice(-300) + ` | ${grund} ${Math.round(t / 100) / 10}s zu=${ebayFenster.closed}`); } catch (x) {}
   if (ebayFenster.closed) { ebayFenster = null; return; }
-  if (!ebayWeg || Date.now() - ebaySeit < 4000) return;
+  if (t < 3000) return;
   try { ebayFenster.close(); } catch (x) {}
   ebayFenster = null;
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') { if (ebayFenster) ebayWeg = true; }
-  else setTimeout(ebayFensterZu, 500);
-});
-window.addEventListener('blur', () => { if (ebayFenster) ebayWeg = true; });
-window.addEventListener('focus', () => setTimeout(ebayFensterZu, 500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => ebayFensterZu('sichtbar'), 400); });
+window.addEventListener('focus', () => setTimeout(() => ebayFensterZu('fokus'), 400));
+window.addEventListener('pageshow', () => setTimeout(() => ebayFensterZu('pageshow'), 400));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live() && Date.now() - (syncS().ok || 0) > 10 * 60e3) synchronisieren(true); });
 
 // Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben

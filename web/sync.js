@@ -138,6 +138,7 @@ function statusGesamt() {
 }
 function statusZeigen() {
   dialog(`<h3>🩺 Status</h3><div id="status-dlg">${statusListe()}</div>
+    ${localStorage.getItem('ebayLog') ? `<p class="hinweis" style="margin-top:10px;font-size:11px">eBay-Fenster: ${esc(localStorage.getItem('ebayLog'))}</p>` : ''}
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Schließen</button><button class="btn" type="button" id="status-nochmal">Nochmal prüfen</button></div>`, () => {});
   const b = document.getElementById('status-nochmal');
   b.onclick = async () => { b.disabled = true; b.textContent = 'Prüfe …'; await jetztNachholen(true); b.disabled = false; b.textContent = 'Nochmal prüfen'; };
