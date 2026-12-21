@@ -2974,18 +2974,27 @@ setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
 // App wieder geöffnet und länger nicht synchronisiert → gleich nachladen
 // eBay-Links: Seite merken und beim Zurückkommen in die App automatisch wieder schließen
 // (sonst bleibt nach der Weiterleitung in die eBay-App ein leeres Fenster offen)
-let ebayFenster = null;
+let ebayFenster = null, ebaySeit = 0, ebayWeg = false;
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[target="_blank"]');
   if (!a || !/^https:\/\/([a-z0-9-]+\.)*ebay\.(de|com)\//i.test(a.href) || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const w = window.open(a.href, '_blank');
   if (!w) return; // Browser lässt es nicht zu → normaler Link
   e.preventDefault();
-  ebayFenster = w;
+  ebayFenster = w; ebaySeit = Date.now(); ebayWeg = false;
 }, true);
-function ebayFensterZu() { if (ebayFenster) { try { ebayFenster.close(); } catch (x) {} ebayFenster = null; } }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(ebayFensterZu, 300); });
-window.addEventListener('focus', () => setTimeout(ebayFensterZu, 300));
+// Erst schließen, wenn du wirklich in eBay warst und zurückkommst – nicht während der Weiterleitung
+function ebayFensterZu() {
+  if (!ebayFenster) return;
+  if (ebayFenster.closed) { ebayFenster = null; return; }
+  if (!ebayWeg || Date.now() - ebaySeit < 5000) return;
+  try { ebayFenster.close(); } catch (x) {}
+  ebayFenster = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { if (ebayFenster) ebayWeg = true; }
+  else setTimeout(ebayFensterZu, 500);
+});
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live() && Date.now() - (syncS().ok || 0) > 10 * 60e3) synchronisieren(true); });
 
 // Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben
