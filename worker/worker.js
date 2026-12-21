@@ -2247,7 +2247,9 @@ async function bewertungenPruefen(env, token) {
 }
 async function holeOffeneBewertungen(token) {
   const xml = await trading(token, 'GetItemsAwaitingFeedback', '<Sort>EndTimeDescending</Sort><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>1</PageNumber></Pagination>');
-  return alle(teil(xml, 'TransactionArray'), 'Transaction').map(t => ({
+  // Die Liste enthält auch Käufe, bei denen nur noch der KÄUFER bewerten muss (du hast schon – z. B. automatisch durch eBay).
+  // Solche haben ein <FeedbackLeft> und werden ausgelassen, sonst lehnt eBay mit Fehler 55 ab.
+  return alle(teil(xml, 'TransactionArray'), 'Transaction').filter(t => !teil(t, 'FeedbackLeft')).map(t => ({
     itemId: wert(teil(t, 'Item'), 'ItemID'), titel: entx(wert(teil(t, 'Item'), 'Title')), transaktion: wert(t, 'TransactionID'), bestellposten: wert(t, 'OrderLineItemID'),
     kaeufer: entx(wert(teil(t, 'Buyer'), 'UserID')),
   })).filter(t => t.kaeufer && t.itemId);
