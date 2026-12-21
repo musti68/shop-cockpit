@@ -2318,6 +2318,7 @@ function nachrichtDetail(nid) {
         ${kaeufe.slice(0, 5).map(v => `<div class="n-kauf"><button type="button" class="ad-verkauf" data-nverkauf="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.titel)}${v.menge > 1 ? ' ×' + v.menge : ''}<br><small class="hinweis">${status(v)}</small></span><b>${euro(v.preis * v.menge)} ›</b></button>
           ${v.sendungsnr ? `<div class="n-sendung">${sendungKnopf(v, false)}<button type="button" class="btn ghost klein" data-sendein="${esc(v.id)}">➕ Nummer in Antwort</button></div>` : ''}</div>`).join('')}</div>`;
     })()}
+    ${gruppe.some(x => x.vonEbay && /r(ü|ue)ckgabe|r(ü|ue)cksend/i.test(x.betreff || '')) ? '<button type="button" class="btn ghost klein" id="n-zur-rueckgabe" style="margin-bottom:10px">↩️ Zur Rückgabe</button>' : ''}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
     ${n.vonEbay ? `<div class="karte"><p style="margin:0 0 8px">📦 Das ist eine Meldung von eBay – darauf kann man hier nicht antworten. Rückgaben bearbeitest du bei eBay.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
@@ -2332,6 +2333,7 @@ function nachrichtDetail(nid) {
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
+  const zr = document.getElementById('n-zur-rueckgabe'); if (zr) zr.onclick = () => { offeneNachricht = null; nachrReiter = 'rueckgabe'; zeichnen(); window.scrollTo(0, 0); };
   // Sichtbare Alternative zu den Wisch-Gesten in der Liste
   document.getElementById('n-ungelesen').onclick = () => { alsUngelesen(gruppe[gruppe.length - 1]); offeneNachricht = null; zeichnen(); window.scrollTo(0, 0); toast('Als ungelesen markiert'); };
   document.getElementById('n-loeschen').onclick = () => {

@@ -1025,3 +1025,7 @@ html.dunkel .speicher-chip.ok{color:#5fe39a}html.dunkel .speicher-chip.fehler{co
 html.dunkel .rg-status.rot{color:#ff8f88}html.dunkel .rg-status.blau{color:#8fb0ff}html.dunkel .rg-status.gelb{color:#ffc266}
 .reiter-zahl{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#f0453a;color:#fff;font-size:11px;line-height:18px;margin-left:2px}
 #n-reiter button{white-space:nowrap}
+/* Sendung im Chat: Knöpfe umbrechen statt über den Rand zu ragen */
+.n-sendung{flex-wrap:wrap;row-gap:6px}
+.n-sendung>*{min-width:0;max-width:100%}
+.n-sendung .btn{white-space:normal}
