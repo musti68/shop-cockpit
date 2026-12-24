@@ -244,6 +244,21 @@ export default {
         return json({ ok: true, kosten: neu, ver: meta.ver, konflikte });
       }
 
+      // Einkäufe (z. B. Alibaba) für alle Geräte gemeinsam – je Eintrag gewinnt die neueste Änderung, Gelöschtes bleibt als { weg } gemerkt
+      if (url.pathname === '/api/einkaeufe') {
+        const l = await env.SPEICHER.get('einkaeufe', 'json') || {};
+        if (req.method !== 'POST') return json({ einkaeufe: l });
+        const b = await req.json();
+        if (!Array.isArray(b.eintraege)) return json({ fehler: 'Keine Einkäufe' }, 400);
+        const FELDER = ['id', 't', 'weg', 'lieferant', 'artikel', 'menge', 'betrag', 'waehrung', 'bestellnr', 'nr', 'datum', 'status', 'daAm', 'sku', 'notiz'];
+        for (const e of b.eintraege.slice(0, 500)) {
+          if (!e || !/^[a-z0-9]{3,40}$/i.test(e.id || '') || !(e.t > 0) || l[e.id]?.t >= e.t) continue;
+          l[e.id] = Object.fromEntries(FELDER.filter(f => e[f] != null && e[f] !== '').map(f => [f, typeof e[f] === 'string' ? e[f].slice(0, 500) : e[f]]));
+        }
+        await env.SPEICHER.put('einkaeufe', JSON.stringify(l));
+        return json({ ok: true, einkaeufe: l });
+      }
+
       if (url.pathname === '/api/entwurf' && req.method === 'POST') return json({ text: await kiEntwurf(env, await req.json()) });
 
       // Automatik-Einstellungen (Bewertungs-Bitte, Gruß) – der Worker braucht sie für die Hintergrund-Prüfung

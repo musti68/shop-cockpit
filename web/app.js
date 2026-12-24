@@ -578,7 +578,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -666,6 +666,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (typeo
 // Reiter, die unter „Mehr“ liegen: [tab, Name, Beschreibung, Farbe, Symbol]
 const MEHR = [
   ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
+  ['einkaeufe', 'Einkäufe', 'Alibaba & Co.: was unterwegs ist, mit Sendungsverfolgung', '#ff6a00', '<path d="M3 5h2.5l2 11h10l2-8H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="16" cy="19.5" r="1.3"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
   ['markt', 'Gut verkauft', 'Was bei eBay in den letzten 30 Tagen gut lief – Ideen für neue Artikel', '#34c759', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
@@ -1011,12 +1012,12 @@ async function alsVorlage(aid) {
 }
 
 // Nach Nachbestellung: Bestand bei eBay ändern (Zugang dazuzählen oder neuen Wert setzen)
-function bestandAendern(aid) {
+function bestandAendern(aid, dazu) {
   const a = S.daten.artikel.find(x => x.id === aid);
   if (!a) return;
   if ((a.varianten || []).length) return variantenBestandAendern(a);
   dialog(`<h3>Bestand ändern</h3><p class="hinweis">${esc(a.titel)}<br>Aktuell bei eBay: <b>${a.bestand} Stück</b></p>
-    <label>Neu eingetroffen (Stück dazu)</label><input name="dazu" type="number" min="0" placeholder="z. B. 20">
+    <label>Neu eingetroffen (Stück dazu)</label><input name="dazu" type="number" min="0" placeholder="z. B. 20" value="${dazu > 0 ? dazu : ''}">
     <label>oder: neuer Bestand insgesamt</label><input name="neu" type="number" min="0" placeholder="${a.bestand}">
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
   async f => {
@@ -1025,7 +1026,7 @@ function bestandAendern(aid) {
     try {
       toast('Ändere Bestand bei eBay …');
       await api('/api/bestand', { itemId: a.id, menge });
-      a.bestand = menge; speichern(); pruefeBestand(); bestand();
+      a.bestand = menge; speichern(); pruefeBestand(); if (tab === 'bestand') bestand();
       toast(`✓ Bestand bei eBay jetzt ${menge} Stück`);
     } catch (e) { toast('Nicht geändert: ' + e.message); }
   });
@@ -2940,8 +2941,7 @@ function dialog(html, beiJa) {
 }
 function bestaetigen(frage, text, beiJa) {
   dialog(`<h3>Bitte bestätigen</h3><p>${frage}</p>${text ? `<div class="blase ich">${esc(text)}</div>` : ''}
-    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein">Abbrechen</button><button class="btn gruen" value="ja">Ja, senden</button></div>`, beiJa);
-  if (!text) document.querySelector('#dialog .btn.gruen').textContent = 'Ja';
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein">Abbrechen</button><button class="btn gruen" value="ja">${text ? 'Ja, senden' : 'Ja'}</button></div>`, beiJa);
 }
 let toastTimer;
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.remove('hidden', 'raus'); clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.add('raus'); toastTimer = setTimeout(() => el.classList.add('hidden'), 260); }, 3000); }

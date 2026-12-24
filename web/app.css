@@ -1059,3 +1059,4 @@ html.dunkel .rg-status.rot{color:#ff8f88}html.dunkel .rg-status.blau{color:#8fb0
 .kacheln.start-wischen{scroll-padding:0 16px}
 .kacheln.start-wischen>.kachel{flex-basis:39%;min-width:138px}
 .kacheln.start-wischen button.kachel .lbl:first-child{padding-right:14px}
+.kacheln.ek-kacheln{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ek-kacheln .kachel{padding:12px 10px 12px 13px}.ek-kacheln button.kachel::after{display:none}
