@@ -1029,3 +1029,33 @@ html.dunkel .rg-status.rot{color:#ff8f88}html.dunkel .rg-status.blau{color:#8fb0
 .n-sendung{flex-wrap:wrap;row-gap:6px}
 .n-sendung>*{min-width:0;max-width:100%}
 .n-sendung .btn{white-space:normal}
+
+/* ---------- Helfer: Frist, Packliste, Monatsziel, Rückgabe-Quote, Verkaufszeiten ---------- */
+.marken{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.pack-zeile{display:flex;align-items:center;gap:10px;padding:10px 0;transition:opacity .2s}
+.pack-zeile+.pack-zeile{border-top:.5px solid var(--linie)}
+.pack-zeile.paket{align-items:flex-start}
+.pack-zeile .tz,.pack-inhalt{flex:1;min-width:0}
+.pack-zeile.fertig .tz,.pack-zeile.fertig .pack-inhalt,.pack-zeile.fertig .pack-menge{opacity:.45}
+.pack-zeile.fertig .tz-titel,.pack-zeile.fertig .pack-artikel{text-decoration:line-through}
+.pack-haken{display:flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0;flex:none;cursor:pointer}
+.pack-haken input{width:24px;height:24px;margin:0;accent-color:var(--gruen)}
+.pack-menge{font-size:19px;min-width:34px;font-variant-numeric:tabular-nums}
+.pack-artikel{margin-top:4px}
+.pack-inhalt .versand-knoepfe{margin-top:8px;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px}
+.ziel-kopf{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.ziel-ist{font-size:22px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ziel-balken{position:relative;height:12px;border-radius:6px;background:var(--fuell)}
+.ziel-balken i{display:block;height:100%;border-radius:6px;background:var(--gruen)}
+.ziel-balken u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);border-radius:1px}
+.quote-zeile{padding:10px 0}
+.quote-zeile+.quote-zeile{border-top:.5px solid var(--linie)}
+.quote-kopf{display:flex;align-items:center;gap:10px}.quote-kopf .tz{flex:1;min-width:0}.quote-kopf>b{font-size:18px;white-space:nowrap}
+.zt{display:grid;grid-template-columns:92px 1fr 44px;align-items:center;gap:8px;padding:5px 0;font-size:14px}
+.zt i{display:block;height:14px;min-width:2px;border-radius:0 4px 4px 0;background:var(--blau);opacity:.45}
+.zt.spitze i{opacity:1}.zt.spitze span,.zt.spitze em{font-weight:700}
+.zt em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+/* Kacheln auf der Übersicht: Abstand zum Rand behalten, Pfeil nicht auf dem Text */
+.kacheln.start-wischen{scroll-padding:0 16px}
+.kacheln.start-wischen>.kachel{flex-basis:39%;min-width:138px}
+.kacheln.start-wischen button.kachel .lbl:first-child{padding-right:14px}

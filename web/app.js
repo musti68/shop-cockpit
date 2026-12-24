@@ -27,7 +27,7 @@ function demoDaten() {
     for (let i = 0; i < anzahl; i++) {
       const a = artikel[Math.floor(Math.random() * artikel.length)];
       verkaeufe.push({ id: 'v' + id(), datum: tageZurueck(t, 8 + i * 3), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, versandEin: a.preis < 15 ? 1.95 : 0,
-        kaeufer: namen[Math.floor(Math.random() * namen.length)], status: t > 2 ? 'versendet' : 'bezahlt',
+        kaeufer: namen[Math.floor(Math.random() * namen.length)], status: t > 2 ? 'versendet' : 'bezahlt', versandBis: tageZurueck(t - 1, 23),
         ...(t > 2 ? { versendetAm: tageZurueck(t - 1, 15), sendungsnr: '00340434' + String(100000000000 + Math.floor(Math.random() * 9e11)).slice(0, 12), versender: i % 3 === 2 ? 'Hermes' : 'DHL', ...(t > 5 ? { zugestellt: tageZurueck(t - 3, 11) } : { lieferungBis: tageZurueck(t - 4, 18) }) } : {}) });
     }
   }
@@ -257,7 +257,7 @@ function verkaufDetails(vid) {
   }).join('') + herkunftLegende();
   dialog(`<h3>Verkauf an ${esc(v.kaeufer || 'Käufer')}</h3>
     <p class="hinweis" style="margin-top:0">${datumZeit(v.datum)}${v.bestellnr ? ' · Bestellung ' + esc(v.bestellnr) : ''}</p>
-    <p style="margin:6px 0"><b>${status}</b></p>
+    <p style="margin:6px 0"><b>${status}</b></p>${marken(v)}
     ${v.sendungsnr ? `<div class="sendung-box"><span><small class="hinweis">${esc(sendungLink(v).name)} · Sendungsnummer</small><b id="vd-nr">${esc(v.sendungsnr)}</b></span>
       <span class="zeile" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost klein" id="vd-nr-kopie" aria-label="Nummer kopieren">📋</button>${sendungKnopf(v, false)}</span></div>`
       : v.status === 'versendet' && live() ? '<p class="hinweis" style="margin:0 0 6px">Keine Sendungsnummer bei eBay hinterlegt.</p>' : ''}
@@ -578,7 +578,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -671,6 +671,8 @@ const MEHR = [
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
   ['schwach', 'Ladenhüter', 'Lange ohne Verkauf – Tipps, neuer Titel, Preis, Angebot', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
   ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
+  ['zeiten', 'Beste Verkaufszeiten', 'An welchen Tagen und Uhrzeiten du am meisten verkaufst', '#ff6b35', '<path d="M5 20v-7M12 20V5M19 20v-10"/>'],
+  ['quote', 'Rückgabe-Quote', 'Welche Artikel oft zurückkommen und warum', '#e0453a', '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 5 5v2"/>'],
   ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
 ];
 function mehr() {
@@ -692,7 +694,7 @@ function summe(tage) {
 function uebersicht() {
   if (offenesDetail) return uebersichtDetail(offenesDetail);
   const h = summe(1), w = summe(7), m = summe(30), g = gewinnRechnung(30);
-  const zuVersenden = S.daten.verkaeufe.filter(v => v.status === 'bezahlt').sort((a, b) => (S.neu.includes(b.id) - S.neu.includes(a.id)) || a.datum.localeCompare(b.datum)); // neue oben, sonst älteste zuerst
+  const zuVersenden = offeneVerkaeufe(); // dringendste zuerst
   const offen = zuVersenden.length;
   const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
   const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
@@ -720,16 +722,17 @@ function uebersicht() {
         ${balkenMitAchse(tage, t => `${datum(t.d.toISOString())}: ${euro(t.u)}`, dTage)}
         <div class="legende" id="d-legende">${diagrammLegende(tage.length - dTage, tage.length - 1)}</div></div>
     </div>
+    ${monatszielKarte()}
     <div class="kacheln start-wischen">
-      <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Noch zu versenden</div><div class="wert">${offen}</div></button>
+      <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Zu versenden</div><div class="wert">${offen}</div><div class="lbl">${fristKurz(zuVersenden)}</div></button>
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
       ${(() => { const r = guthabenRest(), g = guthaben(); if (!live() && r == null) return ''; const knapp = g.leer || (r != null && r < GUTHABEN_WARNUNG);
         return `<button class="kachel ${knapp ? 'warn' : ''}" id="g-kachel"><div class="lbl">Google-Guthaben</div><div class="wert">${g.leer ? 'leer' : r == null ? '?' : 'ca. ' + euro(r)}</div><div class="lbl">${g.leer ? 'bitte aufladen' : r == null ? 'antippen zum Eintragen' : 'für KI-Bilder & Sprache'}</div></button>`; })()}
       <button class="kachel" data-detail="versendet"><div class="lbl">Versendet</div><div class="wert">${S.daten.verkaeufe.filter(v => v.status === 'versendet').length}</div><div class="lbl">letzte 30 Tage</div></button>
     </div>
-    ${zuVersenden.length ? `<div class="karte"><h3>📦 Zu versenden (${zuVersenden.length})</h3><table>
-      ${zuVersenden.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
+    ${zuVersenden.length ? `<div class="karte"><div class="ziel-kopf"><h3>📦 Zu versenden (${zuVersenden.length})</h3><button class="btn klein ghost" data-detail="packliste">📋 Packliste</button></div><table>
+      ${zuVersenden.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}${marken(v)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
     </table></div>` : ''}
     ${angebote.length ? `<div class="karte"><h3>💶 Preisvorschläge (${angebote.length})</h3><table>
       ${angebote.map(n => `<tr class="angebot-zeile" data-angebot="${esc(n.id)}" style="cursor:pointer"><td>${titelZelle(n.angebot.titel || n.betreff, bildVon({ itemId: n.angebot.itemId, titel: n.angebot.titel }), `${esc(n.kaeufer)}${n.angebot.ablauf ? ' · bis ' + zeit(n.angebot.ablauf) : ''}`)}</td>
@@ -743,6 +746,7 @@ function uebersicht() {
     </div>
     ${!live() ? `<div class="karte"><h3>Ausprobieren</h3><p class="hinweis">Verkauf oder Nachricht simulieren.</p>
       <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
+  monatszielVerbinden();
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
   $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
@@ -774,6 +778,7 @@ function zurueckVerbinden() { document.getElementById('zurueck').onclick = () =>
 
 function uebersichtDetail(art) {
   if (art === 'versand') return versandDetail();
+  if (art === 'packliste') return packlisteSeite();
   if (art === 'nachrichten') return nachrichtenDetail();
   if (art === 'bestand') return bestandDetail();
   if (art === 'gewinn') return gewinnDetail();
@@ -844,24 +849,27 @@ function kachelZieleVerbinden() {
 }
 
 function versandDetail() {
-  const l = S.daten.verkaeufe.filter(v => v.status === 'bezahlt').sort((a, b) => a.datum.localeCompare(b.datum));
+  const l = offeneVerkaeufe(), fz = fristZahlen(l), aelteste = [...l].sort((a, b) => a.datum.localeCompare(b.datum))[0];
   const wert = l.reduce((s, v) => s + v.preis * v.menge, 0);
-  const alt = l.length ? Math.floor((heute() - new Date(l[0].datum)) / 86400000) : 0;
+  const alt = l.length ? Math.floor((heute() - new Date(aelteste.datum)) / 86400000) : 0;
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Noch zu versenden</h2>
     <div class="kacheln">
-      <button class="kachel ${l.length ? 'warn' : ''}" data-ziel="v-liste"><div class="lbl">Offene Pakete</div><div class="wert">${l.length}</div></button>
+      <button class="kachel ${l.length ? 'warn' : ''}" data-ziel="v-liste"><div class="lbl">Offene Bestellungen</div><div class="wert">${new Set(l.map(bestellSchl)).size}</div></button>
+      <button class="kachel ${fz.ueber ? 'warn' : ''}" data-ziel="v-liste"><div class="lbl">Heute fällig</div><div class="wert">${fz.heute + fz.ueber}</div><div class="lbl">${fz.ueber ? `davon ${fz.ueber} überfällig` : 'laut eBay-Frist'}</div></button>
       <button class="kachel" data-ziel="v-liste"><div class="lbl">Warenwert</div><div class="wert">${euro(wert)}</div></button>
       <button class="kachel ${alt >= 2 ? 'warn' : ''}" id="v-aelteste"><div class="lbl">Älteste wartet seit</div><div class="wert">${l.length ? (alt ? alt + ' Tag' + (alt > 1 ? 'en' : '') : 'heute') : '–'}</div></button>
     </div>
+    ${l.length ? '<button class="btn" id="v-pack" style="margin-bottom:16px">📋 Packliste öffnen</button>' : ''}
     <div class="karte" id="v-liste">${l.length ? `<table>
-      ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}`)}</td>
+      ${l.map(v => { const t = Math.floor((heute() - new Date(v.datum)) / 86400000); return `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${esc(v.kaeufer)} · ${zeit(v.datum)}${!v.versandBis && t >= 2 ? ' · <span class="rot-text">' + t + ' Tage</span>' : ''}${marken(v)}`)}</td>
         <td class="zahl"><div style="margin-bottom:6px">${euro(v.preis * v.menge)}</div>${etikettKnopf(v)}</td></tr>`; }).join('')}</table>` : '<div class="leer">Alles versendet 🎉</div>'}
     </div>
-    <p class="hinweis">Älteste oben · rot = wartet ab 2 Tagen</p>`;
+    <p class="hinweis">Dringendste oben · Fristen kommen von eBay</p>`;
   zurueckVerbinden(); etikettKnoepfeVerbinden();
   kachelZieleVerbinden();
-  document.getElementById('v-aelteste').onclick = () => { if (l.length) verkaufDetails(l[0].id); };
+  document.getElementById('v-aelteste').onclick = () => { if (aelteste) verkaufDetails(aelteste.id); };
+  const vp = document.getElementById('v-pack'); if (vp) vp.onclick = () => { offenesDetail = 'packliste'; zeichnen(); window.scrollTo(0, 0); };
 }
 
 // Bereits versendete Bestellungen (neueste oben)
@@ -1196,7 +1204,7 @@ async function artikelDetails(aid) {
     <div class="vd-liste" style="max-height:38vh;overflow:auto;outline:none">
     <h4 class="vari-h">📈 Verkäufe</h4>
     <table>${zeile('Letzte 30 Tage', `${stueck(vk30)} Stk. · ${euro(umsatz(vk30))}`)}
-      ${zeile(live() && jahrDaten ? 'Seit 1. Januar' : 'Insgesamt bekannt', `${stueck(vk)} Stk. · ${euro(umsatz(vk))}`)}
+      ${zeile(live() && jahrDaten && heute().getMonth() > 3 ? 'Seit 1. Januar' : 'Insgesamt bekannt', `${stueck(vk)} Stk. · ${euro(umsatz(vk))}`)}
       ${vk.length ? zeile('Gewinn damit', `<b>${euro(gewinn(vk))}</b>`, farbe(gewinn(vk))) : ''}
       ${zeile('Letzter Verkauf', vk.length ? datum(vk[0].datum) : 'noch keiner')}</table>
     <h4 class="vari-h">💶 Pro Stück beim jetzigen Preis</h4>
@@ -2877,7 +2885,7 @@ function simVerkauf() {
   if (!vorrat.length) return toast('Kein Artikel mehr auf Lager');
   const a = vorrat[Math.floor(Math.random() * vorrat.length)];
   a.bestand -= 1;
-  S.daten.verkaeufe.push({ id: 'v' + id(), datum: new Date().toISOString(), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, kaeufer: 'testkunde_' + id().slice(0, 3), status: 'bezahlt' });
+  S.daten.verkaeufe.push({ id: 'v' + id(), datum: new Date().toISOString(), sku: a.sku, titel: a.titel, menge: 1, preis: a.preis, versandBis: tageZurueck(-1, 23), kaeufer: 'testkunde_' + id().slice(0, 3), status: 'bezahlt' });
   speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen();
 }
 function simNachricht() {

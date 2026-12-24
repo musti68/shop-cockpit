@@ -17,17 +17,17 @@ function ekVon(sku) {
 }
 
 // Verkäufe seit 1. Januar (Jahresgewinn) – vom Server geladen, 1 Std. gemerkt
-let jahrDaten = null, jahrLaedt = false;
+let jahrDaten = null, jahrLaedt = false, jahrFehler = 0;
 async function jahrLaden() {
-  if (jahrLaedt) return;
+  if (jahrLaedt || Date.now() - jahrFehler < 60e3) return; // nach einem Fehler 1 Min. warten (sonst Dauerschleife beim Neuzeichnen)
   jahrLaedt = true;
-  try { const j = await api('/api/jahr'); jahrDaten = { ...j, zeit: Date.now() }; }
-  catch (e) { toast('Jahresdaten nicht geladen: ' + e.message); }
+  try { const j = await api('/api/jahr'); jahrDaten = { ...j, zeit: Date.now() }; jahrFehler = 0; }
+  catch (e) { jahrFehler = Date.now(); toast('Jahresdaten nicht geladen: ' + e.message); }
   jahrLaedt = false;
-  if (tab === 'uebersicht') zeichnen();
+  if (['uebersicht', 'quote', 'zeiten'].includes(tab)) zeichnen();
 }
 
-// tage: Zahl (letzte X Tage) oder 'jahr' (seit 1. Januar)
+// tage: Zahl (letzte X Tage), 'monat' (seit dem 1. des Monats) oder 'jahr' (seit 1. Januar)
 // Gewinn eines einzelnen Verkaufs (gleiche Rechnung wie pro Artikel): Verkauf + Versand − Gebühr − Einkauf − Etikett − Verpackung
 // eBay-Gebühr eines Verkaufs: echte Gebühr von eBay, sonst (fehlt oder noch 0 € bei frischen Bestellungen) geschätzt
 function gebuehrEcht(v) { return typeof v.gebuehr === 'number' && v.gebuehr > 0; }
@@ -99,13 +99,13 @@ function gewinnVomTag(d) { return (tageswerte().get(d.toDateString()) || { g: 0 
 function gewinnRechnung(tage) {
   const k = kosten();
   const grenze = heute(); grenze.setHours(0, 0, 0, 0);
-  if (tage === 'jahr') grenze.setMonth(0, 1); else grenze.setDate(grenze.getDate() - tage + 1);
-  const quelle = tage === 'jahr' && live() ? (jahrDaten?.verkaeufe || []) : S.daten.verkaeufe;
+  if (tage === 'jahr') grenze.setMonth(0, 1); else if (tage === 'monat') grenze.setDate(1); else grenze.setDate(grenze.getDate() - tage + 1);
+  const quelle = tage === 'jahr' && live() ? (jahrDaten?.verkaeufe || []) : tage === 'monat' ? alleVerkaeufe() : S.daten.verkaeufe;
   const l = quelle.filter(v => new Date(v.datum) >= grenze);
   const tageAnzahl = Math.max(1, Math.round((heute() - grenze) / 864e5));
   const r = { anzahl: l.length, umsatz: 0, versandEin: 0, gebuehren: 0, geschaetzt: false, einkauf: 0, verpackung: 0, ekFehlt: new Set(), proArtikel: {} };
   // Sonstige eBay-Gebühren (Anzeige-, Werbegebühren …) im Zeitraum
-  const sonst = ((tage === 'jahr' && live() ? jahrDaten?.sonstigeGebuehren : S.daten.sonstigeGebuehren) || []).filter(g => new Date(g.datum) >= grenze);
+  const sonst = ((tage === 'monat' ? alleSonstigen() : tage === 'jahr' && live() ? jahrDaten?.sonstigeGebuehren : S.daten.sonstigeGebuehren) || []).filter(g => new Date(g.datum) >= grenze);
   r.sonstige = sonst.reduce((s, g) => s + g.betrag, 0);
   r.sonstigeArten = {};
   sonst.forEach(g => { r.sonstigeArten[g.art] = (r.sonstigeArten[g.art] || 0) + g.betrag; });

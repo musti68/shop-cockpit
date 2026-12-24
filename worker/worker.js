@@ -120,12 +120,12 @@ export default {
         return json({ artikel, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
-      // Verkäufe seit 1. Januar (für den Jahresgewinn), 1 Std. zwischengespeichert
+      // Verkäufe seit 1. Januar (für den Jahresgewinn), am Jahresanfang mindestens 120 Tage (Rückgabe-Quote, Stammkunden), 1 Std. zwischengespeichert
       if (url.pathname === '/api/jahr') {
         let j = await env.SPEICHER.get('jahr', 'json');
         if (!j || Date.now() - j.zeit > 36e5 || url.searchParams.get('neu')) {
           const token = await zugang(env);
-          const jetzt = new Date(), ab = new Date(Date.UTC(jetzt.getUTCFullYear(), 0, 1));
+          const jetzt = new Date(), ab = new Date(Math.min(Date.UTC(jetzt.getUTCFullYear(), 0, 1), Date.now() - 120 * 864e5));
           const verkaeufe = await holeVerkaeufe(token, ab);
           j = { zeit: Date.now(), verkaeufe };
           await env.SPEICHER.put('jahr', JSON.stringify(j));
@@ -746,6 +746,7 @@ async function holeVerkaeufe(token, abDatum) {
         variante: (li.variationAspects || []).map(a => `${a.name}: ${a.value}`).join(' · ') || undefined,
         bezahlt: o.paymentSummary?.payments?.[0]?.paymentDate || undefined,
         notiz: o.buyerCheckoutNotes || undefined,
+        versandBis: li.lineItemFulfillmentInstructions?.shipByDate || undefined, // eBay-Frist „spätestens verschicken bis“
         versandart: o.fulfillmentStartInstructions?.[0]?.shippingStep?.shippingServiceCode || undefined,
         adresse: adresseAus(o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo),
       });
