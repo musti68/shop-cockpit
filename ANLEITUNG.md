@@ -44,4 +44,4 @@ In der App → Einstellungen → Modus „Live“ → Worker-Adresse + App-Schl�
 ## Wichtig
 - Artikel werden **nie automatisch** eingestellt – nur nach „Prüfen“ und Bestätigung.
 - Antworten an Kunden werden **nie automatisch** gesendet – immer nur nach Klick auf „Senden“ + Bestätigung.
-- Bestandswarnung: Browser-Meldung, solange die App offen ist (Abruf alle 10 Minuten).
+- Bestandswarnung: Browser-Meldung, solange die App offen ist (Abruf alle 2 Minuten, im Hintergrund alle 10).

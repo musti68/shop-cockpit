@@ -101,11 +101,24 @@ function verbrauchListe() {
     <p class="hinweis">Ungefähre Werte. Claude (Texte, Antworten) läuft über ein anderes Konto und ist hier nicht enthalten.</p></details>`;
 }
 
+let syncLauf = null;
 async function synchronisieren(still) {
   if (!live()) { pruefeBestand(); zeichnen(); toast('Demo-Daten geladen'); return; }
+  // Nie zwei Abrufe gleichzeitig: still → mitbenutzen, von Hand → danach nochmal frisch laden
+  while (syncLauf) { await syncLauf; if (still === true) return; }
+  syncVersucht = Date.now();
+  syncLauf = datenLaden(still);
+  try { await syncLauf; } finally { syncLauf = null; }
+}
+async function datenLaden(still) {
   try {
     if (still !== true) toast('Lade Daten von eBay …');
     const d = await api('/api/daten');
+    if (still === true && nutzerBeschaeftigt()) return; // inzwischen wird geschrieben → nicht stören, der Takt holt es gleich nach
+    const vorher = datenStand();
+    // Angefangene Antworten behalten (die stehen nur in der App, nicht bei eBay)
+    const texte = new Map(S.daten.nachrichten.filter(n => n.entwurf || n.kiEntwurfGenutzt).map(n => [n.id, n]));
+    d.nachrichten.forEach(n => { const a = texte.get(n.id); if (!a) return; if (a.entwurf) n.entwurf = a.entwurf; if (a.kiEntwurfGenutzt) n.kiEntwurfGenutzt = true; });
     geraeteAbgleich(d);
     d.artikel.forEach(a => { a.mindest = S.mindestLive[a.sku] ?? S.einst.mindestStandard; });
     // Gelesen-Status mit dem Server abgleichen (gilt für alle Geräte)
@@ -118,11 +131,15 @@ async function synchronisieren(still) {
     const fehlt = lokal.filter(id => !server.includes(id));
     if (fehlt.length) nachreichen('/api/gelesen', { ids: fehlt.slice(-500) });
     delete d.gelesen;
-    S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen(); zeichnen(); toast('Daten aktualisiert');
+    S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen();
+    if (still !== true) { zeichnen(); toast('Daten aktualisiert'); }
+    // Im Hintergrund nur neu zeichnen, wenn sich etwas geändert hat – und nie mitten in einem Formular
+    else if (['anbieten', 'einstellungen'].includes(tab)) zaehlerSetzen();
+    else if (datenStand() !== vorher) zeichnen();
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
     sicherungPruefen(); nachholen(); zustandLaden();
-    rgLaden(true).then(() => { if (tab === 'nachrichten' && !offeneNachricht && nachrReiter !== 'chats') nachrichten(); });
+    rgLaden(still !== true).then(() => { if (!nutzerBeschaeftigt() && tab === 'nachrichten' && !offeneNachricht && nachrReiter !== 'chats') nachrichten(); });
   } catch (e) {
     syncFehler('daten', e); syncWiederPlanen();
     if (still !== true) toast('Verbindung fehlgeschlagen: ' + fehlerText(e));
@@ -2996,7 +3013,7 @@ appNameAnwenden();
 zeichnen();
 bilderLaden();
 if (live()) synchronisieren();
-setInterval(() => { if (live()) synchronisieren(true); }, 10 * 60 * 1000); // alle 10 Minuten (still, Fehler zeigt die Leiste)
+setInterval(syncTakt, 15e3); // prüft, ob ein Abruf fällig ist (offene App: alle 2 Minuten, siehe sync.js)
 setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
 // App wieder geöffnet und länger nicht synchronisiert → gleich nachladen
 // eBay-Links: Seite merken und beim Zurückkommen in die App automatisch wieder schließen
@@ -3024,7 +3041,7 @@ function ebayFensterZu(grund) {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => ebayFensterZu('sichtbar'), 400); });
 window.addEventListener('focus', () => setTimeout(() => ebayFensterZu('fokus'), 400));
 window.addEventListener('pageshow', () => setTimeout(() => ebayFensterZu('pageshow'), 400));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && live() && Date.now() - (syncS().ok || 0) > 10 * 60e3) synchronisieren(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncTakt(); });
 
 // Höhe der oberen Leiste merken, damit Tabellenköpfe darunter haften bleiben
 const kopfHoeheSetzen = () => { const k = document.querySelector('header.top'); if (k) document.documentElement.style.setProperty('--kopf-h', k.offsetHeight + 'px'); };

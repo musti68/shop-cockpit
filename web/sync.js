@@ -158,6 +158,25 @@ async function jetztNachholen(ohneToast) {
   if (!rest.length && ohneToast !== true) toast('✓ Alles synchronisiert');
   if (tab === 'einstellungen') zeichnen();
 }
+// ---------- Automatischer Takt ----------
+// App offen: alle 2 Minuten. Im Hintergrund oder nach Fehlern: alle 10 Minuten (eBay erlaubt nur begrenzt viele Abrufe pro Tag).
+const SYNC_TAKT = 2 * 60e3, SYNC_TAKT_LANGSAM = 10 * 60e3;
+let syncVersucht = 0, letzteEingabe = 0;
+['input', 'keydown'].forEach(a => document.addEventListener(a, () => { letzteEingabe = Date.now(); }, { passive: true, capture: true }));
+function syncTakt() {
+  if (!live() || !navigator.onLine) return;
+  const takt = document.visibilityState !== 'visible' || syncS().fehler.daten ? SYNC_TAKT_LANGSAM : SYNC_TAKT;
+  if (Date.now() - syncVersucht >= takt && !nutzerBeschaeftigt()) synchronisieren(true);
+}
+// Wird gerade geschrieben, gesprochen oder etwas bestätigt? Dann wartet das stille Aktualisieren.
+function nutzerBeschaeftigt() {
+  const f = document.activeElement, zurueck = document.getElementById('ki-zurueck');
+  return !!document.querySelector('dialog[open], .ki-laedt') || sprache.laeuft || sprache.schreibt
+    || (!!f && f.matches('input, textarea, select') && Date.now() - letzteEingabe < 60e3)
+    || (!!zurueck && !zurueck.hidden && Date.now() - (syncS().ok || 0) < SYNC_TAKT_LANGSAM);
+}
+// Kurzfassung aller angezeigten Daten (ohne Abrufzeit) – gleich = nichts neu zu zeichnen
+function datenStand() { return JSON.stringify([{ ...S.daten, artikelInfo: { ...S.daten.artikelInfo, zeit: 0 } }, S.kosten, S.einst, S.gelesen, S.ungelesenM]); }
 // Nach einem Fehler beim Laden automatisch nochmal versuchen: nach 30 s, 2 Min., 5 Min. (danach normal alle 10 Min.)
 let syncWiederTimer = null;
 function syncWiederPlanen() {
