@@ -2340,6 +2340,7 @@ function nachrichtDetail(nid) {
       <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><div class="zeile" style="gap:6px"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div></div>
       <p class="hinweis" id="ki-diktat-status" style="margin:2px 0 6px">🎤 Sag, was du antworten willst – z. B. „Bedank dich, schreib dass es morgen rausgeht“. Claude schreibt die Nachricht daraus.</p>
       <textarea id="antwort" placeholder="Antwort schreiben, 🎤 diktieren oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || '')}</textarea>
+      <div class="zeile" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn klein ki-knopf" id="ki-verbessern">🪄 Text verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
@@ -2384,6 +2385,24 @@ function nachrichtDetail(nid) {
       toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
     } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
+  };
+  // Selbst geschriebenen Text verbessern (Inhalt bleibt) – mit einem Tipp zurück zum eigenen Text
+  document.getElementById('ki-verbessern').onclick = async ev => {
+    const k = ev.currentTarget, vorher = ta.value, zurueck = document.getElementById('ki-zurueck');
+    if (!vorher.trim()) { ta.focus(); return toast('Schreib zuerst deine Antwort – dann verbessere ich sie'); }
+    k.disabled = true; k.textContent = '🪄 Verbessert …'; ta.readOnly = true; ta.classList.add('ki-laedt');
+    try {
+      const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-6).map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
+      const neu = live() ? (await api('/api/verbessern', { text: vorher, kaeufer: n.kaeufer, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton })).text
+        : `${vorher.trim()}\n\n[Demo: Im Live-Modus steht hier dein verbesserter Text.]`;
+      // Inzwischen neu gezeichnet oder schon gesendet? Dann nichts überschreiben
+      if (!ta.isConnected) return toast('Die Nachricht wurde inzwischen neu geladen – bitte nochmal „Text verbessern“ tippen');
+      ta.value = neu; ta.dispatchEvent(new Event('input'));
+      zurueck.hidden = false;
+      zurueck.onclick = () => { ta.value = vorher; ta.dispatchEvent(new Event('input')); zurueck.hidden = true; toast('Dein Text ist wieder da'); };
+      toast('✓ Verbessert – bitte kurz prüfen');
+    } catch (err) { toast('Verbessern fehlgeschlagen: ' + err.message); }
+    finally { k.disabled = false; k.textContent = '🪄 Text verbessern'; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
   };
   document.getElementById('ki-diktat').onclick = () => sprachKnopf({ knopf: 'ki-diktat', status: 'ki-diktat-status', ruhe: '🎤 Diktieren', zweck: 'Nachricht',
     demo: 'Bedank dich und schreib, dass der Artikel morgen verschickt wird',
