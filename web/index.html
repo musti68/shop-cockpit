@@ -14,9 +14,9 @@
 <script>/* Design sofort setzen, damit nichts aufblitzt */try{var m=(JSON.parse(localStorage['shopcockpit-v1']||'{}').einst||{}).design||'auto';var h=document.documentElement,e={gold:1,smaragd:1,rose:0};if(m in e){h.classList.add('thema','thema-'+m);if(e[m])h.classList.add('dunkel')}else if(m==='dunkel'||(m==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))h.classList.add('dunkel')}catch(e){}</script>
 </head>
 <body>
-<script>/* Begrüßung beim Öffnen: einmal pro Start, nicht wenn eine Meldung direkt zu einer Seite führt. Antippen überspringt sie. */
-try{if(!sessionStorage.begruesst&&!location.search&&['','#','#uebersicht'].includes(location.hash)){var g=document.createElement('div'),d=new Date(),u=d.getHours();
-g.id='begruessung';g.innerHTML='<img src="/icon-180.png" alt=""><h1>Guten '+(u>=4&&u<11?'Morgen':u>=11&&u<18?'Tag':'Abend')+', Boss</h1><p>'+d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+'</p>';
+<script>/* Begrüßung beim Öffnen: 8–12 Uhr „Guten Morgen“, 22–4 Uhr „Guten Abend“, sonst keine. Einmal pro Start, nicht wenn eine Meldung direkt zu einer Seite führt. Antippen überspringt sie. */
+try{var d=new Date(),u=d.getHours(),t=u>=8&&u<12?'Morgen':u>=22||u<4?'Abend':'';if(t&&!sessionStorage.begruesst&&!location.search&&['','#','#uebersicht'].includes(location.hash)){var g=document.createElement('div');
+g.id='begruessung';g.innerHTML='<img src="/icon-180.png" alt=""><h1>Guten '+t+', Boss</h1><p>'+d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+'</p>';
 g.onclick=function(){g.remove()};document.body.appendChild(g);setTimeout(g.onclick,2500)}sessionStorage.begruesst=1}catch(x){}</script>
 <header class="top">
   <div class="brand"><span id="app-name">Shop-Cockpit</span> <span id="modus-badge" class="badge">Demo</span></div>
