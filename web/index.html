@@ -16,8 +16,8 @@
 <body>
 <script>/* Begrüßung beim Öffnen: 8–12 Uhr „Guten Morgen“, 22–4 Uhr „Guten Abend“, sonst keine. Einmal pro Start, nicht wenn eine Meldung direkt zu einer Seite führt. Antippen überspringt sie. */
 try{var d=new Date(),u=d.getHours(),t=u>=8&&u<12?'Morgen':u>=22||u<4?'Abend':'';if(t&&!sessionStorage.begruesst&&!location.search&&['','#','#uebersicht'].includes(location.hash)){var g=document.createElement('div');
-g.id='begruessung';g.innerHTML='<img src="/icon-180.png" alt=""><h1>Guten '+t+', Boss</h1><p>'+d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+'</p>';
-g.onclick=function(){g.remove()};document.body.appendChild(g);setTimeout(g.onclick,2500)}sessionStorage.begruesst=1}catch(x){}</script>
+g.id='begruessung';g.innerHTML='<img src="/shop-logo.png" alt=""><h1>Guten '+t+', Boss</h1><p>'+d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'})+'</p><strong>Enba-store</strong>';
+g.onclick=function(){g.remove()};document.body.appendChild(g);setTimeout(g.onclick,2900)}sessionStorage.begruesst=1}catch(x){}</script>
 <header class="top">
   <div class="brand"><span id="app-name">Shop-Cockpit</span> <span id="modus-badge" class="badge">Demo</span></div>
   <script>/* eigenen App-Namen sofort zeigen */try{var n=(JSON.parse(localStorage['shopcockpit-v1']||'{}').einst||{}).appName;if(n)document.getElementById('app-name').textContent=n}catch(x){}</script>
