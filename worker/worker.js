@@ -374,6 +374,17 @@ export default {
         return json({ ok: true, titel });
       }
 
+      // --- Laufendes Angebot bearbeiten (Bestand → Bearbeiten) bzw. beenden; beides erst nach Bestätigung in der App ---
+      if (['/api/bearbeiten-laden', '/api/bearbeiten', '/api/beenden'].includes(url.pathname) && req.method === 'POST') {
+        const b = await req.json(), itemId = String(b.itemId || '');
+        if (!/^\d+$/.test(itemId)) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
+        const token = await zugang(env);
+        if (url.pathname === '/api/bearbeiten-laden') return json(await angebotLaden(token, itemId));
+        if (url.pathname === '/api/bearbeiten') return json(await angebotAendern(token, itemId, b));
+        await trading(token, 'EndFixedPriceItem', `<ItemID>${itemId}</ItemID><EndingReason>NotAvailable</EndingReason>`);
+        return json({ ok: true });
+      }
+
       // --- Artikel einstellen ---
       if (url.pathname === '/api/angebot-entwurf' && req.method === 'POST') {
         const b = await req.json();
@@ -901,6 +912,66 @@ async function artikelVorlage(token, itemId, mitFotos) {
   };
 }
 
+// ---------- Laufendes Angebot bearbeiten ----------
+const holeAngebot = async (token, itemId) => teil(await trading(token, 'GetItem', `<ItemID>${itemId}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics><IncludeVariations>true</IncludeVariations>`), 'Item');
+const nameWerte = t => alle(t, 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), werte: alle(n, 'Value').map(entx) })).filter(m => m.name && m.werte.length);
+const nameWertXml = (name, werte) => `<NameValueList><Name>${x(name)}</Name>${werte.map(w => `<Value>${x(w)}</Value>`).join('')}</NameValueList>`;
+// eBay meldet Quantity inkl. verkaufter Stücke, will beim Ändern aber nur die verfügbaren
+const verfuegbar = t => Math.max(0, Number(wert(t, 'Quantity') || 0) - Number(wert(teil(t, 'SellingStatus'), 'QuantitySold') || 0));
+function angebotVarianten(item) {
+  const v = teil(item, 'Variations');
+  return { namen: nameWerte(teil(v, 'VariationSpecificsSet')), liste: alle(v, 'Variation').map(t => ({ werte: nameWerte(teil(t, 'VariationSpecifics')).map(m => ({ name: m.name, wert: m.werte[0] })),
+    preis: Number(wert(t, 'StartPrice') || 0), menge: verfuegbar(t), sku: entx(wert(t, 'SKU')), kennung: teil(t, 'VariationProductListingDetails') })) };
+}
+async function angebotLaden(token, itemId) {
+  const item = await holeAngebot(token, itemId), v = angebotVarianten(item), ohne = item.replace(/<Variations>[\s\S]*<\/Variations>/, '');
+  return { titel: entx(wert(ohne, 'Title')), beschreibung: entx(teil(ohne, 'Description')), preis: Number(wert(ohne, 'StartPrice') || 0), menge: verfuegbar(ohne),
+    merkmale: nameWerte(teil(ohne, 'ItemSpecifics')), bilder: alle(teil(ohne, 'PictureDetails'), 'PictureURL').map(entx),
+    varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
+}
+// Schickt nur die geänderten Teile. b: titel, beschreibung, preis, menge, bilder, merkmale, varianten { geaendert, neu, weg }
+async function angebotAendern(token, itemId, b) {
+  const preisOk = p => { p = Math.round(Number(p) * 100) / 100; if (!(p >= 0.99 && p <= 100000)) throw new Error('Bitte einen Preis ab 0,99 € angeben'); return `<StartPrice currencyID="EUR">${p.toFixed(2)}</StartPrice>`; };
+  const mengeOk = m => { if (!Number.isInteger(m) || m < 0 || m > 100000) throw new Error('Ungültige Stückzahl'); return `<Quantity>${m}</Quantity>`; };
+  let t = '';
+  if (b.titel !== undefined) { const s = String(b.titel).trim(); if (s.length < 5 || s.length > 80) throw new Error('Der Titel braucht 5 bis 80 Zeichen'); t += `<Title>${x(s)}</Title>`; }
+  if (b.beschreibung !== undefined) { if (!String(b.beschreibung).trim()) throw new Error('Die Beschreibung ist leer'); t += `<Description>${x(b.beschreibung)}</Description>`; }
+  if (b.preis !== undefined) t += preisOk(b.preis);
+  if (b.menge !== undefined) t += mengeOk(b.menge);
+  if (b.bilder !== undefined) {
+    if (!Array.isArray(b.bilder) || !b.bilder.length || b.bilder.length > 24 || b.bilder.some(u => !/^https?:\/\//.test(String(u)))) throw new Error('Bitte 1 bis 24 Fotos angeben');
+    t += `<PictureDetails>${b.bilder.map(u => `<PictureURL>${x(u)}</PictureURL>`).join('')}</PictureDetails>`;
+  }
+  if (b.merkmale !== undefined) {
+    if (!Array.isArray(b.merkmale)) throw new Error('Ungültige Merkmale');
+    t += `<ItemSpecifics>${b.merkmale.map(m => nameWertXml(m.name, m.werte)).join('')}</ItemSpecifics>`;
+  }
+  if (b.varianten) {
+    // Stand frisch von eBay: so bleiben Art.-Nr., EAN und zwischendurch verkaufte Stücke richtig
+    const v = angebotVarianten(await holeAngebot(token, itemId)), s = z => JSON.stringify(v.namen.map(n => (z.werte.find(w => w.name === n.name) || {}).wert ?? ''));
+    if (!v.liste.length) throw new Error('eBay erlaubt keine Varianten in einem Angebot, das ohne Varianten eingestellt wurde');
+    const da = new Map(v.liste.map(z => [s(z), z])), { geaendert = [], neu = [], weg = [] } = b.varianten;
+    const finde = z => { const o = da.get(s(z)); if (!o) throw new Error('Variante nicht gefunden: ' + z.werte.map(w => w.wert).join(' / ') + ' – bitte den Artikel neu öffnen'); return o; };
+    const xml = (z, loeschen) => `<Variation>${loeschen ? '<Delete>true</Delete>' : ''}${z.sku ? `<SKU>${x(z.sku)}</SKU>` : ''}${preisOk(z.preis)}${mengeOk(z.menge)}${z.kennung ? `<VariationProductListingDetails>${z.kennung}</VariationProductListingDetails>` : ''}<VariationSpecifics>${z.werte.map(w => nameWertXml(w.name, [w.wert])).join('')}</VariationSpecifics></Variation>`;
+    let teile = geaendert.map(z => { const o = finde(z); return xml({ ...o, preis: z.preis ?? o.preis, menge: z.menge ?? o.menge }); }).join('') + weg.map(z => xml(finde(z), true)).join('');
+    for (const z of neu) {
+      if (z.werte.length !== v.namen.length || z.werte.some(w => !w.wert) || da.has(s(z))) throw new Error('Neue Variante ist unvollständig oder schon vorhanden');
+      teile += xml({ ...z, kennung: '' });
+    }
+    // Auswahllisten für Käufer nur neu setzen, wenn Werte dazukommen oder wegfallen
+    let set = '';
+    if (neu.length || weg.length) {
+      const fort = new Set(weg.map(s)), rest = [...v.liste.filter(z => !fort.has(s(z))), ...neu];
+      if (!rest.length) throw new Error('Mindestens eine Variante muss bleiben');
+      set = `<VariationSpecificsSet>${v.namen.map(n => { const w = new Set(rest.map(z => z.werte.find(y => y.name === n.name)?.wert)); return nameWertXml(n.name, [...new Set([...n.werte.filter(y => w.has(y)), ...w])]); }).join('')}</VariationSpecificsSet>`;
+    }
+    t += `<Variations>${set}${teile}</Variations>`;
+  }
+  if (!t) throw new Error('Keine Änderung');
+  const xml = await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${itemId}</ItemID>${t}</Item>`);
+  return { ok: true, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
+}
+
 // Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),
 // Varianten ohne Art.-Nr. über ReviseFixedPriceItem (Variante über ihre Merkmale erkannt, Stückzahl bleibt gleich)
 async function preisAendern(token, b) {
@@ -914,7 +985,7 @@ async function preisAendern(token, b) {
     await trading(token, 'ReviseInventoryStatus', `<InventoryStatus><ItemID>${x(itemId)}</ItemID>${geld(preis)}</InventoryStatus>`);
     return { ok: true, geaendert: 1 };
   }
-  const liste = b.varianten.slice(0, 250).map(v => ({ sku: String(v.sku || '').trim(), preis: Math.round(Number(v.preis) * 100) / 100, menge: Math.floor(Number(v.menge)),
+  const liste = b.varianten.slice(0, 250).map(v => ({ sku: String(v.sku || '').trim(), preis: Math.round(Number(v.preis) * 100) / 100, menge: Math.floor(Number(v.bestand ?? v.menge)), // verfügbar, ohne die schon verkauften
     werte: (Array.isArray(v.werte) ? v.werte : []).map(w => ({ name: String(w.name || ''), wert: String(w.wert || '') })).filter(w => w.name && w.wert) }));
   if (liste.some(v => !ok(v.preis))) throw new Error('Bitte bei jeder Variante einen Preis ab 0,99 € angeben');
   const mitSku = liste.filter(v => v.sku), ohneSku = liste.filter(v => !v.sku);

@@ -134,7 +134,7 @@ async function datenLaden(still) {
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen();
     if (still !== true) { zeichnen(); toast('Daten aktualisiert'); }
     // Im Hintergrund nur neu zeichnen, wenn sich etwas geändert hat – und nie mitten in einem Formular
-    else if (['anbieten', 'einstellungen'].includes(tab)) zaehlerSetzen();
+    else if (['anbieten', 'einstellungen'].includes(tab) || (tab === 'bestand' && offenesDetail)) zaehlerSetzen();
     else if (datenStand() !== vorher) zeichnen();
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
@@ -996,14 +996,16 @@ function bestandDetail() {
 }
 
 // Eingestellten Artikel als Vorlage: neues Angebot mit Titel, Beschreibung, Kategorie, Merkmalen, Preis, Varianten (und Fotos)
-async function alsVorlage(aid) {
+// umbau = true: aus einem Angebot ohne Varianten ein neues mit Varianten machen (das alte wird danach auf Wunsch beendet)
+async function alsVorlage(aid, umbau) {
   const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
   const offen = S.angebot && (S.angebot.titel || angebotBilder.length);
-  dialog(`<h3>📋 Als Vorlage nehmen</h3><p class="hinweis" style="margin-top:0">${esc(a.titel)}</p>
-    <p>Ein <b>neues Angebot</b> wird mit Titel, Beschreibung, Kategorie, Merkmalen, Preis und Varianten vorbereitet. Du änderst nur, was anders ist. Bei eBay wird erst etwas eingestellt, wenn du es bestätigst.</p>
+  dialog(`<h3>${umbau ? '🎨 Auf Varianten umstellen' : '📋 Als Vorlage nehmen'}</h3><p class="hinweis" style="margin-top:0">${esc(a.titel)}</p>
+    ${umbau ? `<p>1. Die App bereitet ein <b>neues Angebot</b> mit allen Angaben vor.<br>2. Du trägst die Varianten ein, z. B. Farben, und stellst es ein.<br>3. Danach fragt die App, ob das alte Angebot beendet werden soll.</p>
+    <p class="hinweis">Das neue Angebot startet bei eBay ohne die bisherigen Verkaufszahlen und Beobachter.${bearb && bearb.id === aid && bearb.neu && bearbAenderungen().text.length ? ' Deine nicht gespeicherten Änderungen werden nicht übernommen.' : ''}</p>` : `<p>Ein <b>neues Angebot</b> wird mit Titel, Beschreibung, Kategorie, Merkmalen, Preis und Varianten vorbereitet. Du änderst nur, was anders ist. Bei eBay wird erst etwas eingestellt, wenn du es bestätigst.</p>`}
     <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" name="fotos" checked style="width:auto"> Fotos mitnehmen</label>
     ${offen ? '<p class="hinweis" style="color:var(--rot)">Achtung: Dein angefangenes Angebot wird dabei ersetzt.</p>' : ''}
-    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Vorlage laden</button></div>`,
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">${umbau ? 'Weiter' : 'Vorlage laden'}</button></div>`,
   async f => {
     toast('Lade Artikel von eBay …');
     let v;
@@ -1019,11 +1021,13 @@ async function alsVorlage(aid) {
       A.varianten = { an: true, namen: [v.varNamen[0], v.varNamen[1] || ''], liste, fotos: {} };
       A.varianten.werte = [0, 1].map(i => [...new Set(liste.map(z => String(i ? z.w1 : z.w0).trim()).filter(Boolean))]);
     }
+    if (umbau) { A.ersetzt = { id: a.id, titel: a.titel }; A.varianten = { an: true, namen: ['Farbe', ''], werte: [[], []], fotos: {}, liste: [] }; }
     S.angebot = A; autoStand = null;
     angebotBilder = (v.fotos || []).map(b => ({ b64: b.b64, typ: b.typ, vorschau: `data:${b.typ};base64,${b.b64}`, ebayUrl: null }));
     speichern(); bilderMerken();
     offenesDetail = null; tab = 'anbieten'; zeichnen(); window.scrollTo(0, 0);
     if (A.kategorie) merkmaleLaden().then(() => { if (tab === 'anbieten') anbieten(); }).catch(() => {});
+    if (umbau) { document.querySelector('.vari-box')?.scrollIntoView({ block: 'center' }); return toast('Jetzt die Varianten eintragen, z. B. Schwarz, Weiß'); }
     toast(`Vorlage geladen${v.fotos?.length ? ` mit ${v.fotos.length} Foto${v.fotos.length === 1 ? '' : 's'}` : ''} – bitte anpassen`);
   });
 }
@@ -1266,12 +1270,13 @@ async function artikelDetails(aid) {
     </div>
     <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       ${live() ? '<button type="button" class="btn klein" id="ad-preis">💶 Preis</button><button type="button" class="btn klein ghost" id="ad-bestand">📦 Bestand</button>' : ''}
+      <button type="button" class="btn klein ghost" id="ad-bearb">🛠 Bearbeiten</button>
       <button type="button" class="btn klein ghost" id="ad-vorlage">📋 Als Vorlage</button>
       ${live() ? `<a class="btn klein ghost" href="https://www.ebay.de/itm/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
       <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
   const zu = () => document.getElementById('dialog').close();
   const knopf = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { zu(); setTimeout(f, 50); }; };
-  knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id));
+  knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id)); knopf('ad-bearb', () => bearbeitenOeffnen(a.id));
   document.querySelectorAll('[data-advk]').forEach(b => b.onclick = () => { zu(); setTimeout(() => verkaufDetails(b.dataset.advk), 50); });
   // Varianten (nur live, von eBay nachladen)
   if (live()) {
@@ -1316,6 +1321,7 @@ function lagerUebersicht(art) {
 }
 
 function bestand() {
+  if (offenesDetail) return bearbeitenSeite();
   const alleArtikel = bestandSortiert();
   const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
   const aktiv = f => bestandFilter === f ? ' gewaehlt' : '';
@@ -1358,13 +1364,14 @@ function bestand() {
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
         ${variantenChips(a)}
-        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel ändern</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
+        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button><button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel ändern</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
   $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
   $inhalt.querySelectorAll('[data-titel]').forEach(b => b.onclick = () => titelAendern(b.dataset.titel));
+  $inhalt.querySelectorAll('[data-bearb]').forEach(b => b.onclick = () => bearbeitenOeffnen(b.dataset.bearb));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
   document.getElementById('k-lager').onclick = () => lagerUebersicht('stueck');
@@ -1555,6 +1562,7 @@ function anbieten() {
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Artikel anbieten</h2><button class="btn ghost klein" id="a-neu">Neu anfangen</button></div>
     <p class="hinweis">Fotos + Stichworte → Claude schreibt den Text. Online geht's erst nach deiner Bestätigung.</p>
+    ${A.ersetzt ? `<div class="karte"><b>🎨 Umstellung auf Varianten</b><p class="hinweis" style="margin:4px 0 0">Ersetzt „${esc(A.ersetzt.titel)}“. Trag bei 2. die Varianten ein und stell das Angebot ein. Das alte läuft weiter, bis du es beendest.</p></div>` : ''}
 
     <div class="karte"><h3>1. Fotos</h3>
       <div class="fotos">${angebotBilder.map((b, i) => `<div class="foto"><img src="${b.vorschau}" alt=""><button data-foto-weg="${i}" title="Entfernen">✕</button>${i === 0 ? '<div class="erstes">Hauptfoto</div>' : b.ki ? `<div class="erstes" style="background:rgba(124,58,237,.85)">${imWerbebild(b) ? '🤖 im Werbebild' : '🤖 KI'}</div>` : b.serie ? '<div class="erstes" style="background:rgba(22,163,74,.85)">✨ Werbebild</div>' : ''}</div>`).join('')}
@@ -2205,7 +2213,9 @@ async function angebotAbschicken(wirklich) {
         ${r.link ? `<p>Einstellgebühr laut eBay: <b>${euro(r.einstellgebuehr || 0)}</b>${gebuehrAufteilung(r)}${r.einstellgebuehr ? '' : ' ✓ kostenlos'}</p>` : ''}
         ${r.mengenrabatt === 'ok' ? '<p>✓ Mengenrabatt ist angelegt.</p>' : ''}
         ${(r.hinweise || []).length ? `<p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p>` : ''}
-        <div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
+        ${A.ersetzt ? `<p><b>Das alte Angebot läuft noch.</b> Damit du nicht doppelt verkaufst, beende es am besten gleich.</p>
+        <div class="zeile rechts"><button class="btn ghost" value="nein">Später</button><button class="btn" value="ja">Altes beenden …</button></div>`
+        : '<div class="zeile rechts"><button class="btn" value="ok">OK</button></div>'}`, () => angebotBeenden(A.ersetzt.id, A.ersetzt.titel));
       if (live()) synchronisieren(); anbieten();
     } else { A.geprueft = { einstellgebuehr: r.einstellgebuehr || 0, gebuehren: r.gebuehren || [], hinweise: r.hinweise || [] }; speichern(); anbieten(); toast('Geprüft ✓'); }
   } catch (e) {

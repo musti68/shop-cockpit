@@ -1059,4 +1059,9 @@ html.dunkel .rg-status.rot{color:#ff8f88}html.dunkel .rg-status.blau{color:#8fb0
 .kacheln.start-wischen{scroll-padding:0 16px}
 .kacheln.start-wischen>.kachel{flex-basis:39%;min-width:138px}
 .kacheln.start-wischen button.kachel .lbl:first-child{padding-right:14px}
+/* Artikel bearbeiten (Bestand) */
+.be-vari{padding:10px 0;border-bottom:1px solid var(--linie,rgba(127,127,127,.25))}.be-vari b{overflow-wrap:anywhere}.be-vari .raster2{margin-top:6px;grid-template-columns:1fr 1fr}.be-vari.weg b{text-decoration:line-through;opacity:.6}
+.be-beschr{width:100%;height:380px;border:1px solid var(--linie,rgba(127,127,127,.25));border-radius:12px;background:#fff}
+.be-liste{margin:6px 0;padding-left:20px;text-align:left;overflow-wrap:anywhere}
+.foto button.be-vor{right:auto;left:4px}
 .kacheln.ek-kacheln{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ek-kacheln .kachel{padding:12px 10px 12px 13px}.ek-kacheln button.kachel::after{display:none}
