@@ -436,13 +436,17 @@ function schwachSeite() {
   $inhalt.querySelectorAll('[data-lhangebot]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.lhangebot));
   $inhalt.querySelectorAll('[data-lhvorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.lhvorlage));
 }
+// KI schlägt einen besseren Titel vor (Ladenhüter und „Titel ändern“ im Bestand)
+async function titelKi(a) {
+  return live() ? api('/api/titel', { titel: a.titel, preis: a.preis, aufrufe: a.aufrufe, beobachter: a.beobachter, tage: a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null })
+    : { titel: (a.titel + ' neu OVP').slice(0, 80), tipp: 'Demo: Im Live-Modus schlägt die KI hier einen besseren Titel vor.' };
+}
 async function titelVorschlag(aid, knopf) {
   const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
   knopf.disabled = true; knopf.textContent = '✨ …';
   let e;
   try {
-    e = live() ? await api('/api/titel', { titel: a.titel, preis: a.preis, aufrufe: a.aufrufe, beobachter: a.beobachter, tage: a.seit ? Math.floor((Date.now() - new Date(a.seit)) / 864e5) : null })
-      : { titel: a.titel + ' neu OVP schnell lieferbar', tipp: 'Demo: Im Live-Modus schlägt die KI hier einen besseren Titel vor.' };
+    e = await titelKi(a);
   } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); knopf.disabled = false; knopf.textContent = '✨ Titel'; return; }
   knopf.disabled = false; knopf.textContent = '✨ Titel';
   dialog(`<h3>Neuer Titel</h3><p class="hinweis" style="margin-top:0">Bisher: ${esc(a.titel)}</p>

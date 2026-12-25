@@ -1082,6 +1082,37 @@ function artikelAbrufInfo() {
   if (i.unvollstaendig) return `<div class="abruf-info warn">⚠️ <b>Nicht alle Angebote geladen:</b> ${i.geladen} von ${i.gesamt}. ${esc(i.fehler || '')} Bestand und Warnungen können unvollständig sein.${wann}</div>`;
   return `<div class="abruf-info">✓ Alle ${i.geladen} aktiven Angebote von eBay geladen${wann}</div>`;
 }
+// Titel eines eingestellten Angebots ändern – geändert wird erst nach „Bei eBay speichern“. entwurf: Text nach einem Fehler wieder anbieten
+function titelAendern(aid, entwurf) {
+  const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
+  dialog(`<h3>Titel ändern</h3><p class="hinweis" style="margin-top:0">Bisher: ${esc(a.titel)}</p>
+    <label>Neuer Titel</label><textarea name="titel" id="t-neu" maxlength="80" required style="min-height:76px">${esc(entwurf ?? a.titel)}</textarea>
+    <div class="zeile" style="justify-content:space-between;margin-top:6px"><button type="button" class="btn klein ki-knopf" id="t-ki">✨ KI-Vorschlag</button><span class="hinweis" id="t-zahl"></span></div>
+    <p class="hinweis" id="t-tipp"></p>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">${live() ? 'Bei eBay speichern' : 'Speichern'}</button></div>`,
+  async f => {
+    const neu = String(f.titel || '').replace(/\s+/g, ' ').trim();
+    if (neu === a.titel) return toast('Keine Änderung');
+    if (neu.length < 5) { titelAendern(aid, neu); return toast('Der Titel ist zu kurz (mindestens 5 Zeichen)'); }
+    try {
+      if (live()) { toast('Ändere Titel bei eBay …'); await api('/api/titel-aendern', { itemId: a.id, titel: neu }); }
+      const jetzt = S.daten.artikel.find(x => x.id === aid); if (jetzt) jetzt.titel = neu; // Liste kann inzwischen neu geladen sein
+      speichern(); if (tab === 'bestand') bestand();
+      toast(live() ? '✓ Titel bei eBay geändert' : '✓ Titel geändert (Demo)');
+    } catch (e) { toast('Nicht geändert: ' + e.message); if (!document.getElementById('dialog').open) titelAendern(aid, neu); }
+  });
+  const ta = document.getElementById('t-neu'), ki = document.getElementById('t-ki'); if (!ta) return;
+  const zaehlen = () => { document.getElementById('t-zahl').textContent = `${ta.value.length} / 80 Zeichen`; };
+  ta.oninput = zaehlen; zaehlen();
+  ki.onclick = async () => {
+    ki.disabled = true; ki.textContent = '✨ Überlegt …';
+    try {
+      const e = await titelKi(a); if (!ta.isConnected) return;
+      ta.value = e.titel; zaehlen(); document.getElementById('t-tipp').textContent = e.tipp || '';
+    } catch (e) { toast('KI-Vorschlag fehlgeschlagen: ' + e.message); }
+    ki.disabled = false; ki.textContent = '✨ KI-Vorschlag';
+  };
+}
 // Preis eines eingestellten Angebots ändern – bei Varianten je Variante; geändert wird erst nach „Bei eBay speichern“
 async function preisAendern(aid, vorschlag, danach) {
   const a = S.daten.artikel.find(x => x.id === aid);
@@ -1327,12 +1358,13 @@ function bestand() {
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
         ${variantenChips(a)}
-        <div class="zeile" style="gap:6px;margin-top:8px">${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
+        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel ändern</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
   $inhalt.querySelectorAll('[data-preis]').forEach(b => b.onclick = () => preisAendern(b.dataset.preis));
+  $inhalt.querySelectorAll('[data-titel]').forEach(b => b.onclick = () => titelAendern(b.dataset.titel));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
   document.getElementById('k-lager').onclick = () => lagerUebersicht('stueck');
