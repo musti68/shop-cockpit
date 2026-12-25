@@ -13,7 +13,8 @@ binding = "SPEICHER"
 id = "d8800ca5decb4feba70d0d405037a035"
 
 [triggers]
-crons = ["*/5 * * * *"]
+# Alle 2 Minuten. Nicht kürzer: jede Prüfung braucht 4 Abrufe der begrenzten eBay-Schnittstelle (Trading API)
+crons = ["*/2 * * * *"]
 
 [observability]
 enabled = true

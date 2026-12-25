@@ -480,7 +480,7 @@ export default {
     }
   },
 
-  // Läuft automatisch alle 10 Minuten (Cron-Trigger im Cloudflare-Dashboard).
+  // Läuft automatisch alle 2 Minuten (Cron-Trigger in wrangler.toml), auch wenn die App geschlossen ist.
   async scheduled(event, env, ctx) {
     // Bewertungs-Bitten (1× am Tag) und die normale Prüfung laufen unabhängig voneinander:
     // Fehler im einen Teil halten den anderen nicht auf, und keiner beendet den Lauf vorzeitig.
@@ -564,6 +564,8 @@ async function pruefen(env, quelle = 'zeitplan') {
   // Protokoll der letzten Läufe (zur Fehlersuche) – nur bei Besonderem oder höchstens 1× pro Stunde speichern
   const log = await env.SPEICHER.get('pruefen:log', 'json') || [];
   const wichtig = eintrag.fehler || eintrag.meldungen || eintrag.ki || eintrag.bewertung || quelle !== 'zeitplan';
+  // Derselbe Fehler immer wieder → höchstens alle 10 Minuten speichern (KV-Schreibgrenze)
+  if (eintrag.fehler && log[0]?.fehler === eintrag.fehler && Date.now() - Date.parse(log[0].zeit) < 6e5) return;
   if (wichtig || !log[0] || Date.now() - Date.parse(log[0].zeit) > 36e5)
     await env.SPEICHER.put('pruefen:log', JSON.stringify([eintrag, ...log].slice(0, 40)));
 }
@@ -597,7 +599,7 @@ async function pruefenKern(env, eintrag) {
   if (standText(neu) !== gespeichert) { await env.SPEICHER.put('push:stand', JSON.stringify(neu)); gespeichert = standText(neu); }
 
   // Schritt 2 (langsamer): Nachrichten und Preisvorschläge
-  const nachrichten = ebayMeldungenZuordnen(await holeNachrichten(token, env), verkaeufe);
+  const nachrichten = ebayMeldungenZuordnen(await holeNachrichten(token, env, { bekannt: new Set(alt?.nachrichten || []) }), verkaeufe);
   neu.nachrichten = nachrichten.map(n => n.id);
   if (alt && (alt.v || 0) < 3) alt.nachrichten = [...alt.nachrichten, ...nachrichten.filter(n => n.postfach).map(n => n.id)];
   if (alt) {
@@ -1116,8 +1118,9 @@ function mitFinanzen(verkaeufe, fin) {
 
 // ---------- Nachrichten (Trading API) ----------
 // Nachrichten = Artikelfragen (GetMemberMessages) + eBay-Posteingang (GetMyMessages, z. B. Nachrichten nach dem Kauf).
-async function holeNachrichten(token, env) {
-  const [fragen, pf, angebote] = await Promise.all([holeArtikelfragen(token), holePostfach(token, env).catch(() => ({ liste: [], mids: {}, gesendet: [] })),
+// opts.bekannt (Hintergrundprüfung): sparsam – ohne „Gesendet“-Ordner, Texte nur für noch nicht bekannte Nachrichten
+async function holeNachrichten(token, env, opts = {}) {
+  const [fragen, pf, angebote] = await Promise.all([holeArtikelfragen(token), holePostfach(token, env, opts).catch(() => ({ liste: [], mids: {}, gesendet: [] })),
     holePreisvorschlaege(token).then(l => angeboteMitVerlauf(token, env, l)).then(l => gegenAnhaengen(env, l)).catch(() => [])]);
   const ids = new Set(fragen.map(n => n.id));
   // Artikelfragen liegen auch im eBay-Postfach: dort-ID (zum Gelesen-Markieren) und Gelesen-Status übernehmen
@@ -1224,12 +1227,12 @@ async function angeboteMitVerlauf(token, env, aktuell) {
 
 // Wichtige eBay-Meldungen, die trotzdem angezeigt werden
 const WICHTIG = /r(ü|ue)ckgabe|r(ü|ue)cksendung|fall nr|widerruf|nicht erhalten|erstattung|zahlungsstreit|konflikt/i;
-async function holePostfach(token, env) {
+async function holePostfach(token, env, { bekannt } = {}) {
   const jetzt = new Date(), ab = new Date(Date.now() - 30 * 864e5);
   const zeitraum = `<StartTime>${ab.toISOString()}</StartTime><EndTime>${jetzt.toISOString()}</EndTime><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>1</PageNumber></Pagination>`;
   const [kopf, kopfGesendet] = await Promise.all([
     trading(token, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>0</FolderID>${zeitraum}`),
-    trading(token, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>1</FolderID>${zeitraum}`).catch(() => ''),
+    bekannt ? '' : trading(token, 'GetMyMessages', `<DetailLevel>ReturnHeaders</DetailLevel><FolderID>1</FolderID>${zeitraum}`).catch(() => ''),
   ]);
   const roh = alle(teil(kopf, 'Messages'), 'Message').map(m => ({
     mid: wert(m, 'MessageID'), ext: wert(m, 'ExternalMessageID'), absender: entx(wert(m, 'Sender')), betreff: entx(wert(m, 'Subject')),
@@ -1244,7 +1247,7 @@ async function holePostfach(token, env) {
   const gesendetRoh = alle(teil(kopfGesendet, 'Messages'), 'Message').map(m => ({
     mid: wert(m, 'MessageID'), an: entx(wert(m, 'SendToName') || wert(m, 'RecipientUserID')), datum: wert(m, 'ReceiveDate'), artikelId: wert(m, 'ItemID'),
   })).filter(m => m.mid && m.an).sort((a, b) => b.datum.localeCompare(a.datum)).slice(0, 40);
-  const texte = await nachrichtenTexte(token, env, [...liste.map(m => m.mid), ...gesendetRoh.map(m => m.mid)]);
+  const texte = await nachrichtenTexte(token, env, [...liste.filter(m => !bekannt?.has(m.ext || m.mid)).map(m => m.mid), ...gesendetRoh.map(m => m.mid)]);
   return {
     mids,
     gesendet: gesendetRoh.filter(m => texte[m.mid]).map(m => ({ ...m, text: nurNeuerText(texte[m.mid]).slice(0, 1500) })),
