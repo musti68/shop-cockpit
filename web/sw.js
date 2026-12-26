@@ -4,8 +4,8 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('push', e => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { titel: 'Shop-Cockpit', text: e.data ? e.data.text() : '' }; }
-  e.waitUntil(self.registration.showNotification(d.titel || 'Shop-Cockpit', {
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { titel: 'Enba Store', text: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.titel || 'Enba Store', {
     body: d.text || '', icon: '/icon-512.png', badge: '/icon-180.png', tag: d.tag, data: { ziel: d.ziel || '/' },
   }));
 });

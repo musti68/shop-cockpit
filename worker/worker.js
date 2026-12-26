@@ -221,7 +221,7 @@ export default {
       if (url.pathname === '/api/push-test' && req.method === 'POST') {
         const abos = await env.SPEICHER.get('push:abos', 'json') || [];
         const status = [];
-        for (const abo of abos) status.push([new URL(abo.endpoint).host, await pushSenden(env, abo, { titel: '✅ Test-Meldung', text: 'Meldungen vom Shop-Cockpit funktionieren.', tag: 'test' }).catch(e => 'Fehler: ' + e.message)]);
+        for (const abo of abos) status.push([new URL(abo.endpoint).host, await pushSenden(env, abo, { titel: '✅ Test-Meldung', text: 'Meldungen vom Enba Store funktionieren.', tag: 'test' }).catch(e => 'Fehler: ' + e.message)]);
         return json({ ok: true, geraete: abos.length, gesendet: status.filter(s => s[1] >= 200 && s[1] < 300).length, status });
       }
       // Sicherung der App-Einstellungen (ohne Schlüssel) – für neues Handy oder nach dem Löschen der App

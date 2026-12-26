@@ -196,7 +196,7 @@ async function steuerPdf(zeilen, summe) {
     for (let i = 1; i <= n; i++) {
       doc.setPage(i); const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
       doc.setFontSize(8); doc.setTextColor(...f.grau); doc.setFont('helvetica', 'normal');
-      doc.text('Shop-Cockpit · ' + pdfText(zr), rand, h - 7); doc.text(`Seite ${i} von ${n}`, w - rand, h - 7, { align: 'right' });
+      doc.text('Enba Store · ' + pdfText(zr), rand, h - 7); doc.text(`Seite ${i} von ${n}`, w - rand, h - 7, { align: 'right' });
     }
     const name = `eBay-${steuerZeitraum === 'jahr' ? heute().getFullYear() : steuerZeitraum}.pdf`;
     await dateiTeilen(name, doc.output('arraybuffer'), 'application/pdf');

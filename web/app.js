@@ -2622,7 +2622,7 @@ function designAnwenden() {
 dunkelAbfrage?.addEventListener?.('change', () => designAnwenden());
 
 // Eigener Name oben in der Leiste (und als Name beim „Zum Home-Bildschirm“-Hinzufügen)
-const STANDARD_NAME = 'Shop-Cockpit';
+const STANDARD_NAME = 'Enba Store';
 function appNameAnwenden() {
   const n = (S.einst.appName || '').trim() || STANDARD_NAME;
   const el = document.getElementById('app-name'); if (el) el.textContent = n;
@@ -3009,7 +3009,7 @@ const istHomeApp = () => window.matchMedia('(display-mode: standalone)').matches
 const pushMoeglich = () => 'serviceWorker' in navigator && 'PushManager' in window && aufWorker() && !!S.einst.appSchluessel;
 
 async function pushAktivieren() {
-  if (await Notification.requestPermission() !== 'granted') throw new Error('Meldungen wurden nicht erlaubt (iPhone: Einstellungen → Mitteilungen → Shop-Cockpit)');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Meldungen wurden nicht erlaubt (iPhone: Einstellungen → Mitteilungen → Enba Store)');
   const reg = await navigator.serviceWorker.register('/sw.js');
   await navigator.serviceWorker.ready;
   const { schluessel } = await api('/api/push-schluessel');
