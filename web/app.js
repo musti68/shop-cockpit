@@ -2344,7 +2344,7 @@ function hl(text, w) {
   for (let i = 0; i < text.length; i++) { if (an[i] && !offen) { aus += '<mark>'; offen = true; } if (!an[i] && offen) { aus += '</mark>'; offen = false; } aus += esc(text[i]); }
   return aus + (offen ? '</mark>' : '');
 }
-let nSuche = '', nFilter = 'alle';
+let nSuche = '', nFilter = 'alle', nAlle = false; // nAlle: false = nur die drei neuesten Chats zeigen
 function chatSuchtext(c) {
   if (c._such) return c._such;
   const k = kundeSchl(c.neueste), teile = [c.neueste.kaeufer];
@@ -2398,10 +2398,15 @@ function nachrichten() {
       const v = alleVerkaeufe().find(v => kundeSchl(v) === kundeSchl(c.neueste) && w.some(x => normal([v.titel, v.bestellnr, v.artikelNr].join(' ')).includes(x)));
       c.treffer = v ? `Kauf: ${hl(v.titel, w)}${v.bestellnr && w.some(x => normal(v.bestellnr).includes(x)) ? ' · ' + hl(v.bestellnr, w) : ''}` : 'passt zu einem Artikel in diesem Chat';
     }
+    // Ohne Suche und Filter erst nur die drei neuesten, der Rest kommt auf Knopfdruck
+    const kurz = !w.length && nFilter === 'alle' && treffer.length > 3, sicht = kurz && !nAlle ? treffer.slice(0, 3) : treffer;
+    const restNeu = treffer.slice(3).filter(c => c.ungelesen).length;
     const box = document.getElementById('n-liste');
-    box.innerHTML = `${l.some(ungelesen) && !w.length && nFilter === 'alle' ? '<div class="zeile rechts" style="margin-bottom:8px"><button class="btn ghost klein" id="alle-gelesen">Alle als gelesen</button></div>' : ''}
+    box.innerHTML = `${(() => { const gelesenK = l.some(ungelesen) && !w.length && nFilter === 'alle'; return kurz || gelesenK ? `<div class="zeile" style="justify-content:space-between;gap:8px;margin-bottom:8px">
+        ${kurz ? `<button type="button" class="btn ghost klein" id="n-mehr">${nAlle ? 'Weniger anzeigen' : `Alle ${treffer.length} Chats${restNeu ? ` · ${restNeu} neu` : ''}`}</button>` : ''}
+        ${gelesenK ? '<button class="btn ghost klein" id="alle-gelesen" style="margin-left:auto">Alle als gelesen</button>' : ''}</div>` : ''; })()}
       ${w.length || nFilter !== 'alle' ? `<p class="hinweis" style="margin:0 0 8px">${treffer.length} ${treffer.length === 1 ? 'Chat' : 'Chats'} gefunden</p>` : ''}
-      ${treffer.length ? treffer.map(c => `<div class="wisch" data-ci="${chats.indexOf(c)}"><div class="wisch-links">${c.ungelesen ? '✓ Gelesen' : '● Ungelesen'}</div><div class="wisch-rechts"><button type="button" class="wisch-loeschen">🗑<span>Löschen</span></button></div>${chatKnopf(c, w)}</div>`).join('')
+      ${treffer.length ? sicht.map(c => `<div class="wisch" data-ci="${chats.indexOf(c)}"><div class="wisch-links">${c.ungelesen ? '✓ Gelesen' : '● Ungelesen'}</div><div class="wisch-rechts"><button type="button" class="wisch-loeschen">🗑<span>Löschen</span></button></div>${chatKnopf(c, w)}</div>`).join('')
         : `<div class="leer">${chats.length ? 'Nichts gefunden' + (nSuche ? ` für „${esc(nSuche)}“` : '') : 'Keine Nachrichten'}</div>`}
       ${treffer.length && !S.wischTipp ? '<p class="hinweis" style="text-align:center">Tipp: Chat nach links wischen = löschen, nach rechts = ungelesen/gelesen. Geht auch über die Knöpfe oben im Chat.</p>' : ''}`;
     box.querySelectorAll('.nachr').forEach(b => b.onclick = () => { offeneNachricht = b.dataset.id; zeichnen(); window.scrollTo(0, 0); });
@@ -2413,6 +2418,7 @@ function nachrichten() {
         S.wischTipp = true; speichern(); setTimeout(nachrichten, 250);
       }, () => { S.wischTipp = true; speichern(); chatLoeschen(c); });
     });
+    const mehrK = document.getElementById('n-mehr'); if (mehrK) mehrK.onclick = () => { nAlle = !nAlle; listeZeichnen(); };
     const ag = document.getElementById('alle-gelesen'); if (ag) ag.onclick = () => { alsGelesen(l.filter(ungelesen).map(n => n.id)); nachrichten(); toast('Alle als gelesen markiert'); };
   };
   listeZeichnen();
@@ -3090,7 +3096,7 @@ function zeichnenKopf() { const t = tab; zeichnen(); tab = t; }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   // Wie gewohnt: aktiven Reiter nochmal antippen = nach oben scrollen
   if (tab === b.dataset.tab && !offeneNachricht && !offenesDetail && window.scrollY > 0) return window.scrollTo({ top: 0, behavior: 'smooth' });
-  tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; zeichnen(); window.scrollTo(0, 0);
+  tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; nAlle = false; zeichnen(); window.scrollTo(0, 0);
 });
 document.getElementById('btn-sync').onclick = synchronisieren;
 document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('#sync-stand')) statusZeigen(); });
