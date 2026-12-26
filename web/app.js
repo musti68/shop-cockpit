@@ -2671,7 +2671,7 @@ function einstellungen() {
       <label>Shop-Name unter dem Gruß</label><input id="e-shopname" maxlength="40" value="${esc(shopName())}" placeholder="z. B. Enba Store">
       <p class="hinweis" style="margin:4px 0 0">Erscheint so: „${esc(e.signatur || 'Viele Grüße')}<br>Ihr ${esc(shopName() || '…')}“ – in automatischen Nachrichten und neuen Nachrichten an Käufer.</p>
       <label style="display:flex;gap:8px;align-items:center;color:var(--text);margin-top:14px"><input type="checkbox" id="e-bewertung" ${e.bewertungBitte ? 'checked' : ''}> 7 Tage nach dem Kauf automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin-bottom:0">7 Tage nach dem Kauf geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung, nur wenn sie versendet ist. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
+      <p class="hinweis" style="margin-bottom:0">7 Tage nach dem Kauf geht eine freundliche Nachricht an den Käufer – einmal pro Bestellung, nur wenn sie versendet ist und nichts zurückgegeben wird. Gilt für Bestellungen ab dem Einschalten; gesendet wird einmal am Tag zwischen 10 und 20 Uhr.</p>
       <button class="btn ghost klein" id="e-bew-status" style="margin-top:10px">⭐ Bewertungs-Bitten ansehen</button>
     </div>
     <div class="karte"><h3>📲 Meldungen aufs Handy</h3>
@@ -2963,6 +2963,7 @@ function bewDemo() {
   return { muster: bewertungsMuster(), an: !!S.einst.bewertungBitte, seit: t(10), nichtVersendet: S.daten.verkaeufe.filter(x => x.status === 'bezahlt').length,
     faellig: v.slice(0, bewFrueher ? 3 : 1).map(x => ({ bestellnr: x.bestellnr || x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1), zugestellt: t(2) })),
     spaeter: v.slice(3, 5).map((x, i) => ({ bestellnr: x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(-1 - i) })),
+    ausgelassen: v.slice(8, 10).map(x => ({ bestellnr: x.bestellnr || x.id, kaeufer: x.kaeufer, titel: x.titel, ab: t(1) })),
     status: { lauf: t(0.3), letzteAnzahl: 1, gesendet: v.slice(5, 8).map((x, i) => ({ zeit: t(i + 1), kaeufer: x.kaeufer, titel: x.titel })), fehler: [] } };
 }
 async function bewertungLaden() {
@@ -2986,18 +2987,21 @@ function bewertungSeite() {
   box.innerHTML = `
     <div class="karte">
       <label style="display:flex;gap:10px;align-items:center;color:var(--text);margin:0;font-weight:600"><input type="checkbox" id="bw-an" ${d.an ? 'checked' : ''} style="width:auto"> Automatisch um Bewertung bitten</label>
-      <p class="hinweis" style="margin:8px 0 0">7 Tage nach dem Kauf bekommt der Käufer einmal eine freundliche Nachricht (nur wenn die Bestellung versendet ist). Gesendet wird einmal am Tag zwischen 10 und 20 Uhr.${d.an && d.seit ? ` Eingeschaltet seit ${dz(d.seit)}.` : ''}</p>
+      <p class="hinweis" style="margin:8px 0 0">7 Tage nach dem Kauf bekommt der Käufer einmal eine freundliche Nachricht (nur wenn die Bestellung versendet ist). <b>Wer etwas zurückgibt, bekommt keine Bitte.</b> Gesendet wird einmal am Tag zwischen 10 und 20 Uhr.${d.an && d.seit ? ` Eingeschaltet seit ${dz(d.seit)}.` : ''}</p>
       ${unstimmig ? `<p class="hinweis" style="background:rgba(255,149,0,.15);padding:8px 10px;border-radius:8px">Die App zeigt „${S.einst.bewertungBitte ? 'an' : 'aus'}“, der Worker kennt aber „${d.an ? 'an' : 'aus'}“. <button class="btn klein" id="bw-angleichen">Angleichen</button></p>` : ''}
       <p class="hinweis" style="margin:8px 0 0">Letzter Lauf: ${st.lauf ? dz(st.lauf) + (st.laufFehler ? ` – <span class="rot-text">Fehler: ${esc(st.laufFehler)}</span>` : ` – ${st.letzteAnzahl || 0} gesendet`) : 'noch keiner'}${d.nichtVersendet ? ` · ${d.nichtVersendet} Bestellung(en) noch nicht versendet` : ''}</p>
     </div>
     <details class="karte bw-muster"><summary><b>✉️ So sieht die Nachricht aus</b></summary><div class="blase ich" style="white-space:pre-line;margin-top:10px">${esc(d.muster || bewertungsMuster())}</div><p class="hinweis" style="margin-bottom:0">Gruß und Shop-Name änderst du in Einstellungen → Antworten.</p></details>
     <div class="segment"><button data-bwf="0" class="${!bewFrueher ? 'aktiv' : ''}">Ab Einschalten</button><button data-bwf="1" class="${bewFrueher ? 'aktiv' : ''}">Auch frühere Käufer</button></div>
     ${bewFrueher ? '<p class="hinweis" style="margin-top:-8px">Zeigt auch Käufer von <b>vor dem Einschalten</b> (letzte 3 Wochen, versendet). Gesendet wird nur nach deiner Bestätigung – jeder höchstens einmal.</p>' : ''}
+    ${d.rueckgabenFehler ? `<div class="karte" style="background:rgba(255,159,10,.1)"><b>⚠️ Rückgaben konnten nicht geprüft werden</b><p class="hinweis" style="margin:4px 0 0">Solange das so ist, wird keine Bitte gesendet. ${esc(d.rueckgabenFehler)}</p></div>` : ''}
     <div class="karte"><div class="zeile" style="justify-content:space-between"><h3 style="margin:0">Jetzt fällig (${d.faellig.length})</h3>
-      ${(d.an || bewFrueher) && d.faellig.length ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
+      ${(d.an || bewFrueher) && d.faellig.length && !d.rueckgabenFehler ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
       ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'fällig seit ' + datum(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
     <div class="karte"><h3>Demnächst (${d.spaeter.length})</h3>
       ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
+    ${d.ausgelassen?.length ? `<div class="karte"><h3>Keine Bitte wegen Rückgabe (${d.ausgelassen.length})</h3>
+      ${d.ausgelassen.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, '↩️ Rückgabe', '', x)).join('')}</div>` : ''}
     <div class="karte"><h3>Gesendet (${gesendet.length})</h3>
       ${gesendet.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, dz(x.zeit), 'gruen-text', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Noch keine.</p>'}</div>
     ${fehler.length ? `<div class="karte"><h3>Fehler (${fehler.length})</h3>${fehler.slice(0, 8).map(x => `<div class="blase" style="margin:5px 0"><b>${esc(x.kaeufer)}</b> · ${dz(x.zeit)}<br><span class="hinweis">${esc(x.meldung)}</span></div>`).join('')}<p class="hinweis" style="margin-bottom:0">Fehlgeschlagene werden bis zu 3× an verschiedenen Tagen erneut versucht.</p></div>` : ''}

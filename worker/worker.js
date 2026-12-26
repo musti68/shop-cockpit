@@ -1446,7 +1446,7 @@ async function holePostfach(token, env, { bekannt } = {}) {
 async function holeRueckgaben(token) {
   const kopf = { Authorization: 'IAF ' + token, 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE', 'Content-Type': 'application/json', Accept: 'application/json' };
   const ab = new Date(Date.now() - 90 * 864e5).toISOString();
-  const liste = [];
+  const liste = []; let unvollstaendig = false;
   for (let seite = 1; seite <= 4; seite++) {
     const r = await fetch(`${EBAY}/post-order/v2/return/search?limit=50&offset=${seite}&sort=FILED_DATE_DESC&creation_date_range_from=${encodeURIComponent(ab)}`, { headers: kopf });
     const txt = await r.text(); let j = {};
@@ -1454,7 +1454,7 @@ async function holeRueckgaben(token) {
     if (!r.ok) {
       const meldung = j.error?.[0]?.message || j.errors?.[0]?.message || j.errorMessage?.error?.[0]?.message || ('Fehler ' + r.status);
       if (seite === 1) throw new Error('eBay-Rückgaben: ' + meldung);
-      break;
+      unvollstaendig = true; break;
     }
     const m = j.members || [];
     for (const x of m) {
@@ -1476,7 +1476,7 @@ async function holeRueckgaben(token) {
     const gesamt = Number(j.total ?? j.paginationOutput?.totalEntries ?? m.length);
     if (m.length < 50 || liste.length >= gesamt) break;
   }
-  return { liste, zeit: new Date().toISOString() };
+  return { liste, unvollstaendig, zeit: new Date().toISOString() };
 }
 
 // Meldungen von eBay (Rückgabe, Fall, Erstattung …) haben den Absender „eBay“ und landeten so alle in einem Chat.
@@ -2704,6 +2704,13 @@ function bewertungsText(auto, kaeufer, titel) {
   const unterschrift = unterschriftAus(auto.signatur, auto.shopName);
   return `Hallo ${kaeufer},\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „${titel}“ sollte inzwischen bei Ihnen angekommen sein. Wir hoffen, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie uns bitte einfach – wir kümmern uns gerne darum.\n\nWenn alles in Ordnung ist, würden wir uns sehr über eine Bewertung freuen.\n\n${unterschrift}`;
 }
+// Bestellnummern mit Rückgabe (auch erst angemeldet): über die Bestellnummer, sonst über Käufer + Artikel
+function mitRueckgabe(verkaeufe, rueckgaben) {
+  const schl = (k, a) => String(k || '').toLowerCase() + '|' + a;
+  const nummern = new Set(rueckgaben.map(r => r.bestellnr).filter(Boolean));
+  const paare = new Set(rueckgaben.filter(r => r.kaeufer && r.artikelNr).map(r => schl(r.kaeufer, r.artikelNr)));
+  return new Set(verkaeufe.filter(v => nummern.has(v.bestellnr) || (v.kaeufer && paare.has(schl(v.kaeufer, v.artikelNr)))).map(v => v.bestellnr));
+}
 async function bewertungsBitten(env, token, opts = {}) {
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
   if (!auto.bewertungBitte && !opts.vorschau) return 0;
@@ -2716,11 +2723,19 @@ async function bewertungsBitten(env, token, opts = {}) {
   // opts.frueher: auch Käufer von vor dem Einschalten (nur auf ausdrücklichen Wunsch in der App)
   const seit = opts.frueher ? 0 : Date.parse(auto.bewertungSeit || 0) || 0;
   const [verkaeufe, zustellung] = await Promise.all([holeVerkaeufe(token, new Date(Date.now() - 21 * 864e5)), holeZustellungen(token).catch(() => ({}))]);
+  // Wer zurückgibt, bekommt keine Bitte. Sind die Rückgaben nicht abrufbar, wird lieber gar nichts gesendet.
+  let zurueck = new Set(), rueckgabenFehler = null;
+  try {
+    const rg = await holeRueckgaben(token);
+    zurueck = mitRueckgabe(verkaeufe, rg.liste);
+    if (rg.unvollstaendig) rueckgabenFehler = 'eBay-Rückgaben: Liste unvollständig';
+  } catch (e) { rueckgabenFehler = String(e.message || e).slice(0, 200); }
+  if (rueckgabenFehler && !opts.vorschau) throw new Error('Nichts gesendet, Rückgaben nicht prüfbar – ' + rueckgabenFehler);
   // Ab wann ist eine Bestellung dran?
   // Immer am 7. Tag nach dem Kauf (ab Tagesbeginn, damit der tägliche Lauf ihn am richtigen Tag erwischt)
   const faelligAb = v => { const d = new Date(Date.parse(v.datum) + 7 * 864e5); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
   const versucht = e => e && typeof e === 'object' ? e : (e ? { zeit: Math.abs(e), ok: e > 0, versuche: 1 } : null);
-  const offen = [], spaeter = [], ohneVersand = [];
+  const offen = [], spaeter = [], ohneVersand = [], ausgelassen = [];
   const schon = new Set();
   for (const v of verkaeufe) {
     if (!v.kaeufer || !v.artikelNr || schon.has(v.bestellnr) || Date.parse(v.datum) <= seit) continue;
@@ -2730,10 +2745,10 @@ async function bewertungsBitten(env, token, opts = {}) {
     if (v.status !== 'versendet') { ohneVersand.push(v); continue; }
     const ab = faelligAb(v), zugestellt = zustellung[v.bestellnr]?.zugestellt;
     if (Date.now() - Date.parse(v.datum) > 20 * 864e5) continue; // zu alt
-    (Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
+    (zurueck.has(v.bestellnr) ? ausgelassen : Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
   }
   const kurz = ({ v, ab, zugestellt }) => ({ bestellnr: v.bestellnr, kaeufer: v.kaeufer, titel: v.titel, ab: new Date(ab).toISOString(), zugestellt: zugestellt || null });
-  if (opts.vorschau) return { muster: bewertungsText(auto, 'Käufername', 'Artikel'), an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length };
+  if (opts.vorschau) return { muster: bewertungsText(auto, 'Käufername', 'Artikel'), an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length, ausgelassen: ausgelassen.map(kurz), rueckgabenFehler };
   const status = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
   let n = 0;
   for (const { v } of offen) {
