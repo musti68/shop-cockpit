@@ -2439,6 +2439,8 @@ async function siriAntwort(env, frage) {
   const tag = n => berlin(new Date(Date.now() - n * 864e5)).tag;
   // Allgemeine Fragen („Was heißt Paket auf Englisch?“, „Wie kann ich mehr verkaufen?“) nicht mit Shop-Zahlen verwechseln
   if (hat(/auf (englisch|türkisch|französisch|spanisch|italienisch|polnisch|deutsch)|übersetz|was (heißt|bedeutet|ist (ein|eine|der|die|das)\b)|wie (kann|könnte|sollte|soll|macht|schreib)|was (kann|könnte|sollte) (ich|man)|\btipps?\b|warum|wieso|weshalb|erklär|rechne|prozent|\bwitz/)) return siriKi(env, frage);
+  // Sprachen, Wortbedeutungen und „wie lange/schwer/teuer …“ sind allgemein, außer es geht um eigene Sachen („Wie heißt mein bester Artikel?“)
+  if (!hat(/\bmein|\bunser|\bhab(e|en)? (ich|wir)/) && hat(/engli(s)?ch|türkisch|französisch|spanisch|italienisch|polnisch|russisch|arabisch|\bhei(ß|ss)(t|en)\b|bedeutung|bedeutet|(nennt|sagt|schreibt) man|erfunden|wie (lange|schwer|groß|teuer|weit|alt|hoch)\b/)) return siriKi(env, frage);
   const token = await zugang(env);
   // Zeitraum wie in der App: „Woche“ = letzte 7 Tage, „Monat“ = letzte 30 Tage
   const z = hat(/vorgestern/) ? { t: 'Vorgestern', von: tag(2), bis: tag(2), hattest: 1 } : hat(/gestern/) ? { t: 'Gestern', von: tag(1), bis: tag(1), hattest: 1 }
@@ -2485,21 +2487,21 @@ async function siriAntwort(env, frage) {
     }
   }
   if (hat(/wie ?viele (artikel|angebote|produkte)/) && !hat(/verkauft|bestand|lager/)) { const n = (await holeArtikel(token)).length; return `Du hast ${zahl(n, 'einen Artikel', 'Artikel')} online.`; }
-  if (hat(/gewinn|verdien/)) return 'Den Gewinn siehst du in der App auf der Übersicht. ' + verkauft(await holeVerkaeufe(token));
-  if (hat(/nachricht|preisvorschl|geschrieben|post\b/)) return post();
+  if (hat(/gewinn/) || (hat(/verdien/) && hat(/\bich\b|\bwir\b|heute|gestern|woche|monat/))) return 'Den Gewinn siehst du in der App auf der Übersicht. ' + verkauft(await holeVerkaeufe(token));
+  if (hat(/nachricht|preisvorschl|geschrieben|^post$|(ich|neue) post\b/)) return post();
   if (hat(/bestand|lager|zur neige|bald leer|ausverkauft|nachbestell|knapp|geht aus|gehen aus/)) {
     const [artikel, einst] = await Promise.all([holeArtikel(token), env.SPEICHER.get('einst', 'json')]);
     const knapp = artikel.filter(a => a.bestand <= (einst?.mindest?.[a.sku] ?? einst?.standard ?? 3)).sort((a, b) => a.bestand - b.bestand), leer = knapp.filter(a => a.bestand === 0).length;
     if (!knapp.length) return 'Von allem ist genug auf Lager.';
     return `${knapp.length === 1 ? 'Ein Artikel hat' : knapp.length + ' Artikel haben'} wenig Bestand${leer ? `, davon ${leer === 1 ? 'ist einer' : 'sind ' + leer} ausverkauft` : ''}. ${knapp.length > 3 ? 'Am dringendsten: ' : ''}${und(knapp.slice(0, 3).map(a => `${kurz(a.titel)} mit ${a.bestand} Stück`))}.`;
   }
-  if (hat(/am besten|am meisten|bestseller|meistverkauft|läuft am/)) {
+  if (hat(/am besten|am meisten|bestseller|meistverkauft|läuft am|beste[rsn]? (artikel|produkt|angebot)/)) {
     if (!hat(/heute|gestern|woche|tage/)) Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 });
     const je = {}; for (const v of imZeitraum(await holeVerkaeufe(token))) je[v.titel] = (je[v.titel] || 0) + v.menge;
     const top = Object.entries(je).sort((a, b) => b[1] - a[1]).slice(0, 3);
     return top.length ? `${z.t} am meisten verkauft: ${und(top.map(([t, n]) => `${kurz(t)}, ${n} Stück`))}.` : `${z.t} gab es keine Verkäufe.`;
   }
-  if (hat(/versend|verschick|versand|paket|raus\b/)) return versand(await holeVerkaeufe(token));
+  if (hat(/versend|verschick|versand|raus\b/) || (hat(/pakete?\b/) && (!hat(/\b(ein|einem|einen|das|dem) paket\b/) || hat(/hab(e|en)? (ich|wir)|muss ich/)) && (hat(/pakete\b/) || hat(/muss|hab|noch|heute|offen/)))) return versand(await holeVerkaeufe(token));
   if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/) && hat(/jahr/)) { Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 }); return 'Das ganze Jahr kann ich hier nicht zusammenrechnen. ' + verkauft(await holeVerkaeufe(token)); }
   if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/)) { const l = await holeVerkaeufe(token); return verkauft(l) + (z.hattest ? '' : ' ' + versand(l)); }
   if (hat(/überblick|übersicht|zusammenfassung|alles klar|wie läuft|wie sieht'?s|wie sieht es|was gibt es neues|was gibt'?s neues|gibt es (et)?was neues/)) { const [l, p] = await Promise.all([holeVerkaeufe(token), post()]); return `${verkauft(l)} ${versand(l)} ${p}`; }
