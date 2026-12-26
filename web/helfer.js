@@ -233,7 +233,7 @@ function zeitenSeite() {
 // ---------- Begrüßung beim Öffnen (index.html): Zahlen und Wetter ----------
 // Zahlen kommen aus den gespeicherten Daten und werden angepasst, sobald eBay geantwortet hat
 function grussZahlen() {
-  const z = document.querySelector('#gruss-info span'); if (!z) return;
+  const z = document.getElementById('gruss-info'); if (!z) return;
   const v = offeneVerkaeufe().length, n = S.daten.nachrichten.filter(ungelesen).length;
   const t = [v ? `📦 ${v} zu versenden` : '', n ? `💬 ${n} neue Nachricht${n === 1 ? '' : 'en'}` : ''].filter(Boolean).join('\n') || '✓ Alles erledigt';
   if (z.textContent !== t) z.textContent = t;
@@ -242,8 +242,8 @@ function grussZahlen() {
 const WETTER = { 'clear-day': '☀️ Sonnig', 'clear-night': '🌙 Klar', 'partly-cloudy-day': '⛅ Leicht bewölkt', 'partly-cloudy-night': '☁️ Leicht bewölkt', cloudy: '☁️ Bewölkt', fog: '🌫️ Nebel',
   wind: '💨 Windig', rain: '🌧️ Regen', sleet: '🌨️ Schneeregen', snow: '❄️ Schnee', hail: '🌨️ Hagel', thunderstorm: '⛈️ Gewitter' };
 async function grussWetter() {
-  if (!document.getElementById('gruss-info')) return;
-  const zeigen = w => { const el = document.querySelector('#gruss-info span:last-child'); if (el) el.textContent = `${WETTER[w.icon] ? WETTER[w.icon] + ', ' : '🌡️ '}${w.grad} °C in Remscheid`; };
+  const el = document.getElementById('gruss-wetter'); if (!el) return;
+  const zeigen = w => { const [bild, ...text] = (WETTER[w.icon] || '🌡️').split(' '); el.innerHTML = `<b>${bild} ${Number(w.grad)} °C</b>${text.length ? text.join(' ') + ' in ' : ''}Remscheid`; };
   try {
     const alt = JSON.parse(localStorage.wetter || 'null');
     if (alt && Date.now() - alt.zeit < 30 * 60e3) return zeigen(alt);
