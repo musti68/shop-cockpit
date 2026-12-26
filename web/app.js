@@ -2612,6 +2612,7 @@ function einstellungen() {
       <button class="btn ghost" id="p-test" ${pushMoeglich() ? '' : 'disabled'}>Test-Meldung</button></div>
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
+    ${siriKarte()}
     ${(() => { const g = guthaben(), r = guthabenRest(); return `<div class="karte" id="e-google"><h3>💳 Google-Guthaben (KI-Bilder &amp; Sprache)</h3>
       ${g.leer ? '<p class="hinweis" style="background:#fee2e2;color:#991b1b;padding:8px 10px;border-radius:8px;margin-top:0">Google meldet: Guthaben aufgebraucht. Bitte aufladen und den neuen Betrag hier eintragen.</p>' : ''}
       ${g.betrag != null ? `<p style="margin:0 0 6px">Noch ca. <b style="font-size:20px">${euro(r)}</b> von ${euro(g.betrag)}</p>
@@ -2643,6 +2644,7 @@ function einstellungen() {
       : '<p class="hinweis" style="margin:0">Nur im Live-Modus (mit Worker).</p>'}
     </div>
     <div class="karte"><h3>Daten</h3><button class="btn ghost klein" id="e-reset">Demo-Daten zurücksetzen</button></div>`;
+  siriVerbinden();
   const m = document.getElementById('e-modus'); m.value = e.modus;
   const lf = document.getElementById('live-felder'); lf.classList.toggle('hidden', e.modus !== 'live');
   const sp = (k, v) => { e[k] = v; speichern(); };

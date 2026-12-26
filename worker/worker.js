@@ -67,6 +67,12 @@ export default {
       if (datei) return new Response(datei.b64 ? Uint8Array.from(atob(datei.b64), c => c.charCodeAt(0)) : datei.inhalt,
         { headers: { 'Content-Type': datei.typ, 'Cache-Control': 'no-cache' } });
     }
+    // Siri-Kurzbefehl: eigener Schlüssel, gibt nur Auskunft (Antwort immer als Text, damit Siri auch Fehler vorliest)
+    if (url.pathname === '/siri') {
+      const text = t => new Response(t, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...CORS } });
+      if (!gleich(url.searchParams.get('k'), await env.SPEICHER.get('siri:schluessel'))) return text('Der Siri-Schlüssel stimmt nicht. Bitte in der App unter Einstellungen neu einrichten.');
+      try { return text(await siriAntwort(env, url.searchParams.get('f'))); } catch { return text('Das hat gerade nicht geklappt, Boss. Bitte versuch es gleich nochmal.'); }
+    }
     try {
       // --- eBay-Verknüpfung ---
       if (url.pathname === '/auth/login') {
@@ -94,6 +100,13 @@ export default {
       // --- Ab hier nur mit App-Schlüssel ---
       if (!gleich(req.headers.get('X-App-Key'), env.APP_SCHLUESSEL)) return json({ fehler: 'Falscher App-Schlüssel' }, 401);
 
+      // Adresse für den Siri-Kurzbefehl (beim ersten Mal oder auf Wunsch mit neuem Schlüssel)
+      if (url.pathname === '/api/siri' && req.method === 'POST') {
+        const b = await req.json();
+        let k = b.neu === true ? null : await env.SPEICHER.get('siri:schluessel');
+        if (!k) { k = crypto.randomUUID().replace(/-/g, ''); await env.SPEICHER.put('siri:schluessel', k); }
+        return json({ adresse: `${url.origin}/siri?k=${k}&f=` });
+      }
       if (url.pathname === '/api/zustand') return json(await zustand(env));
       // Rückgaben (nur lesen – Annehmen/Erstatten macht der Nutzer bei eBay)
       if (url.pathname === '/api/rueckgaben') return json(await holeRueckgaben(await zugang(env)));
@@ -2416,6 +2429,50 @@ async function tagesbericht(env, verkaeufe, sofort = false, artikel = []) {
   const leer = baldLeer(artikel, verkaeufe, 7).slice(0, 3);
   const leerText = leer.length ? ' ⚠️ Bald leer: ' + leer.map(a => `${a.titel.slice(0, 28)} (~${a.tage} T.)`).join(', ') : '';
   await anAlleSenden(env, { titel: '☀️ Guten Morgen Boss!', text: `Gestern: ${stueck} verkauft, ${umsatz.toFixed(2).replace('.', ',')} € Umsatz. ${offen ? offen + ' Paket' + (offen > 1 ? 'e' : '') + ' zu versenden.' : 'Alles versendet.'}${leerText}`, tag: 'bericht-' + jetzt.tag, ziel: leer.length ? '/#nachbestellen' : '/#uebersicht' });
+}
+
+// ---------- Siri: Frage → kurzer Satz zum Vorlesen. Nur lesen, keine Käufernamen (das iPhone spricht laut) ----------
+async function siriAntwort(env, frage) {
+  const f = String(frage || '').toLowerCase().slice(0, 300), hat = r => r.test(f);
+  const zahl = (n, eins, viele) => `${n === 0 ? 'keine' : n === 1 ? eins.split(' ')[0] : n} ${n === 1 ? eins.split(' ').slice(1).join(' ') : viele}`;
+  const geld = n => n.toFixed(2).replace('.', ',') + ' Euro', kurz = t => String(t || '').split(/\s+/).slice(0, 5).join(' '), und = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0];
+  const tag = n => berlin(new Date(Date.now() - n * 864e5)).tag;
+  const token = await zugang(env);
+  // Zeitraum wie in der App: „Woche“ = letzte 7 Tage, „Monat“ = letzte 30 Tage
+  const z = hat(/vorgestern/) ? { t: 'Vorgestern', von: tag(2), bis: tag(2), hattest: 1 } : hat(/gestern/) ? { t: 'Gestern', von: tag(1), bis: tag(1), hattest: 1 }
+    : hat(/woche|7 tage|sieben tage/) ? { t: 'In den letzten 7 Tagen', von: tag(6), bis: tag(0), hattest: 1 } : hat(/monat|30 tage|dreißig tage/) ? { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 } : { t: 'Heute', von: tag(0), bis: tag(0) };
+  const imZeitraum = l => l.filter(v => { const t = berlin(new Date(v.datum)).tag; return t >= z.von && t <= z.bis; });
+  const verkauft = l => { const w = imZeitraum(l), u = w.reduce((s, v) => s + v.preis * v.menge, 0); return w.length ? `${z.t} ${z.hattest ? 'hattest' : 'hast'} du ${zahl(w.length, 'einen Verkauf', 'Verkäufe')} mit ${geld(u)} Umsatz.` : `${z.t} ${z.hattest ? 'gab es keine Verkäufe' : 'gibt es noch keine Verkäufe'}.`; };
+  const versand = l => {
+    const offen = new Map(); for (const v of l) if (v.status === 'bezahlt') { const b = Date.parse(v.versandBis) || Infinity; offen.set(v.bestellnr, Math.min(b, offen.get(v.bestellnr) ?? Infinity)); }
+    if (!offen.size) return 'Es ist alles verschickt.';
+    const b = [...offen.values()], ueber = b.filter(x => x < Date.now()).length, heute = b.filter(x => x >= Date.now() && x < Infinity && berlin(new Date(x)).tag === tag(0)).length;
+    return `Du hast noch ${zahl(offen.size, 'ein Paket', 'Pakete')} zu verschicken.${ueber ? ` ${ueber === 1 ? 'Eins ist' : ueber + ' sind'} überfällig.` : ''}${heute ? ` ${heute === 1 ? 'Eins muss' : heute + ' müssen'} heute noch raus.` : ''}`;
+  };
+  const post = async () => {
+    const [alle_, gelesen, ungelesenM, weg] = await Promise.all([holeNachrichten(token, env), ...['gelesen', 'ungelesen', 'geloescht'].map(k => env.SPEICHER.get(k, 'json'))]);
+    const l = alle_.filter(n => !(weg || []).includes(n.id));
+    const neu = l.filter(n => !n.angebot && ((ungelesenM || []).includes(n.id) || (n.status === 'neu' && !n.gelesenEbay && !(gelesen || []).includes(n.id)))).length, pv = l.filter(n => n.angebot && n.status === 'neu').length;
+    return `Du hast ${zahl(neu, 'eine neue Nachricht', 'neuen Nachrichten')}${pv ? ` und ${zahl(pv, 'einen offenen Preisvorschlag', 'offene Preisvorschläge')}` : ''}.`.replace(/(\d+) neuen/, '$1 neue');
+  };
+  if (hat(/gewinn|verdien/)) return 'Den Gewinn siehst du in der App auf der Übersicht. ' + verkauft(await holeVerkaeufe(token));
+  if (hat(/nachricht|preisvorschl|geschrieben|post\b/)) return post();
+  if (hat(/bestand|lager|zur neige|bald leer|ausverkauft|nachbestell|knapp|geht aus|gehen aus/)) {
+    const [artikel, einst] = await Promise.all([holeArtikel(token), env.SPEICHER.get('einst', 'json')]);
+    const knapp = artikel.filter(a => a.bestand <= (einst?.mindest?.[a.sku] ?? einst?.standard ?? 3)).sort((a, b) => a.bestand - b.bestand), leer = knapp.filter(a => a.bestand === 0).length;
+    if (!knapp.length) return 'Von allem ist genug auf Lager.';
+    return `${knapp.length === 1 ? 'Ein Artikel hat' : knapp.length + ' Artikel haben'} wenig Bestand${leer ? `, davon ${leer === 1 ? 'ist einer' : 'sind ' + leer} ausverkauft` : ''}. ${knapp.length > 3 ? 'Am dringendsten: ' : ''}${und(knapp.slice(0, 3).map(a => `${kurz(a.titel)} mit ${a.bestand} Stück`))}.`;
+  }
+  if (hat(/am besten|am meisten|bestseller|meistverkauft|läuft am/)) {
+    if (!hat(/heute|gestern|woche|tage/)) Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 });
+    const je = {}; for (const v of imZeitraum(await holeVerkaeufe(token))) je[v.titel] = (je[v.titel] || 0) + v.menge;
+    const top = Object.entries(je).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return top.length ? `${z.t} am meisten verkauft: ${und(top.map(([t, n]) => `${kurz(t)}, ${n} Stück`))}.` : `${z.t} gab es keine Verkäufe.`;
+  }
+  if (hat(/versend|verschick|versand|paket|raus\b/)) return versand(await holeVerkaeufe(token));
+  if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/)) { const l = await holeVerkaeufe(token); return verkauft(l) + (z.hattest ? '' : ' ' + versand(l)); }
+  if (hat(/überblick|übersicht|wie läuft|wie sieht|was gibt|alles klar|neues|zusammenfassung/)) { const [l, p] = await Promise.all([holeVerkaeufe(token), post()]); return `${verkauft(l)} ${versand(l)} ${p}`; }
+  return 'Das habe ich nicht verstanden, Boss. Frag mich zum Beispiel nach Verkäufen, Umsatz, Versand, Nachrichten, Bestand oder Bestsellern.';
 }
 
 // Artikel, die beim aktuellen Verkaufstempo bald ausverkauft sind (Tage = Bestand ÷ Verkäufe pro Tag)

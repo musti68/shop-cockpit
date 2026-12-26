@@ -1095,3 +1095,7 @@ html.dunkel .rabatt-lauf{color:#6fe3a2}
 .rabatt-preis{background:var(--fuell);border-radius:14px;padding:12px 14px;margin-top:12px}
 .rabatt-preis b{font-size:21px}
 .rabatt-preis s,.art-meta s{opacity:.65}
+/* Siri einrichten */
+.siri-schritte{padding-left:22px;margin:0 0 14px;line-height:1.45}
+.siri-schritte li{margin-bottom:9px}
+.siri-antwort{background:var(--fuell);border-radius:14px;padding:12px 14px;margin-top:10px}
