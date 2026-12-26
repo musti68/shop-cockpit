@@ -1111,7 +1111,7 @@ body{min-height:100vh;min-height:100dvh}
 /* eBay-Guthaben */
 .eg-gross{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:2px 0 8px}
 
-/* ---------- Preis-Wächter, Saison, Status, Pakete (ideen.js) ---------- */
+/* ---------- Preis-Wächter, Saison, Status (ideen.js) ---------- */
 .id-schalter{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:0;color:var(--text);font-size:16px}
 .id-schalter small{display:block;color:var(--grau);font-size:13px;font-weight:400}
 .id-schalter input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:51px;height:31px;border-radius:16px;background:rgba(120,120,128,.32);position:relative;transition:background .2s;margin:0;cursor:pointer}

@@ -1,4 +1,4 @@
-// Shop-Cockpit – Preis-Wächter, Saison-Kalender, Verkäufer-Status, Paket-Wächter, Gutscheine
+// Shop-Cockpit – Preis-Wächter, Saison-Kalender, Verkäufer-Status, Gutscheine
 'use strict';
 
 const ideenTage = (a, b) => Math.round((new Date(a).setHours(12, 0, 0, 0) - new Date(b).setHours(12, 0, 0, 0)) / 864e5);
@@ -119,34 +119,7 @@ function statusDetail() {
   zurueckVerbinden();
 }
 
-// ---------- 4. Paket-Wächter ----------
-const PAKET_TAGE = 7;
-function paketeHaengen() {
-  return S.daten.verkaeufe.filter(v => v.status === 'versendet' && !v.zugestellt && v.sendungsnr).map(v => {
-    const spaet = v.lieferungBis ? ideenTage(Date.now(), v.lieferungBis) : 0, unterwegs = v.versendetAm ? ideenTage(Date.now(), v.versendetAm) : 0;
-    return { v, spaet, unterwegs };
-  }).filter(p => p.spaet > 0 || (!p.v.lieferungBis && p.unterwegs >= PAKET_TAGE)).sort((a, b) => b.unterwegs - a.unterwegs);
-}
-function paketKachel() {
-  const n = paketeHaengen().length; if (!n) return '';
-  return `<button class="kachel warn" data-detail="pakete"><div class="lbl">Pakete überfällig</div><div class="wert">${n}</div><div class="lbl">Kunden Bescheid geben?</div></button>`;
-}
-function paketDetail() {
-  const l = paketeHaengen(), tage = n => `${n} ${n === 1 ? 'Tag' : 'Tage'}`;
-  $inhalt.innerHTML = `${zurueckKnopf()}<h2 style="margin-top:12px">Pakete überfällig (${l.length})</h2>
-    ${l.map(({ v, spaet, unterwegs }) => `<div class="karte">${titelZelle(v.titel, bildVon(v), `${esc(v.kaeufer)} · seit ${tage(unterwegs)}${unterwegs === 1 ? '' : 'n'} unterwegs`)}
-      <p style="margin:10px 0">${spaet > 0 ? `<span class="tag rot">${tage(spaet)} zu spät</span> <span class="hinweis">sollte am ${datum(v.lieferungBis)} da sein</span>` : '<span class="tag gelb">noch nicht angekommen</span>'}</p>
-      <div class="zeile" style="gap:8px;flex-wrap:wrap"><button class="btn klein" data-pkschreib="${esc(v.id)}">✉️ Kunde schreiben</button>${sendungKnopf(v)}</div></div>`).join('') || '<div class="karte"><div class="leer">Alle Pakete sind im Plan ✓</div></div>'}
-    <p class="hinweis">Hier stehen Pakete, die nach dem Liefertermin von eBay noch nicht als zugestellt gemeldet sind.</p>`;
-  zurueckVerbinden();
-  $inhalt.querySelectorAll('[data-pkschreib]').forEach(b => b.onclick = () => {
-    const v = S.daten.verkaeufe.find(x => x.id === b.dataset.pkschreib); nachrichtAnKaeufer(v);
-    const t = document.querySelector('#dialog textarea[name=text]');
-    if (t) t.value = `Hallo ${v.kaeufer},\n\nIhr Paket ist leider länger unterwegs als geplant. Wir behalten die Sendung im Blick und kümmern uns, falls sie nicht bald ankommt.\n\n${sendungText(v)}\n\n${unterschrift()}`;
-  });
-}
-
-// ---------- 5. Gutscheine ----------
+// ---------- 4. Gutscheine ----------
 let gsListe = null, gsFehler = null, gsLaedt = false; // echte Gutscheine immer frisch von eBay, nur die Demo wird gespeichert
 const gutscheine = () => live() ? gsListe || [] : S.gutscheine || (S.gutscheine = [{ id: 'demo', code: 'ENBADANKE5', prozent: 5, ab: 0, max: 10, bis: Date.now() + 12 * 864e5 }]);
 const gutscheineSetzen = l => { if (live()) gsListe = l; else { S.gutscheine = l; speichern(); } if (tab === 'gutschein') zeichnen(); };

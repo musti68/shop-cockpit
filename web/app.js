@@ -786,7 +786,6 @@ function uebersicht() {
     <div class="kacheln start-wischen">
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Zu versenden</div><div class="wert">${offen}</div><div class="lbl">${fristKurz(zuVersenden)}</div></button>
       <button class="kachel" id="eg-kachel" data-detail="ebaygeld">${geldKachelInhalt()}</button>
-      ${paketKachel()}
       ${statusKachel()}
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
@@ -845,7 +844,6 @@ function uebersichtDetail(art) {
   if (art === 'gewinn') return gewinnDetail();
   if (art === 'ebaygeld') return geldDetail();
   if (art === 'vstatus') return statusDetail();
-  if (art === 'pakete') return paketDetail();
   if (art === 'versendet') return versendetDetail();
   if (art === 'angebote') return angeboteDetail();
   const tage = Number(art);
@@ -3153,7 +3151,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 function hashOeffnen() {
   const h = location.hash.slice(1);
   if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
-  else if (h === 'pakete' || h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
+  else if (h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
   else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }

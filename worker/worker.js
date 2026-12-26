@@ -664,7 +664,7 @@ async function pruefenKern(env, eintrag) {
   if ((eintrag.quelle || 'zeitplan') === 'zeitplan') {
     try { await tagesbericht(env, verkaeufe, false, artikel); } catch (e) { eintrag.bericht = String(e.message).slice(0, 100); }
     try { await monatsbericht(env, token); } catch (e) { eintrag.monat = String(e.message).slice(0, 100); }
-    try { await waechterLauf(env, token, artikel, verkaeufe); } catch (e) { eintrag.waechter = String(e.message).slice(0, 200); }
+    try { await waechterLauf(env, artikel); } catch (e) { eintrag.waechter = String(e.message).slice(0, 200); }
   }
 }
 
@@ -743,10 +743,10 @@ async function gutscheinBeenden(env, b) {
   return { ok: true };
 }
 
-// ---------- Wächter im Hintergrund: Preise, Saison, Verkäufer-Status, Pakete ----------
+// ---------- Wächter im Hintergrund: Preise, Saison, Verkäufer-Status ----------
 // Läuft im 2-Minuten-Takt mit, aber nur 9–20 Uhr und jede Prüfung höchstens 1× am Tag. Alles steht in einem Eintrag ('waechter:stand').
 const PREISE_JE_LAUF = 2, PREISE_JE_TAG = 100; // schont Abruf- und Speicher-Grenzen des Gratis-Tarifs
-async function waechterLauf(env, token, artikel, verkaeufe) {
+async function waechterLauf(env, artikel) {
   const j = berlin();
   if (j.stunde < 9 || j.stunde > 20) return;
   const auto = await env.SPEICHER.get('automatik', 'json') || {}, st = await env.SPEICHER.get('waechter:stand', 'json') || {};
@@ -756,7 +756,7 @@ async function waechterLauf(env, token, artikel, verkaeufe) {
     // Tag zuerst merken: geht etwas schief, wird morgen wieder geprüft und nicht alle 2 Minuten
     st.tag = j.tag; await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     const meldungen = [];
-    for (const f of [() => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st), () => paketePruefen(token, st, verkaeufe)])
+    for (const f of [() => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st)])
       try { const m = await f(); if (m) meldungen.push(m); } catch (e) { fehler.push(String(e.message || e).slice(0, 80)); }
     await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     for (const m of meldungen) await anAlleSenden(env, m);
@@ -813,16 +813,6 @@ async function statusPruefen(env, st) {
   return neu.length ? statusMeldung(neu) : null;
 }
 const statusMeldung = l => ({ titel: '⚠️ Verkäufer-Status wird knapp', text: l.map(w => `${w.name}: ${String(w.wert).replace('.', ',')} % (Grenze ${String(w.grenze).replace('.', ',')} %)`).join('\n'), tag: 'vstatus', ziel: '/#vstatus' });
-
-async function paketePruefen(token, st, verkaeufe) {
-  const heute = Date.parse(berlin().tag), tage = d => Math.round((heute - Date.parse(berlin(new Date(d)).tag)) / 864e5), z = await holeZustellungen(token);
-  const haengt = Object.entries(z).filter(([, p]) => p.sendungsnr && !p.zugestellt && (p.lieferungBis ? tage(p.lieferungBis) > 0 : p.versendetAm && tage(p.versendetAm) >= 7)).map(([id]) => id);
-  const alt = new Set(st.pakete || []), neu = haengt.filter(id => !alt.has(id));
-  st.pakete = haengt;
-  if (!neu.length) return null;
-  const v = verkaeufe.find(x => x.bestellnr === neu[0]);
-  return { titel: neu.length === 1 ? '📦 Ein Paket ist überfällig' : `📦 ${neu.length} Pakete sind überfällig`, text: (neu.length === 1 && v ? `${v.titel} an ${v.kaeufer}. ` : '') + 'Willst du Bescheid geben?', tag: 'pakete', ziel: '/#pakete' };
-}
 
 // Gleiche Rechnung wie im Saison-Kalender der App (web/ideen.js) – hier mit UTC-Tagen
 const CHINA_NEUJAHR = { 2027: [1, 6], 2028: [0, 26], 2029: [1, 13], 2030: [1, 3] };
