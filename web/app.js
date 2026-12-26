@@ -1326,7 +1326,7 @@ function bestand() {
   if (offenesDetail) return bearbeitenSeite();
   rabattDemo();
   const alleArtikel = bestandSortiert();
-  const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
+  const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : bestandFilter === 'rabatt' ? alleArtikel.filter(hatRabatt) : alleArtikel;
   const aktiv = f => bestandFilter === f ? ' gewaehlt' : '';
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
@@ -1336,9 +1336,10 @@ function bestand() {
       <button class="kachel ${niedrig().length ? 'warn' : ''}${aktiv('wenig')}" data-bfilter="wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
       <button class="kachel" id="k-warenwert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
       ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}${aktiv('schwach')}" data-bfilter="schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
+      <button class="kachel${aktiv('rabatt')}" data-bfilter="rabatt"><div class="lbl">Mit Rabatt</div><div class="wert">${alleArtikel.filter(hatRabatt).length}</div><div class="lbl">antippen zum Anzeigen</div></button>
     </div>
     ${artikelAbrufInfo()}
-    ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${bestandFilter === 'wenig' ? 'Wenig Bestand' : 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
+    ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${{ wenig: 'Wenig Bestand', rabatt: 'Mit Rabatt' }[bestandFilter] || 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
     ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
     <div class="suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="b-suche" type="search" placeholder="Artikel suchen (Name oder Art.-Nr.)" value="${esc(bestandSuche)}" autocomplete="off">

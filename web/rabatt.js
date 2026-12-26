@@ -4,6 +4,9 @@
 const rabattListe = () => S.daten.rabatte || (S.daten.rabatte = {});
 const rabattVon = aid => rabattListe()[aid];
 const rabatteAktiv = () => S.daten.artikel.filter(a => rabattVon(a.id));
+// Rabatte, die direkt bei eBay laufen: a.aktion { prozent, alt, bis } = Preis gesenkt, a.rabattaktion = 'Mengenrabatt' o. Ä.
+const aktionVon = a => a.aktion && !(a.aktion.bis && a.aktion.bis <= Date.now()) ? a.aktion : null;
+const hatRabatt = a => !!(rabattVon(a.id) || aktionVon(a) || a.rabattaktion);
 const rabattPreis = (p, prozent) => Math.round(p * (100 - prozent)) / 100;
 let rabattLaeuft = false; // immer nur eine Änderung auf einmal
 
@@ -29,10 +32,15 @@ function rabattRest(r) {
   const t = Math.floor(min / 1440), h = Math.floor(min % 1440 / 60);
   return 'noch ' + (t ? `${t} Tag${t === 1 ? '' : 'e'}${h ? ` ${h} Std.` : ''}` : h ? `${h} Std.` : `${min} Min.`);
 }
-const rabattLeiste = () => { const n = rabatteAktiv().length; return n ? `<div class="rabatt-lauf" style="margin:0 0 10px"><b>${n === 1 ? '1 Rabatt läuft' : n + ' Rabatte laufen'}</b><button type="button" class="btn klein ghost" id="rb-alle">Alle beenden</button></div>` : ''; };
-const rabattZeile = a => { const r = rabattVon(a.id); return r ? `<div class="rabatt-lauf"><span><b>🏷️ ${r.prozent} % Rabatt läuft</b><br>${rabattRest(r)}</span><button type="button" class="btn klein" data-rbende="${a.id}">Beenden</button></div>` : ''; };
-const rabattKnopf = a => rabattVon(a.id) ? '' : `<button type="button" class="btn klein ghost" data-rabatt="${a.id}">🏷️ Rabatt</button>`;
-const rabattAlt = a => { const r = rabattVon(a.id); return r && r.alt > a.preis ? ` <s>${euro(r.alt)}</s>` : ''; };
+const rabattLeiste = () => { const n = rabatteAktiv().length; return n ? `<div class="rabatt-lauf" style="margin:0 0 10px"><b>${n === 1 ? '1 Rabatt' : n + ' Rabatte'} mit der App gestartet</b><button type="button" class="btn klein ghost" id="rb-alle">Alle beenden</button></div>` : ''; };
+const rabattZeile = a => { const r = rabattVon(a.id); return (r ? `<div class="rabatt-lauf"><span><b>🏷️ ${r.prozent} % Rabatt läuft</b><br>${rabattRest(r)}</span><button type="button" class="btn klein" data-rbende="${a.id}">Beenden</button></div>` : '') + aktionZeile(a); };
+function aktionZeile(a) {
+  const e = rabattVon(a.id) ? null : aktionVon(a);
+  return (e ? `<div class="rabatt-lauf"><span><b>🏷️ ${e.prozent} % Rabatt läuft bei eBay</b><br>${e.bis ? rabattRest(e) + ' · ' : ''}beenden nur direkt bei eBay</span></div>` : '')
+    + (a.rabattaktion ? `<div class="rabatt-lauf"><b>🏷️ ${esc(a.rabattaktion)} läuft bei eBay</b></div>` : '');
+}
+const rabattKnopf = a => rabattVon(a.id) || aktionVon(a) ? '' : `<button type="button" class="btn klein ghost" data-rabatt="${a.id}">🏷️ Rabatt</button>`;
+const rabattAlt = a => { const r = rabattVon(a.id) || aktionVon(a); return r && r.alt > a.preis ? ` <s>${euro(r.alt)}</s>` : ''; };
 function rabattVerbinden() {
   $inhalt.querySelectorAll('[data-rabatt]').forEach(b => b.onclick = () => rabattGeben(b.dataset.rabatt));
   $inhalt.querySelectorAll('[data-rbende]').forEach(b => b.onclick = () => rabattBeenden([b.dataset.rbende]));

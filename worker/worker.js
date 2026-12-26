@@ -105,7 +105,7 @@ export default {
         const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token, artikelInfo), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
           holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
-        const rabatte = await rabatteLaden(env);
+        const [rabatte, mengenrabatte] = await Promise.all([rabatteLaden(env), holeRabattaktionen(token, env)]);
         const weg = new Set(geloescht || []), nachrichten = ebayMeldungenZuordnen(nachrichtenAlle.filter(n => !weg.has(n.id)), verkaeufe);
         const etiketten = finanzen;
         // Versand- und Zustell-Angaben von eBay (Sendungsverfolgung) an die Verkäufe hängen
@@ -114,6 +114,7 @@ export default {
         for (const a of artikel) {
           const t = aufrufe.proArtikel?.[a.id]; if (t) Object.assign(a, t); else if (aufrufe.proArtikel) a.aufrufe = 0;
           if (interessenten?.includes(a.id)) a.interessenten = true;
+          if (mengenrabatte[a.id]) a.rabattaktion = mengenrabatte[a.id];
         }
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
@@ -847,6 +848,28 @@ async function holeArtikel(token, info = {}) {
   info.zeit = new Date().toISOString();
   return liste;
 }
+// Bei eBay selbst gestartete Rabattaktion (durchgestrichener Preis), nur wenn sie gerade läuft
+function aktionAus(status) {
+  const d = teil(status, 'PromotionalSaleDetails'), alt = Number(wert(d, 'OriginalPrice') || 0), neu = Number(wert(status, 'CurrentPrice') || 0), bis = Date.parse(wert(d, 'EndTime')) || 0;
+  if (!(alt > neu && neu > 0) || Date.parse(wert(d, 'StartTime')) > Date.now() || (bis && bis <= Date.now())) return null;
+  return { prozent: Math.round((1 - neu / alt) * 100), alt, bis };
+}
+// Laufende Mengenrabatte und Bestell-Rabatte bei eBay je Artikel (30 Min. gemerkt): { eBay-Nr.: Text }
+async function holeRabattaktionen(token, env) {
+  const gemerkt = await env.SPEICHER.get('rabattaktionen', 'json');
+  if (gemerkt && Date.now() - gemerkt.zeit < 18e5) return gemerkt.je;
+  const lade = async pfad => { const r = await fetch(`${EBAY}/sell/marketing/v1/promotion${pfad}`, { headers: { Authorization: 'Bearer ' + token } }); if (!r.ok) throw new Error('Rabattaktionen: ' + r.status); return r.status === 204 ? {} : r.json(); };
+  try {
+    const je = {};
+    const l = ((await lade('?marketplace_id=EBAY_DE&promotion_status=RUNNING&limit=200')).promotions || []).filter(p => !['MARKDOWN_SALE', 'CODED_COUPON'].includes(p.promotionType));
+    const merke = (p, id) => { je[id] = p.promotionType === 'VOLUME_DISCOUNT' ? 'Mengenrabatt' : je[id] || 'Rabattaktion'; };
+    const fremd = [], kennung = p => { const id = String(p.promotionHref || '').split('/').pop() || String(p.promotionId); return id.includes('@') ? id : id + '@EBAY_DE'; };
+    for (const p of l) { const m = /^Mengenrabatt (\d+)$/.exec(p.name || ''); if (m) merke(p, m[1]); else fremd.push(p); } // von der App angelegt → Nr. steht im Namen
+    await Promise.all(fremd.slice(0, 8).map(async p => { for (const a of (await lade(`/${kennung(p)}/get_listing_set?limit=200`)).listings || []) if (a.listingId) merke(p, a.listingId); }));
+    await env.SPEICHER.put('rabattaktionen', JSON.stringify({ zeit: Date.now(), je }));
+    return je;
+  } catch { return gemerkt?.je || {}; }
+}
 // Ein Angebot aus GetMyeBaySelling. Die Varianten werden vorher herausgeschnitten,
 // damit SKU, Bestand und Preis nicht versehentlich von einer Variante gelesen werden.
 function artikelAus(it) {
@@ -859,7 +882,7 @@ function artikelAus(it) {
     werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => entx(wert(n, 'Value'))).filter(Boolean).join(' / ') || entx(wert(v, 'VariationTitle')),
     bestand: rest(v), preis: Number(wert(v, 'StartPrice') || wert(teil(v, 'SellingStatus'), 'CurrentPrice') || 0) || undefined,
   }));
-  const eigeneSku = entx(wert(kopf, 'SKU'));
+  const eigeneSku = entx(wert(kopf, 'SKU')), aktion = aktionAus(status) || alle(varXml, 'Variation').map(v => aktionAus(teil(v, 'SellingStatus'))).find(Boolean);
   return {
     // Ohne eigene Art.-Nr.: wie bisher die erste Varianten-Art.-Nr., sonst die eBay-Nummer (damit EK/Mindest erhalten bleiben)
     id, sku: eigeneSku || varianten.find(v => v.sku)?.sku || id, ohneSku: !eigeneSku && !varianten.some(v => v.sku) || undefined,
@@ -871,6 +894,7 @@ function artikelAus(it) {
     seit: wert(teil(kopf, 'ListingDetails'), 'StartTime') || null,
     bild: entx(wert(teil(kopf, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
     ...(varianten.length ? { varianten } : {}),
+    ...(aktion ? { aktion } : {}),
   };
 }
 
@@ -883,7 +907,7 @@ async function preiseLaden(token, itemId) {
     return { sku: entx(wert(v, 'SKU')), preis: Number(wert(v, 'StartPrice') || 0), menge, bestand: Math.max(0, menge - verkauft),
       werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), wert: entx(wert(n, 'Value')) })) };
   });
-  return { itemId, typ: wert(item, 'ListingType'), status: wert(teil(item, 'SellingStatus'), 'ListingStatus'), preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
+  return { itemId, aktion: !!wert(teil(item, 'PromotionalSaleDetails'), 'OriginalPrice'), typ: wert(item, 'ListingType'), status: wert(teil(item, 'SellingStatus'), 'ListingStatus'), preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
 }
 
 // Eingestellten Artikel als Vorlage für ein neues Angebot laden (Titel, Beschreibung, Kategorie, Merkmale, Preis, Varianten, Fotos)
@@ -1029,6 +1053,7 @@ async function rabattStarten(env, b) {
     return { ok: true, rabatt: rabattKurz(da) };
   }
   const token = await zugang(env), ist = await preiseLaden(token, itemId);
+  if (ist.aktion) throw new Error('Bei eBay läuft für diesen Artikel schon ein Rabatt. Bitte zuerst dort beenden.');
   if (ist.typ === 'Chinese') throw new Error('Bei Auktionen geht das nicht');
   if (ist.status && ist.status !== 'Active') throw new Error('Dieses Angebot läuft bei eBay nicht mehr');
   const senke = p => rund(p * (100 - prozent) / 100), varianten = ist.varianten.map(v => ({ k: variKennung(v), alt: v.preis, neu: senke(v.preis) }));
@@ -1800,7 +1825,7 @@ async function angebotSenden(token, b, wirklich) {
   const stufen = (b.mengenrabatt?.an ? b.mengenrabatt.stufen || [] : []).map(p => Math.round(Number(p) || 0)).filter(p => p > 0 && p < 80);
   if (stufen.length) {
     if (wirklich && itemId) {
-      try { await mengenRabattAnlegen(token, itemId, stufen); mengenrabatt = 'ok'; }
+      try { await mengenRabattAnlegen(token, itemId, stufen); await env.SPEICHER.delete('rabattaktionen').catch(() => {}); mengenrabatt = 'ok'; }
       catch (e) { mengenrabatt = 'fehler'; hinweise.push('Mengenrabatt konnte nicht angelegt werden: ' + e.message); }
     } else hinweise.push(`Mengenrabatt (${stufen.map((p, i) => `${i + 2}${i === stufen.length - 1 ? '+' : ''} Stück −${p} %`).join(', ')}) wird nach dem Einstellen angelegt.`);
   }
