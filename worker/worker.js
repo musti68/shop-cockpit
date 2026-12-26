@@ -2437,6 +2437,8 @@ async function siriAntwort(env, frage) {
   const zahl = (n, eins, viele) => `${n === 0 ? 'keine' : n === 1 ? eins.split(' ')[0] : n} ${n === 1 ? eins.split(' ').slice(1).join(' ') : viele}`;
   const geld = n => n.toFixed(2).replace('.', ',') + ' Euro', kurz = t => String(t || '').split(/\s+/).slice(0, 5).join(' '), und = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0];
   const tag = n => berlin(new Date(Date.now() - n * 864e5)).tag;
+  // Allgemeine Fragen („Was heißt Paket auf Englisch?“, „Wie kann ich mehr verkaufen?“) nicht mit Shop-Zahlen verwechseln
+  if (hat(/auf (englisch|türkisch|französisch|spanisch|italienisch|polnisch|deutsch)|übersetz|was (heißt|bedeutet|ist (ein|eine|der|die|das)\b)|wie (kann|könnte|sollte|soll|macht|schreib)|was (kann|könnte|sollte) (ich|man)|\btipps?\b|warum|wieso|weshalb|erklär|rechne|prozent|\bwitz/)) return siriKi(env, frage);
   const token = await zugang(env);
   // Zeitraum wie in der App: „Woche“ = letzte 7 Tage, „Monat“ = letzte 30 Tage
   const z = hat(/vorgestern/) ? { t: 'Vorgestern', von: tag(2), bis: tag(2), hattest: 1 } : hat(/gestern/) ? { t: 'Gestern', von: tag(1), bis: tag(1), hattest: 1 }
@@ -2455,6 +2457,34 @@ async function siriAntwort(env, frage) {
     const neu = l.filter(n => !n.angebot && ((ungelesenM || []).includes(n.id) || (n.status === 'neu' && !n.gelesenEbay && !(gelesen || []).includes(n.id)))).length, pv = l.filter(n => n.angebot && n.status === 'neu').length;
     return `Du hast ${zahl(neu, 'eine neue Nachricht', 'neuen Nachrichten')}${pv ? ` und ${zahl(pv, 'einen offenen Preisvorschlag', 'offene Preisvorschläge')}` : ''}.`.replace(/(\d+) neuen/, '$1 neue');
   };
+  // Vergleich: „Lief es besser als letzte Woche?“
+  if (hat(/besser|schlechter|vergleich|(mehr|weniger) (verkauft |verkäufe |umsatz )?als/)) {
+    const [n, jetzt, davor] = hat(/monat|30 tage/) ? [30, 'In den letzten 30 Tagen', 'in den 30 Tagen davor'] : hat(/woche|7 tage/) ? [7, 'In den letzten 7 Tagen', 'in den 7 Tagen davor'] : [1, 'Heute', 'gestern'];
+    const l = await holeVerkaeufe(token, new Date(Date.now() - (2 * n + 1) * 864e5));
+    const summe = (von, bis) => l.reduce((s, v) => { const t = berlin(new Date(v.datum)).tag; return t >= von && t <= bis ? s + v.preis * v.menge : s; }, 0);
+    const a = summe(tag(n - 1), tag(0)), b = summe(tag(2 * n - 1), tag(n)), p = b ? Math.round((a / b - 1) * 100) : 0;
+    return `${jetzt} waren es ${geld(a)} Umsatz, ${davor} ${geld(b)}.${b && p ? ` Das sind ${Math.abs(p)} Prozent ${p > 0 ? 'mehr' : 'weniger'}.` : ''}${n === 1 ? ' Der Tag ist aber noch nicht vorbei.' : ''}`;
+  }
+  // Einzelner Artikel: „Wie viele Powerbanks habe ich noch?“, „Was kostet meine Lampe?“, „Wie oft habe ich die Lampe verkauft?“
+  if (hat(/hab(e|en)? (ich|wir)|\bmein|\bunser|lager|bestand|verkauft/)) {
+    const egal = /^(habe?n?|hast|noch|mein\w*|unser\w*|viele?|wieviele?|welche\w*|lager|bestand|verkauft?\w*|verkäufe\w*|stück|kostet?|kosten|preis\w*|diese\w*|letzte\w*|heute|gestern|vorgestern|woche\w*|monat\w*|jahr\w*|tage\w*|artikel\w*|angebot\w*|produkte?|umsatz|gewinn|verdient|neue?\w*|nachricht\w*|bestellung\w*|paket\w*|wenig|mehr|meisten|besten|bitte|gerade|aktuell|insgesamt|eigentlich|online|eine?\w*|sind|waren|wurden?|etwas|alles|muss|nachbestell\w*|ausverkauft|sachen|schon|denn|dann|davon|über|oder|nicht|kein\w*|boss)$/;
+    const worte = (f.match(/[a-zäöüß0-9]{3,}/g) || []).filter(w => (w.length > 3 || /\d/.test(w)) && !egal.test(w)).map(w => w.length > 5 ? w.replace(/(en|er|e|n|s)$/, '') : w);
+    if (worte.length) {
+      const punkte = (await holeArtikel(token)).map(a => { const t = a.titel.toLowerCase(); return { a, n: worte.filter(w => t.includes(w)).length }; }), max = Math.max(0, ...punkte.map(p => p.n));
+      const treffer = max ? punkte.filter(p => p.n === max).map(p => p.a) : [];
+      if (treffer.length) {
+        const name = treffer.length === 1 ? kurz(treffer[0].titel) : `${treffer.length} passende Artikel`;
+        if (hat(/verkauft|verkäufe/)) {
+          if (!hat(/heute|gestern|woche|tage/)) Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0) });
+          const nr = new Set(treffer.flatMap(a => [a.id, a.sku])), st = imZeitraum(await holeVerkaeufe(token)).filter(v => nr.has(v.artikelNr) || nr.has(v.sku)).reduce((s, v) => s + v.menge, 0);
+          return `${name}: ${z.t} ${st ? st + ' Stück' : 'nichts'} verkauft.`;
+        }
+        if (hat(/kostet|kosten|preis/)) return treffer.length > 3 ? `Dazu habe ich ${name}. Frag bitte etwas genauer.` : und(treffer.map(a => `${kurz(a.titel)} kostet ${geld(a.preis)}`)) + '.';
+        return treffer.length > 3 ? `Du hast ${name}, zusammen ${treffer.reduce((s, a) => s + a.bestand, 0)} Stück.` : und(treffer.map(a => `${kurz(a.titel)}: ${a.bestand ? 'noch ' + a.bestand + ' Stück' : 'ausverkauft'}`)) + '.';
+      }
+    }
+  }
+  if (hat(/wie ?viele (artikel|angebote|produkte)/) && !hat(/verkauft|bestand|lager/)) { const n = (await holeArtikel(token)).length; return `Du hast ${zahl(n, 'einen Artikel', 'Artikel')} online.`; }
   if (hat(/gewinn|verdien/)) return 'Den Gewinn siehst du in der App auf der Übersicht. ' + verkauft(await holeVerkaeufe(token));
   if (hat(/nachricht|preisvorschl|geschrieben|post\b/)) return post();
   if (hat(/bestand|lager|zur neige|bald leer|ausverkauft|nachbestell|knapp|geht aus|gehen aus/)) {
@@ -2470,9 +2500,35 @@ async function siriAntwort(env, frage) {
     return top.length ? `${z.t} am meisten verkauft: ${und(top.map(([t, n]) => `${kurz(t)}, ${n} Stück`))}.` : `${z.t} gab es keine Verkäufe.`;
   }
   if (hat(/versend|verschick|versand|paket|raus\b/)) return versand(await holeVerkaeufe(token));
+  if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/) && hat(/jahr/)) { Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 }); return 'Das ganze Jahr kann ich hier nicht zusammenrechnen. ' + verkauft(await holeVerkaeufe(token)); }
   if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/)) { const l = await holeVerkaeufe(token); return verkauft(l) + (z.hattest ? '' : ' ' + versand(l)); }
-  if (hat(/überblick|übersicht|wie läuft|wie sieht|was gibt|alles klar|neues|zusammenfassung/)) { const [l, p] = await Promise.all([holeVerkaeufe(token), post()]); return `${verkauft(l)} ${versand(l)} ${p}`; }
-  return 'Das habe ich nicht verstanden, Boss. Frag mich zum Beispiel nach Verkäufen, Umsatz, Versand, Nachrichten, Bestand oder Bestsellern.';
+  if (hat(/überblick|übersicht|zusammenfassung|alles klar|wie läuft|wie sieht'?s|wie sieht es|was gibt es neues|was gibt'?s neues|gibt es (et)?was neues/)) { const [l, p] = await Promise.all([holeVerkaeufe(token), post()]); return `${verkauft(l)} ${versand(l)} ${p}`; }
+  return siriKi(env, frage);
+}
+
+// Alles, was die App nicht selbst weiß: kostenlose KI von Cloudflare. Bekommt nur die Frage, keine Shop-Daten.
+const SIRI_KI_AM_TAG = 50; // etwa 750 von 10.000 freien Einheiten – bleibt sicher kostenlos
+async function siriKi(env, frage) {
+  const text = String(frage || '').trim().slice(0, 300);
+  if (!env.AI || text.length < 3) return 'Das habe ich nicht verstanden, Boss. Frag mich zum Beispiel nach Verkäufen, Umsatz, Versand, Nachrichten, Bestand oder Bestsellern.';
+  const schl = 'siri:ki:' + new Date().toISOString().slice(0, 10), n = Number(await env.SPEICHER.get(schl)) || 0;
+  if (n >= SIRI_KI_AM_TAG) return 'Für heute ist Schluss mit allgemeinen Fragen, Boss. Nach deinem Shop kannst du mich weiter fragen.';
+  await env.SPEICHER.put(schl, String(n + 1), { expirationTtl: 2 * 86400 });
+  const jetzt = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const system = `Du bist der Sprachassistent eines eBay-Händlers und sprichst ihn mit du an. Deine Antwort wird laut vorgelesen: Antworte auf Deutsch in höchstens drei kurzen, einfachen Sätzen, ohne Aufzählung, Formatierung, Emojis oder Links. Jetzt ist ${jetzt}. Du hast kein Internet: Bei aktuellen Nachrichten, Wetter, Kursen, Preisen oder Sportergebnissen sagst du kurz, dass du das nicht weißt. Du siehst keine Zahlen aus dem Shop: Fragt er danach, sag, dass er nach Verkäufen, Versand, Nachrichten oder Bestand fragen kann. Erfinde nichts. Wenn du etwas nicht sicher weißt, sag das.`;
+  let uhr;
+  try {
+    const r = await Promise.race([
+      env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: [{ role: 'system', content: system }, { role: 'user', content: text }], max_completion_tokens: 400, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } }),
+      new Promise((_, nein) => { uhr = setTimeout(() => nein(new Error('zu langsam')), 20000); }),
+    ]);
+    let a = String(r?.choices?.[0]?.message?.content ?? r?.response ?? '').replace(/[*_#`]+/g, '').replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/\s+/g, ' ').trim();
+    if (a.length > 600) a = a.slice(0, 600).replace(/[^.!?]*$/, '') || a.slice(0, 600);
+    return a || 'Dazu fällt mir gerade nichts ein, Boss.';
+  } catch (e) {
+    console.log('Siri-KI: ' + String(e?.message || e).slice(0, 200));
+    return 'Allgemeine Fragen kann ich gerade nicht beantworten, Boss. Versuch es später nochmal.';
+  } finally { clearTimeout(uhr); }
 }
 
 // Artikel, die beim aktuellen Verkaufstempo bald ausverkauft sind (Tage = Bestand ÷ Verkäufe pro Tag)

@@ -12,6 +12,10 @@ keep_vars = true
 binding = "SPEICHER"
 id = "d8800ca5decb4feba70d0d405037a035"
 
+# Kostenlose KI von Cloudflare für allgemeine Siri-Fragen (10.000 Einheiten am Tag frei, eine Frage braucht etwa 15)
+[ai]
+binding = "AI"
+
 [triggers]
 # Alle 2 Minuten. Nicht kürzer: jede Prüfung braucht 4 Abrufe der begrenzten eBay-Schnittstelle (Trading API)
 crons = ["*/2 * * * *"]
