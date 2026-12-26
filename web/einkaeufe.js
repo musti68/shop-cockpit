@@ -29,7 +29,7 @@ async function einkaufLaden() {
   }
   catch (e) { ekFehler = fehlerText(e); }
   ekGeladen = Date.now(); ekLaedt = false;
-  if (tab === 'einkaeufe' && !document.getElementById('dialog').open) zeichnen();
+  if ((tab === 'einkaeufe' || (tab === 'bestand' && (!offenesDetail || offenesDetail === 'b:einkauf'))) && !document.getElementById('dialog').open) zeichnen();
 }
 function einkaufSpeichern(eintraege) {
   const l = einkaufSpeicher(), t = Date.now();
@@ -56,16 +56,24 @@ function datumLesen(t) {
 const waehrungLesen = t => /€|eur/i.test(t || '') ? 'EUR' : 'USD';
 const betragText = (n, w) => (Number(n) || 0).toLocaleString('de-DE', { style: 'currency', currency: w === 'EUR' ? 'EUR' : 'USD' });
 
-// ---------- Seite ----------
+const einkaufAuffrischen = () => { if (live() && !ekLaedt && Date.now() - ekGeladen > 60e3) einkaufLaden(); };
+// Kachel auf der Seite „Bestand“
+function einkaufKachel() {
+  const l = einkaufListe(), n = s => l.filter(e => e.status === s).length, u = n('unterwegs'), b = n('bestellt');
+  return `<button class="kachel ek-kachel" data-blatt="b:einkauf"><div class="lbl">Einkäufe (Alibaba)</div><div class="wert">${u + b}</div><div class="lbl">${[u ? u + ' unterwegs' : '', b ? b + ' bestellt' : ''].filter(Boolean).join(' · ') || (l.length ? 'alles angekommen' : 'noch nichts eingetragen')}</div></button>`;
+}
+
+// ---------- Seite (über „Mehr“ oder als Kachel im Bestand) ----------
 function einkaeufeSeite() {
-  if (live() && !ekLaedt && Date.now() - ekGeladen > 60e3) einkaufLaden();
+  einkaufAuffrischen();
+  const imBestand = tab === 'bestand';
   const alle = einkaufListe().sort((a, b) => String(b.datum || '').localeCompare(String(a.datum || '')) || b.t - a.t);
   const von = s => alle.filter(e => e.status === s), offen = alle.filter(e => e.status !== 'da');
   const l = ekFilter === 'offen' ? offen : ekFilter === 'alle' ? alle : von(ekFilter);
   const summen = ['USD', 'EUR'].map(w => [w, offen.filter(e => e.waehrung === w).reduce((s, e) => s + (e.betrag || 0), 0)]).filter(x => x[1]);
   const kachel = (f, name, n, unter) => `<button class="kachel ${ekFilter === f ? 'aktiv-filter' : ''}" data-ekf="${f}"><div class="lbl">${name}</div><div class="wert">${n}</div><div class="lbl">${unter}</div></button>`;
   const tage = e => { const n = e.datum ? Math.floor((Date.now() - Date.parse(e.datum)) / 864e5) : 0; return n > 0 ? ` · vor ${n} ${n === 1 ? 'Tag' : 'Tagen'}` : ''; };
-  $inhalt.innerHTML = `${mehrKopf('Einkäufe')}
+  $inhalt.innerHTML = `${imBestand ? '<button class="btn ghost klein" id="zurueck">‹ Bestand</button><h2 style="margin-top:12px">Einkäufe</h2>' : mehrKopf('Einkäufe')}
     ${ekFehler ? `<div class="karte"><b>⚠️ Einkäufe nicht abgeglichen</b><p class="hinweis" style="margin:4px 0 0">${esc(ekFehler)}</p></div>` : ''}
     <div class="kacheln ek-kacheln">${kachel('bestellt', 'Bestellt', von('bestellt').length, 'noch nicht verschickt')}${kachel('unterwegs', 'Unterwegs', von('unterwegs').length, 'mit Sendung')}${kachel('da', 'Angekommen', von('da').length, 'erledigt')}</div>
     <div class="zeile" style="gap:8px;margin-bottom:12px;flex-wrap:wrap"><button class="btn" id="ek-neu">+ Einkauf</button><button class="btn ghost" id="ek-liste">📋 Liste einfügen</button></div>
@@ -82,6 +90,7 @@ function einkaeufeSeite() {
       <div class="zeile" style="gap:6px;flex-wrap:wrap">${e.status !== 'da' ? `<button class="btn klein gruen" data-ekda="${esc(e.id)}">✓ Angekommen</button>` : ''}<button class="btn klein ghost" data-ekedit="${esc(e.id)}">Bearbeiten</button></div></div>`; }).join('')
       : `<div class="karte"><div class="leer">${alle.length ? 'Hier ist gerade nichts' : ekLaedt ? 'Lade Einkäufe …' : 'Noch keine Einkäufe eingetragen'}</div></div>`}
     <p class="hinweis">„Verfolgen“ öffnet 17track.net – das kennt fast alle Paketdienste, auch aus China.</p>`;
+  if (imBestand) zurueckVerbinden();
   $inhalt.querySelectorAll('[data-ekf]').forEach(b => b.onclick = () => { ekFilter = ekFilter === b.dataset.ekf ? 'offen' : b.dataset.ekf; zeichnen(); });
   $inhalt.querySelectorAll('[data-ekedit]').forEach(b => b.onclick = () => einkaufBearbeiten(b.dataset.ekedit));
   $inhalt.querySelectorAll('[data-ekda]').forEach(b => b.onclick = () => einkaufDa(b.dataset.ekda));

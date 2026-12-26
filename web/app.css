@@ -1101,3 +1101,5 @@ html.dunkel .rabatt-lauf{color:#6fe3a2}
 .siri-antwort{background:var(--fuell);border-radius:14px;padding:12px 14px;margin-top:10px}
 /* Kurze Seiten: Hintergrund bis ganz unten */
 body{min-height:100vh;min-height:100dvh}
+/* Einkaufs-Kachel: steht sie allein in der Reihe, geht sie über die ganze Breite */
+@media (max-width:480px){.ek-kachel:last-child:nth-child(odd){grid-column:1/-1}}

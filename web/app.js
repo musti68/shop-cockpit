@@ -1264,7 +1264,7 @@ function sortKopf(feld, name, cls = '') {
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
 // Bestand: Startseite zeigt nur Kacheln, jede öffnet ihre eigene Seite („Blatt“). offenesDetail = 'b:…' ist ein Blatt, sonst die Artikel-Nr. in „Bearbeiten“.
-const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut' };
+const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe' };
 const bearbeitenOffen = () => tab === 'bestand' && !!offenesDetail && !BLATT[offenesDetail];
 let bearbVon = null, sortVorher = null; // Blatt, aus dem „Bearbeiten“ geöffnet wurde · Sortierung vor „Kaum angeschaut“
 function blattVorbereiten(b) {
@@ -1370,6 +1370,7 @@ function lagerUebersicht(art) {
 // Startseite „Bestand“: nur die Kacheln
 function bestandStart() {
   const alleArtikel = bestandSortiert();
+  einkaufAuffrischen();
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
     <div class="kacheln">
@@ -1378,6 +1379,7 @@ function bestandStart() {
       <button class="kachel ${niedrig().length ? 'warn' : ''}" data-blatt="b:wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
       <button class="kachel" data-blatt="b:wert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
       ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}" data-blatt="b:schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
+      ${einkaufKachel()}
     </div>
     ${artikelAbrufInfo()}
     ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
@@ -1393,6 +1395,7 @@ function bestand() {
   if (bearbeitenOffen()) return bearbeitenSeite();
   rabattDemo();
   if (!offenesDetail) return bestandStart();
+  if (offenesDetail === 'b:einkauf') return einkaeufeSeite();
   if (offenesDetail === 'b:lager' || offenesDetail === 'b:wert') return lagerUebersicht(offenesDetail === 'b:wert' ? 'wert' : 'stueck');
   const alleArtikel = bestandSortiert(), blatt = offenesDetail;
   const l = blatt === 'b:wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : blatt === 'b:schwach' ? alleArtikel.filter(schwach) : alleArtikel;
