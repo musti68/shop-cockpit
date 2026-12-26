@@ -119,7 +119,7 @@ async function datenLaden(still) {
     // Angefangene Antworten behalten (die stehen nur in der App, nicht bei eBay)
     const texte = new Map(S.daten.nachrichten.filter(n => n.entwurf || n.kiEntwurfGenutzt).map(n => [n.id, n]));
     d.nachrichten.forEach(n => { const a = texte.get(n.id); if (!a) return; if (a.entwurf) n.entwurf = a.entwurf; if (a.kiEntwurfGenutzt) n.kiEntwurfGenutzt = true; });
-    geraeteAbgleich(d); rabattAbgleich(d);
+    geraeteAbgleich(d); rabattAbgleich(d); waechterAbgleich(d);
     d.artikel.forEach(a => { a.mindest = S.mindestLive[a.sku] ?? S.einst.mindestStandard; });
     // Gelesen-Status mit dem Server abgleichen (gilt für alle Geräte)
     const server = d.gelesen || [], lokal = S.gelesen || [];
@@ -635,7 +635,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -730,6 +730,7 @@ const MEHR = [
   ['schwach', 'Ladenhüter', 'Lange ohne Verkauf – Tipps, neuer Titel, Preis, Angebot', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
   ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
   ['zeiten', 'Beste Verkaufszeiten', 'An welchen Tagen und Uhrzeiten du am meisten verkaufst', '#ff6b35', '<path d="M5 20v-7M12 20V5M19 20v-10"/>'],
+  ['saison', 'Saison-Kalender', 'Wann du für Ostern, Weihnachten & Co. bestellen musst', '#ff9f0a', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
   ['quote', 'Rückgabe-Quote', 'Welche Artikel oft zurückkommen und warum', '#e0453a', '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 5 5v2"/>'],
   ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
 ];
@@ -784,6 +785,8 @@ function uebersicht() {
     <div class="kacheln start-wischen">
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Zu versenden</div><div class="wert">${offen}</div><div class="lbl">${fristKurz(zuVersenden)}</div></button>
       <button class="kachel" id="eg-kachel" data-detail="ebaygeld">${geldKachelInhalt()}</button>
+      ${paketKachel()}
+      ${statusKachel()}
       <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
       ${(() => { const r = guthabenRest(), g = guthaben(); if (!live() && r == null) return ''; const knapp = g.leer || (r != null && r < GUTHABEN_WARNUNG);
@@ -803,7 +806,7 @@ function uebersicht() {
     ${!live() ? `<div class="karte"><h3>Ausprobieren</h3><p class="hinweis">Verkauf oder Nachricht simulieren.</p>
       <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
   monatszielVerbinden();
-  geldLaden();
+  geldLaden(); statusLaden();
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
   $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
@@ -840,6 +843,8 @@ function uebersichtDetail(art) {
   if (art === 'bestand') return bestandDetail();
   if (art === 'gewinn') return gewinnDetail();
   if (art === 'ebaygeld') return geldDetail();
+  if (art === 'vstatus') return statusDetail();
+  if (art === 'pakete') return paketDetail();
   if (art === 'versendet') return versendetDetail();
   if (art === 'angebote') return angeboteDetail();
   const tage = Number(art);
@@ -3146,7 +3151,8 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  else if (h === 'pakete' || h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
   else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
   else if (h.startsWith('chat=')) { tab = 'nachrichten'; offenesDetail = null; offeneNachricht = decodeURIComponent(h.slice(5)); }

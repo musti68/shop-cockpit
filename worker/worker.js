@@ -109,6 +109,7 @@ export default {
       }
       // eBay-Guthaben und letzte Auszahlungen (nur lesen)
       if (url.pathname === '/api/guthaben') return json(await holeGuthaben(env, url.searchParams.get('neu') === '1'));
+      if (url.pathname === '/api/verkaeufer-status') return json(await holeVerkaeuferStatus(env, url.searchParams.get('neu') === '1'));
       if (url.pathname === '/api/zustand') return json(await zustand(env));
       // Rückgaben (nur lesen – Annehmen/Erstatten macht der Nutzer bei eBay)
       if (url.pathname === '/api/rueckgaben') return json(await holeRueckgaben(await zugang(env)));
@@ -133,7 +134,8 @@ export default {
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id] && n.status === 'neu') n.kiEntwurf = entwuerfe[n.id].text;
-        return json({ artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
+        const am = await env.SPEICHER.get('automatik', 'json') || {}, waechter = { preisWaechter: am.preisWaechter, saisonMeldung: am.saisonMeldung, saisonWochen: am.saisonWochen };
+        return json({ waechter, artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), am Jahresanfang mindestens 120 Tage (Rückgabe-Quote, Stammkunden), 1 Std. zwischengespeichert
@@ -337,6 +339,9 @@ export default {
         if (typeof b.bewertungBitte === 'boolean') { a.bewertungBitte = b.bewertungBitte; if (b.bewertungBitte) a.bewertungSeit = new Date().toISOString(); }
         if (typeof b.kaeuferBewerten === 'boolean') a.kaeuferBewerten = b.kaeuferBewerten;
         if (typeof b.kaeuferText === 'string') a.kaeuferText = b.kaeuferText.trim().slice(0, 80);
+        if (b.preisWaechter && typeof b.preisWaechter.an === 'boolean') a.preisWaechter = { an: b.preisWaechter.an, ab: [5, 10, 20].includes(b.preisWaechter.ab) ? b.preisWaechter.ab : 5 };
+        if (typeof b.saisonMeldung === 'boolean') a.saisonMeldung = b.saisonMeldung;
+        if ([2, 4, 6, 10].includes(b.saisonWochen)) a.saisonWochen = b.saisonWochen;
         if (typeof b.signatur === 'string') a.signatur = b.signatur.slice(0, 200);
         if (typeof b.shopName === 'string') a.shopName = b.shopName.trim().slice(0, 40);
         await env.SPEICHER.put('automatik', JSON.stringify(a));
@@ -656,7 +661,140 @@ async function pruefenKern(env, eintrag) {
   if ((eintrag.quelle || 'zeitplan') === 'zeitplan') {
     try { await tagesbericht(env, verkaeufe, false, artikel); } catch (e) { eintrag.bericht = String(e.message).slice(0, 100); }
     try { await monatsbericht(env, token); } catch (e) { eintrag.monat = String(e.message).slice(0, 100); }
+    try { await waechterLauf(env, token, artikel, verkaeufe); } catch (e) { eintrag.waechter = String(e.message).slice(0, 200); }
   }
+}
+
+// ---------- Verkäufer-Status (Analytics API, nur lesen) ----------
+// Die drei Werte, nach denen eBay Verkäufer in Deutschland einstuft
+const STATUS_WERTE = [
+  ['DEFECTIVE_TRANSACTION_RATE', 'Mängel', 'z. B. von dir abgebrochene Verkäufe'],
+  ['CLAIMS_SAF_RATE', 'Ungelöste Fälle', 'eBay musste für den Käufer entscheiden'],
+  ['SHIPPING_MISS_RATE', 'Zu spät verschickt', 'nach deiner Versandfrist'],
+];
+async function holeVerkaeuferStatus(env, neu) {
+  const gemerkt = await env.SPEICHER.get('vstatus', 'json');
+  if (gemerkt && Date.now() - Date.parse(gemerkt.zeit) < (neu ? 60e3 : 12 * 36e5)) return gemerkt;
+  const r = await fetch(`${EBAY}/sell/analytics/v1/seller_standards_profile`, { headers: { Authorization: 'Bearer ' + await zugang(env) } });
+  const j = r.status === 204 ? {} : await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.');
+  if (!r.ok) throw new Error('eBay-Status: ' + (j.errors?.[0]?.message || 'Fehler ' + r.status));
+  const alleP = j.standardsProfiles || [], programm = ['PROGRAM_DE', alleP.find(p => p.defaultProgram)?.program, 'PROGRAM_GLOBAL'].find(n => alleP.some(p => p.program === n));
+  const zyklus = art => alleP.find(p => p.program === programm && p.cycle?.cycleType === art);
+  const stufe = p => p?.standardsLevel || p?.standardslevel || null, zahl = v => { const n = parseFloat(v?.value ?? v); return Number.isFinite(n) ? n : null; };
+  // Werte aus der Hochrechnung (Stand heute), nicht aus der letzten Monats-Prüfung
+  const jetzt = zyklus('CURRENT'), bald = zyklus('PROJECTED'), werte = [];
+  for (const [key, name, text] of STATUS_WERTE) {
+    const m = (bald || jetzt)?.metrics?.find(x => x.metricKey === key), wert = zahl(m?.value), grenze = zahl(m?.thresholdUpperBound) ?? zahl(m?.thresholdLowerBound);
+    if (wert !== null && grenze > 0) werte.push({ key, name, text, wert, grenze, schlecht: m.level === 'BELOW_STANDARD' });
+  }
+  const aus = { stufe: stufe(jetzt) || stufe(bald), prognose: stufe(bald) || stufe(jetzt), werte, zeit: new Date().toISOString() };
+  await env.SPEICHER.put('vstatus', JSON.stringify(aus), { expirationTtl: 3 * 86400 });
+  return aus;
+}
+
+// ---------- Wächter im Hintergrund: Preise, Saison, Verkäufer-Status, Pakete ----------
+// Läuft im 2-Minuten-Takt mit, aber nur 9–20 Uhr und jede Prüfung höchstens 1× am Tag. Alles steht in einem Eintrag ('waechter:stand').
+const PREISE_JE_LAUF = 2, PREISE_JE_TAG = 100; // schont Abruf- und Speicher-Grenzen des Gratis-Tarifs
+async function waechterLauf(env, token, artikel, verkaeufe) {
+  const j = berlin();
+  if (j.stunde < 9 || j.stunde > 20) return;
+  const auto = await env.SPEICHER.get('automatik', 'json') || {}, st = await env.SPEICHER.get('waechter:stand', 'json') || {};
+  const vorher = JSON.stringify(st), fehler = [];
+  const sichern = async () => { const neu = JSON.stringify(st); if (neu !== vorher) await env.SPEICHER.put('waechter:stand', neu); };
+  if (st.tag !== j.tag) {
+    // Tag zuerst merken: geht etwas schief, wird morgen wieder geprüft und nicht alle 2 Minuten
+    st.tag = j.tag; await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
+    const meldungen = [];
+    for (const f of [() => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st), () => paketePruefen(token, st, verkaeufe)])
+      try { const m = await f(); if (m) meldungen.push(m); } catch (e) { fehler.push(String(e.message || e).slice(0, 80)); }
+    await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
+    for (const m of meldungen) await anAlleSenden(env, m);
+  } else if (auto.preisWaechter?.an) {
+    const m = await preisePruefen(env, auto.preisWaechter.ab || 5, st, j.tag, artikel);
+    await sichern();
+    if (m) await anAlleSenden(env, m);
+  }
+  if (fehler.length) throw new Error(fehler.join(' · '));
+}
+
+const geld = n => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+async function preisePruefen(env, ab, st, tag, artikel) {
+  const p = st.preis = st.preis || { gemeldet: {} };
+  if (p.fertig === tag) return null;
+  const liste = artikel.filter(a => a.preis > 0 && a.titel).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  if (p.tag !== tag) Object.assign(p, { tag, geprueft: 0, treffer: [] });
+  const soll = Math.min(liste.length, PREISE_JE_TAG), dran = [];
+  // Hinter dem zuletzt geprüften Artikel weitermachen, am Ende wieder von vorn
+  let i = p.letzter ? liste.findIndex(a => String(a.id).localeCompare(p.letzter) > 0) : 0; if (i < 0) i = 0;
+  while (dran.length < PREISE_JE_LAUF && p.geprueft + dran.length < soll) { dran.push(liste[i]); i = (i + 1) % liste.length; }
+  if (dran.length) {
+    p.letzter = String(dran[dran.length - 1].id); p.geprueft += dran.length;
+    const appToken = await appZugang(env), eigene = new Set(artikel.map(a => String(a.id)));
+    for (const a of dran) {
+      const e = await preisVergleich(env, appToken, a, false, eigene).catch(() => null), g = e?.guenstigste?.[0];
+      if (!g || !e.median || e.anzahl < 3) continue;
+      const eigen = a.preis + (e.eigenerVersand || 0), weniger = (1 - g.gesamt / eigen) * 100, alt = p.gemeldet[a.id];
+      // Dasselbe nur einmal melden – erst wieder, wenn es noch billiger wird oder nach 30 Tagen
+      if (weniger < ab || (alt && g.gesamt > alt.preis * 0.99 && Date.now() - alt.zeit < 30 * 864e5)) continue;
+      p.gemeldet[a.id] = { preis: g.gesamt, zeit: Date.now() };
+      p.treffer.push({ titel: a.titel.slice(0, 60), preis: g.gesamt, eigen });
+    }
+  }
+  if (p.geprueft < soll) return null;
+  const t = p.treffer; p.fertig = tag; p.treffer = [];
+  const da = new Set(liste.map(a => String(a.id)));
+  for (const id of Object.keys(p.gemeldet)) if (!da.has(id)) delete p.gemeldet[id];
+  if (!t.length) return null;
+  const zeile = x => `${x.titel}: ${geld(x.preis)}, du ${geld(x.eigen)}`;
+  return { titel: t.length === 1 ? '🔔 Jemand ist billiger' : `🔔 ${t.length} Artikel gibt es billiger`, text: t.slice(0, 3).map(zeile).join('\n') + (t.length > 3 ? `\nund ${t.length - 3} weitere` : ''), tag: 'preiswaechter', ziel: '/#preise' };
+}
+
+async function statusPruefen(env, st) {
+  const s = await holeVerkaeuferStatus(env), alt = st.status, rang = { BELOW_STANDARD: 0, ABOVE_STANDARD: 1, TOP_RATED: 2 };
+  if (!(s.stufe in rang)) return null;
+  const knapp = s.werte.filter(w => w.schlecht || (w.wert > 0 && w.wert >= w.grenze * 0.7));
+  st.status = { stufe: s.stufe, prognose: s.prognose, knapp: knapp.map(w => w.key) };
+  if (!alt) return knapp.length ? statusMeldung(knapp) : null;
+  const name = { BELOW_STANDARD: 'Unterdurchschnittlich', ABOVE_STANDARD: 'Überdurchschnittlich', TOP_RATED: 'Top-Bewertung' };
+  if (rang[s.stufe] < rang[alt.stufe]) return { titel: '⚠️ Verkäufer-Status gesunken', text: `Du bist bei eBay jetzt „${name[s.stufe]}“.`, tag: 'vstatus', ziel: '/#vstatus' };
+  if (rang[s.prognose] < rang[s.stufe] && rang[s.prognose] < rang[alt.prognose]) return { titel: '⚠️ Verkäufer-Status in Gefahr', text: `Bei der nächsten Prüfung wärst du „${name[s.prognose]}“.`, tag: 'vstatus', ziel: '/#vstatus' };
+  const neu = knapp.filter(w => !(alt.knapp || []).includes(w.key));
+  return neu.length ? statusMeldung(neu) : null;
+}
+const statusMeldung = l => ({ titel: '⚠️ Verkäufer-Status wird knapp', text: l.map(w => `${w.name}: ${String(w.wert).replace('.', ',')} % (Grenze ${String(w.grenze).replace('.', ',')} %)`).join('\n'), tag: 'vstatus', ziel: '/#vstatus' });
+
+async function paketePruefen(token, st, verkaeufe) {
+  const heute = Date.parse(berlin().tag), tage = d => Math.round((heute - Date.parse(berlin(new Date(d)).tag)) / 864e5), z = await holeZustellungen(token);
+  const haengt = Object.entries(z).filter(([, p]) => p.sendungsnr && !p.zugestellt && (p.lieferungBis ? tage(p.lieferungBis) > 0 : p.versendetAm && tage(p.versendetAm) >= 7)).map(([id]) => id);
+  const alt = new Set(st.pakete || []), neu = haengt.filter(id => !alt.has(id));
+  st.pakete = haengt;
+  if (!neu.length) return null;
+  const v = verkaeufe.find(x => x.bestellnr === neu[0]);
+  return { titel: neu.length === 1 ? '📦 Ein Paket ist überfällig' : `📦 ${neu.length} Pakete sind überfällig`, text: (neu.length === 1 && v ? `${v.titel} an ${v.kaeufer}. ` : '') + 'Willst du Bescheid geben?', tag: 'pakete', ziel: '/#pakete' };
+}
+
+// Gleiche Rechnung wie im Saison-Kalender der App (web/ideen.js) – hier mit UTC-Tagen
+const CHINA_NEUJAHR = { 2027: [1, 6], 2028: [0, 26], 2029: [1, 13], 2030: [1, 3] };
+function saisonTermine(j) {
+  const a = j % 19, b = Math.floor(j / 100), c = j % 100, d = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30,
+    e = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - d - c % 4) % 7, f = d + e - 7 * Math.floor((a + 11 * d + 22 * e) / 451) + 114;
+  const T = 864e5, o = Date.UTC(j, Math.floor(f / 31) - 1, f % 31 + 1), mai1 = Date.UTC(j, 4, 1), nov1 = Date.UTC(j, 10, 1), wt = t => new Date(t).getUTCDay();
+  const l = [['💝', 'Valentinstag', Date.UTC(j, 1, 14)], ['🎭', 'Karneval', o - 48 * T], ['🐣', 'Ostern', o], ['💐', 'Muttertag', mai1 + ((7 - wt(mai1)) % 7 + 7) * T], ['☀️', 'Sommer & Urlaub', Date.UTC(j, 5, 21)],
+    ['🎃', 'Halloween', Date.UTC(j, 9, 31)], ['🛍️', 'Black Friday', nov1 + ((4 - wt(nov1) + 7) % 7 + 22) * T], ['🎄', 'Weihnachten', Date.UTC(j, 11, 24)]].map(([bild, name, tag]) => ({ bild, name, tag }));
+  if (CHINA_NEUJAHR[j]) l.push({ bild: '🏮', name: 'Chinesisches Neujahr', tag: Date.UTC(j, ...CHINA_NEUJAHR[j]), china: true });
+  return l;
+}
+function saisonPruefen(auto, st, tag) {
+  if (auto.saisonMeldung === false) return null;
+  const heute = Date.parse(tag), j = new Date(heute).getUTCFullYear(), wochen = auto.saisonWochen || 6, gemeldet = st.saison = st.saison || {};
+  for (const k of Object.keys(gemeldet)) if (heute - Date.parse(gemeldet[k]) > 300 * 864e5) delete gemeldet[k];
+  const l = [...saisonTermine(j), ...saisonTermine(j + 1)].map(t => ({ ...t, bis: t.tag - (t.china ? 14 : 21 + wochen * 7) * 864e5, k: t.name + ' ' + new Date(t.tag).getUTCFullYear() }))
+    .filter(t => { const n = Math.round((t.bis - heute) / 864e5); return n >= 0 && n <= 7 && !gemeldet[t.k]; });
+  if (!l.length) return null;
+  for (const t of l) gemeldet[t.k] = tag;
+  const kurz = d => new Date(d).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return { titel: l.length === 1 ? `${l[0].bild} Jetzt für ${l[0].name} bestellen` : '📅 Jetzt Ware bestellen', text: l.map(t => t.china ? `Vor dem Chinesischen Neujahr bestellen, bis ${kurz(t.bis)}. Danach haben viele Werke zu.` : `${t.name} am ${kurz(t.tag)}: bestellen bis ${kurz(t.bis)}`).join('\n'), tag: 'saison', ziel: '/#saison' };
 }
 
 // ---------- Web Push (VAPID + aes128gcm, RFC 8291/8292) ----------

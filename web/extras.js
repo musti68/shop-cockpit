@@ -272,6 +272,7 @@ function preisSeite() {
   const liste = alleL.filter(x => preisFilter === 'alle' || x.u.art === preisFilter);
   const kachel = (art, titel, farbe, unter) => `<button class="kachel ${preisFilter === art ? 'aktiv-filter' : ''}" data-prf="${art}" style="--f:${farbe};--t:${farbe}24"><div class="lbl">${titel}</div><div class="wert">${zahl(art)}</div><div class="hinweis">${unter}</div></button>`;
   $inhalt.innerHTML = `${mehrKopf('Preis-Assistent')}
+    ${waechterKarte()}
     ${preisLaedt ? '<div class="karte pr-laedt"><span class="dreh">⏳</span> Vergleiche deine Preise mit ähnlichen Angeboten bei eBay …</div>' : ''}
     ${alleL.length ? `<div class="kacheln">${kachel('teuer', 'Zu teuer', '#ff3b30', 'über 15 % drüber')}${kachel('billig', 'Zu günstig', '#ff9500', 'Geld verschenkt?')}${kachel('ok', 'Passt', '#34c759', '±15 % vom Üblichen')}${kachel('ohne', 'Kein Vergleich', '#8e8e93', 'zu wenig Angebote')}</div>
     ${verlust ? `<div class="karte" style="background:rgba(255,59,48,.08)"><b>⚠️ ${verlust} Artikel ${verlust === 1 ? 'macht' : 'machen'} beim jetzigen Preis Verlust</b><p class="hinweis" style="margin:4px 0 0">Gerechnet mit Einkaufspreis, eBay-Gebühren, Etikett und Verpackung aus den Einstellungen.</p></div>` : ''}
@@ -304,6 +305,7 @@ function preisSeite() {
   $inhalt.querySelectorAll('[data-prf]').forEach(b => b.onclick = () => { preisFilter = preisFilter === b.dataset.prf ? 'alle' : b.dataset.prf; preisSeite(); });
   $inhalt.querySelectorAll('[data-prkonk]').forEach(b => b.onclick = () => { const el = document.getElementById('prk-' + b.dataset.prkonk); el.classList.toggle('hidden'); b.textContent = el.classList.contains('hidden') ? 'Konkurrenz ansehen' : 'Konkurrenz ausblenden'; });
   $inhalt.querySelectorAll('[data-prsetz]').forEach(b => b.onclick = () => preisAendern(b.dataset.prsetz, b.dataset.preis ? Number(b.dataset.preis) : undefined, () => { if (tab === 'preise') preisSeite(); }));
+  waechterVerbinden();
   const nb = document.getElementById('pr-neu'); if (nb) nb.onclick = () => preiseLaden(true);
 }
 

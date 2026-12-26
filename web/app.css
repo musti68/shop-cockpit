@@ -1110,3 +1110,20 @@ body{min-height:100vh;min-height:100dvh}
 .rabatt-prozent{flex:none;background:var(--rot);color:#fff;font-weight:700;font-size:14px;border-radius:10px;padding:5px 9px;white-space:nowrap}
 /* eBay-Guthaben */
 .eg-gross{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:2px 0 8px}
+
+/* ---------- Preis-Wächter, Saison, Status, Pakete (ideen.js) ---------- */
+.id-schalter{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:0;color:var(--text);font-size:16px}
+.id-schalter small{display:block;color:var(--grau);font-size:13px;font-weight:400}
+.id-schalter input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:51px;height:31px;border-radius:16px;background:rgba(120,120,128,.32);position:relative;transition:background .2s;margin:0;cursor:pointer}
+.id-schalter input::after{content:'';position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.25);transition:transform .2s}
+.id-schalter input:checked{background:var(--gruen)}.id-schalter input:checked::after{transform:translateX(20px)}
+.id-reihe{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.id-liste{margin-top:8px}
+.id-zeile{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:.5px solid var(--linie);color:inherit;text-decoration:none}
+.id-zeile:last-child{border-bottom:0}.id-zeile small{display:block;color:var(--grau);font-size:13px}
+.sk-karte{display:flex;gap:12px}.sk-bild{font-size:30px;line-height:1.1}.sk-text{flex:1;min-width:0}.sk-text p{margin:4px 0 0}.sk-text .btn{margin-top:10px}
+.sk-karte.jetzt{box-shadow:inset 0 0 0 1.5px var(--gelb)}
+.vs-punkt{display:inline-block;width:15px;height:15px;border-radius:50%;margin-right:8px}
+.vs-prognose{margin:12px 0 0;padding-top:12px;border-top:.5px solid var(--linie)}
+.vs-wert{padding:10px 0}.vs-balken{height:8px;border-radius:4px;background:var(--fuell);overflow:hidden;margin:6px 0}.vs-balken i{display:block;height:100%;border-radius:4px}
+html.dunkel .vs-balken{background:rgba(255,255,255,.1)}
