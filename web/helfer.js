@@ -229,3 +229,27 @@ function zeitenSeite() {
   $inhalt.querySelectorAll('[data-zt]').forEach(b => b.onclick = () => { zeitenTage = +b.dataset.zt; zeichnen(); });
   aelteVerbinden();
 }
+
+// ---------- Begrüßung beim Öffnen (index.html): Zahlen und Wetter ----------
+// Zahlen kommen aus den gespeicherten Daten und werden angepasst, sobald eBay geantwortet hat
+function grussZahlen() {
+  const z = document.querySelector('#gruss-info span'); if (!z) return;
+  const v = offeneVerkaeufe().length, n = S.daten.nachrichten.filter(ungelesen).length;
+  const t = [v ? `📦 ${v} zu versenden` : '', n ? `💬 ${n} neue Nachricht${n === 1 ? '' : 'en'}` : ''].filter(Boolean).join('\n') || '✓ Alles erledigt';
+  if (z.textContent !== t) z.textContent = t;
+}
+// Wetter für Remscheid: Messwerte des Deutschen Wetterdienstes über brightsky.dev (kostenlos, ohne Schlüssel)
+const WETTER = { 'clear-day': '☀️ Sonnig', 'clear-night': '🌙 Klar', 'partly-cloudy-day': '⛅ Leicht bewölkt', 'partly-cloudy-night': '☁️ Leicht bewölkt', cloudy: '☁️ Bewölkt', fog: '🌫️ Nebel',
+  wind: '💨 Windig', rain: '🌧️ Regen', sleet: '🌨️ Schneeregen', snow: '❄️ Schnee', hail: '🌨️ Hagel', thunderstorm: '⛈️ Gewitter' };
+async function grussWetter() {
+  if (!document.getElementById('gruss-info')) return;
+  const zeigen = w => { const el = document.querySelector('#gruss-info span:last-child'); if (el) el.textContent = `${WETTER[w.icon] ? WETTER[w.icon] + ', ' : '🌡️ '}${w.grad} °C in Remscheid`; };
+  try {
+    const alt = JSON.parse(localStorage.wetter || 'null');
+    if (alt && Date.now() - alt.zeit < 30 * 60e3) return zeigen(alt);
+    const w = (await (await fetch('https://api.brightsky.dev/current_weather?lat=51.18&lon=7.19')).json()).weather;
+    if (typeof w.temperature !== 'number') return;
+    const neu = { zeit: Date.now(), icon: w.icon, grad: Math.round(w.temperature) || 0 };
+    localStorage.wetter = JSON.stringify(neu); zeigen(neu);
+  } catch (e) {} // ohne Wetter geht es auch
+}

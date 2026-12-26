@@ -495,6 +495,7 @@ function toastAktion(text, knopf, fn) {
 function zaehlerSetzen() {
   const neu = S.daten.nachrichten.filter(ungelesen).length;
   const z = document.getElementById('nachr-zahl'); z.textContent = neu; z.classList.toggle('hidden', !neu);
+  grussZahlen();
 }
 // Animation beim Seitenwechsel: neuer Reiter = einblenden, Detail öffnen = von rechts, zurück = von links.
 // Läuft nur, wenn sich die Ansicht wirklich ändert (nicht beim automatischen Aktualisieren).
@@ -3053,6 +3054,7 @@ pruefeBestand();
 designAnwenden();
 appNameAnwenden();
 zeichnen();
+grussWetter();
 bilderLaden();
 if (live()) synchronisieren();
 setInterval(syncTakt, 15e3); // prüft, ob ein Abruf fällig ist (offene App: alle 2 Minuten, siehe sync.js)
