@@ -8,6 +8,7 @@
 - Geheime Werte (Schlüssel, Passwörter) nie in Dateien schreiben – sie liegen nur bei Cloudflare.
 - Kundenantworten, Angebote, Preis-/Bestandsänderungen bei eBay nur nach Bestätigung durch den Nutzer in der App.
 - Versandetiketten kauft der Nutzer direkt bei eBay – keine DHL/Sendcloud-Anbindung bauen.
-- **Selbstständig mitdenken:** Beim Bauen passende kleine Verbesserungen gleich mit einbauen (z. B. Beschriftungen, Summen, Vergleichswerte, Hell/Dunkel prüfen) und danach kurz sagen, was dazukam. Größeres oder alles, was bei eBay etwas ändert, vorher fragen.
-- **Hochladen:** Fertige Änderungen ohne Nachfrage auf `main` hochladen (der Nutzer will das so).
+- **Immer erst Vorschau:** Vor jeder Änderung an diesem Projekt, auch vor kleinen, zuerst eine Vorschau schicken (Bild; bei nicht Sichtbarem kurz beschreiben, was sich ändert). Bis der Nutzer bestätigt, nichts an den Projektdateien ändern und nichts hochladen. Vorschauen außerhalb des Projektordners bauen. Kommt nach der Bestätigung etwas dazu, das nicht in der Vorschau war: neue Vorschau.
+- **Selbstständig mitdenken:** Beim Bauen passende kleine Verbesserungen gleich in der Vorschau mit zeigen (z. B. Beschriftungen, Summen, Vergleichswerte, Hell/Dunkel prüfen) und kurz sagen, was dazukam. Größeres oder alles, was bei eBay etwas ändert, vorher fragen.
+- **Hochladen:** Bestätigte Änderungen nach dem Testen ohne weitere Nachfrage auf `main` hochladen.
 - Antworten und Erklärungen immer auf Deutsch.
