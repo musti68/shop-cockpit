@@ -85,6 +85,7 @@ function bearbeitenSeite() {
   const zahlFeld = (attr, wert, einheit, extra) => `<div class="mit-einheit"><input ${attr} type="number" min="0" ${extra} value="${esc(wert)}"><span>${einheit}</span></div>`;
   $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2>
     <p class="hinweis">Bei eBay ändert sich erst etwas, wenn du unten speicherst und bestätigst.</p>
+    ${rabattVon(a.id) ? '<p class="hinweis">🏷️ Hier läuft gerade ein Rabatt. Änderst du jetzt den Preis, bleibt dein neuer Preis auch nach dem Rabatt.</p>' : ''}
     <div class="karte"><h3>Titel${vari ? '' : ', Preis & Stückzahl'}</h3>
       <label for="be-titel">Titel <span class="zaehlt" id="be-titel-z">${N.titel.length}/80</span></label>
       <textarea id="be-titel" maxlength="80" rows="2" style="min-height:64px">${esc(N.titel)}</textarea>

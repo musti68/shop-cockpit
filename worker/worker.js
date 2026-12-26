@@ -105,6 +105,7 @@ export default {
         const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token, artikelInfo), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
           holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
+        const rabatte = await rabatteLaden(env);
         const weg = new Set(geloescht || []), nachrichten = ebayMeldungenZuordnen(nachrichtenAlle.filter(n => !weg.has(n.id)), verkaeufe);
         const etiketten = finanzen;
         // Versand- und Zustell-Angaben von eBay (Sendungsverfolgung) an die Verkäufe hängen
@@ -117,7 +118,7 @@ export default {
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id] && n.status === 'neu') n.kiEntwurf = entwuerfe[n.id].text;
-        return json({ artikel, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
+        return json({ artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), am Jahresanfang mindestens 120 Tage (Rückgabe-Quote, Stammkunden), 1 Std. zwischengespeichert
@@ -452,6 +453,10 @@ export default {
         return json(await preisAendern(await zugang(env), b));
       }
 
+      // --- Rabatt geben / beenden (Bestand → Rabatt), beides erst nach Bestätigung in der App ---
+      if (url.pathname === '/api/rabatt' && req.method === 'POST') return json(await rabattStarten(env, await req.json()));
+      if (url.pathname === '/api/rabatt-ende' && req.method === 'POST') return json(await rabatteBeenden(env, await req.json()));
+
       if (url.pathname === '/api/preisvorschlag' && req.method === 'POST') {
         const b = await req.json();
         const aktion = { annehmen: 'Accept', ablehnen: 'Decline', gegen: 'Counter' }[b.aktion];
@@ -496,6 +501,7 @@ export default {
     // Bewertungs-Bitten (1× am Tag) und die normale Prüfung laufen unabhängig voneinander:
     // Fehler im einen Teil halten den anderen nicht auf, und keiner beendet den Lauf vorzeitig.
     ctx.waitUntil((async () => {
+      await rabatteAbgelaufen(env).catch(() => {});
       await bewertungsLauf(env).catch(() => {}); // Fehler stehen in 'bewertung:status' (laufFehler)
       await pruefen(env).catch(async e => {
         const log = await env.SPEICHER.get('pruefen:log', 'json').catch(() => null) || [];
@@ -877,7 +883,7 @@ async function preiseLaden(token, itemId) {
     return { sku: entx(wert(v, 'SKU')), preis: Number(wert(v, 'StartPrice') || 0), menge, bestand: Math.max(0, menge - verkauft),
       werte: alle(teil(v, 'VariationSpecifics'), 'NameValueList').map(n => ({ name: entx(wert(n, 'Name')), wert: entx(wert(n, 'Value')) })) };
   });
-  return { itemId, preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
+  return { itemId, typ: wert(item, 'ListingType'), status: wert(teil(item, 'SellingStatus'), 'ListingStatus'), preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), varianten };
 }
 
 // Eingestellten Artikel als Vorlage für ein neues Angebot laden (Titel, Beschreibung, Kategorie, Merkmale, Preis, Varianten, Fotos)
@@ -995,6 +1001,100 @@ async function preisAendern(token, b) {
   if (ohneSku.length)
     await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations></Item>`);
   return { ok: true, geaendert: liste.length };
+}
+
+// ---------- Rabatt auf Zeit: Preis senken, alten Preis merken, später zurückstellen ----------
+// 'rabatt:<eBay-Nr.>' = der gemerkte Rabatt mit den alten Preisen (gelöscht = beendet), 'rabatte' = Übersicht aller Rabatte.
+// Die Übersicht schreibt nur die App-Anfrage, nie der Zeitplan: KV ist an anderen Orten bis zu 1 Min. veraltet,
+// sonst könnte der Zeitplan einen gerade gestarteten Rabatt wieder aus der Übersicht werfen.
+const rund = p => Math.round(p * 100) / 100, gleichPreis = (a, b) => Math.abs(a - b) < 0.005;
+const variKennung = v => v.sku || JSON.stringify((v.werte || []).map(w => [w.name, w.wert]));
+// KV erlaubt je Schlüssel nur 1 Schreibvorgang pro Sekunde → kurz warten und nochmal
+async function kvSetzen(env, k, w) { for (let i = 0; ; i++) try { return await env.SPEICHER.put(k, JSON.stringify(w)); } catch (e) { if (i >= 2) throw e; await new Promise(r => setTimeout(r, 1100)); } }
+// Übersicht ohne die, die der Zeitplan schon beendet hat
+async function rabatteLaden(env) {
+  const l = await env.SPEICHER.get('rabatte', 'json') || {};
+  await Promise.all(Object.keys(l).filter(id => l[id].bis && l[id].bis <= Date.now()).slice(0, 15).map(async id => {
+    const r = await env.SPEICHER.get('rabatt:' + id, 'json'); if (r) l[id].fehler = r.fehler; else delete l[id];
+  }));
+  return l;
+}
+const rabattKurz = r => ({ prozent: r.prozent, bis: r.bis, alt: r.alt, neu: r.neu, varianten: r.varianten.length });
+async function rabattStarten(env, b) {
+  const itemId = String(b.itemId || ''), prozent = Number(b.prozent), tage = Number(b.tage);
+  if (!/^\d+$/.test(itemId) || !Number.isInteger(prozent) || prozent < 1 || prozent > 80 || ![0, 1, 3, 7].includes(tage)) throw new Error('Ungültige Angaben');
+  const da = await env.SPEICHER.get('rabatt:' + itemId, 'json');
+  if (da) { // schon einer da (z. B. vom anderen Gerät) → nicht doppelt senken, nur wieder anzeigen
+    await kvSetzen(env, 'rabatte', { ...await rabatteLaden(env), [itemId]: rabattKurz(da) });
+    return { ok: true, rabatt: rabattKurz(da) };
+  }
+  const token = await zugang(env), ist = await preiseLaden(token, itemId);
+  if (ist.typ === 'Chinese') throw new Error('Bei Auktionen geht das nicht');
+  if (ist.status && ist.status !== 'Active') throw new Error('Dieses Angebot läuft bei eBay nicht mehr');
+  const senke = p => rund(p * (100 - prozent) / 100), varianten = ist.varianten.map(v => ({ k: variKennung(v), alt: v.preis, neu: senke(v.preis) }));
+  const alt = varianten.length ? Math.min(...varianten.map(v => v.alt)) : ist.preis;
+  if (!(alt > 0)) throw new Error('eBay hat keinen Preis geliefert – bitte nochmal versuchen');
+  if (senke(alt) < 0.99) throw new Error('eBay erlaubt keinen Preis unter 0,99 €');
+  const r = { prozent, start: Date.now(), bis: tage ? Date.now() + tage * 864e5 : 0, alt, neu: senke(alt), varianten };
+  // Erst merken, dann ändern: so geht der alte Preis nie verloren
+  await kvSetzen(env, 'rabatt:' + itemId, r);
+  await kvSetzen(env, 'rabatte', { ...await rabatteLaden(env), [itemId]: rabattKurz(r) });
+  try { await preisAendern(token, { itemId, preis: r.neu, varianten: ist.varianten.map((v, i) => ({ ...v, preis: varianten[i].neu })) }); }
+  catch (e) {
+    // Bei Varianten kann ein Teil schon geändert sein → alles zurück; klappt das nicht, bleibt der Rabatt zum Beenden stehen
+    try { await rabattZurueck(token, itemId, r); } catch { throw new Error(e.message + ' – Bitte den Rabatt im Bestand beenden und die Preise bei eBay prüfen.'); }
+    await env.SPEICHER.delete('rabatt:' + itemId);
+    const l = await rabatteLaden(env); delete l[itemId]; await kvSetzen(env, 'rabatte', l);
+    throw e;
+  }
+  return { ok: true, rabatt: rabattKurz(r) };
+}
+// Alte Preise wieder einstellen – nur dort, wo noch der Rabattpreis steht (sonst hat der Nutzer selbst etwas geändert)
+async function rabattZurueck(token, itemId, r) {
+  const ist = await preiseLaden(token, itemId);
+  if (ist.status && ist.status !== 'Active') return {}; // Angebot beendet → nichts mehr zurückzustellen
+  if (!ist.varianten.length) {
+    if (gleichPreis(ist.preis, r.neu)) { await preisAendern(token, { itemId, preis: r.alt }); return { preis: r.alt }; }
+    return { preis: ist.preis, hinweis: gleichPreis(ist.preis, r.alt) ? '' : 'Der Preis wurde während des Rabatts geändert und bleibt deshalb so.' };
+  }
+  const merk = new Map(r.varianten.map(v => [v.k, v])), zurueck = []; let anders = 0;
+  for (const v of ist.varianten) {
+    const m = merk.get(variKennung(v));
+    if (m && gleichPreis(v.preis, m.neu) && !gleichPreis(m.neu, m.alt)) { v.preis = m.alt; zurueck.push(v); } else if (!m || !gleichPreis(v.preis, m.alt)) anders++;
+  }
+  if (zurueck.length) await preisAendern(token, { itemId, varianten: zurueck });
+  return { preis: Math.min(...ist.varianten.map(v => v.preis)), hinweis: anders ? `${anders} Variante${anders === 1 ? ' wurde' : 'n wurden'} während des Rabatts geändert oder neu angelegt. Bitte dort den Preis prüfen.` : '' };
+}
+async function rabatteBeenden(env, b) {
+  const ids = Array.isArray(b.itemIds) ? b.itemIds.map(String) : [];
+  if (!ids.length || ids.length > 5 || ids.some(i => !/^\d+$/.test(i))) throw new Error('Ungültige Angaben');
+  const token = await zugang(env), ergebnis = [];
+  for (const itemId of ids) {
+    try {
+      const r = await env.SPEICHER.get('rabatt:' + itemId, 'json');
+      const e = r ? await rabattZurueck(token, itemId, r) : {}; // fehlt = schon beendet
+      if (r) await env.SPEICHER.delete('rabatt:' + itemId);
+      ergebnis.push({ itemId, ok: true, ...e });
+    } catch (e) { ergebnis.push({ itemId, ok: false, fehler: String(e.message || e) }); }
+  }
+  const l = await rabatteLaden(env); for (const e of ergebnis) if (e.ok) delete l[e.itemId];
+  await kvSetzen(env, 'rabatte', l);
+  return { ergebnis };
+}
+// Zeitplan (alle 2 Min.): abgelaufene Rabatte beenden; nach einem Fehler alle 30 Min. neu versuchen und 1× melden
+async function rabatteAbgelaufen(env) {
+  const l = await env.SPEICHER.get('rabatte', 'json') || {};
+  let n = 0;
+  for (const itemId of Object.keys(l).filter(id => l[id].bis && l[id].bis <= Date.now())) {
+    const r = await env.SPEICHER.get('rabatt:' + itemId, 'json');
+    if (!r || !r.bis || r.bis > Date.now() || Date.now() - (r.versuch || 0) < 18e5) continue;
+    if (++n > 3) break; // Rest beim nächsten Lauf
+    try { await rabattZurueck(await zugang(env), itemId, r); await env.SPEICHER.delete('rabatt:' + itemId); }
+    catch (e) {
+      await kvSetzen(env, 'rabatt:' + itemId, { ...r, versuch: Date.now(), fehler: String(e.message || e).slice(0, 200) });
+      if (!r.versuch) await anAlleSenden(env, { titel: '⚠️ Rabatt nicht beendet', text: 'Der alte Preis konnte nicht eingestellt werden. Bitte im Bestand auf „Beenden“ tippen.', tag: 'rabatt-' + itemId, ziel: '/#bestand' }).catch(() => {});
+    }
+  }
 }
 
 // Angebote, bei denen es Interessenten gibt (beobachtet oder im Warenkorb) – Negotiation API, 30 Min. zwischengespeichert

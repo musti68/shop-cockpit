@@ -119,7 +119,7 @@ async function datenLaden(still) {
     // Angefangene Antworten behalten (die stehen nur in der App, nicht bei eBay)
     const texte = new Map(S.daten.nachrichten.filter(n => n.entwurf || n.kiEntwurfGenutzt).map(n => [n.id, n]));
     d.nachrichten.forEach(n => { const a = texte.get(n.id); if (!a) return; if (a.entwurf) n.entwurf = a.entwurf; if (a.kiEntwurfGenutzt) n.kiEntwurfGenutzt = true; });
-    geraeteAbgleich(d);
+    geraeteAbgleich(d); rabattAbgleich(d);
     d.artikel.forEach(a => { a.mindest = S.mindestLive[a.sku] ?? S.einst.mindestStandard; });
     // Gelesen-Status mit dem Server abgleichen (gilt für alle Geräte)
     const server = d.gelesen || [], lokal = S.gelesen || [];
@@ -1122,6 +1122,7 @@ function titelAendern(aid, entwurf) {
 async function preisAendern(aid, vorschlag, danach) {
   const a = S.daten.artikel.find(x => x.id === aid);
   if (!a) return;
+  if (rabattVon(a.id)) return toast('Hier läuft ein Rabatt – bitte zuerst beenden');
   let info;
   try { toast('Lade Preise von eBay …'); info = await api('/api/preise-laden', { itemId: a.id }); }
   catch (e) { return toast('Preise nicht geladen: ' + e.message); }
@@ -1323,6 +1324,7 @@ function lagerUebersicht(art) {
 
 function bestand() {
   if (offenesDetail) return bearbeitenSeite();
+  rabattDemo();
   const alleArtikel = bestandSortiert();
   const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
   const aktiv = f => bestandFilter === f ? ' gewaehlt' : '';
@@ -1349,13 +1351,14 @@ function bestand() {
             .map(([w, t]) => `<option value="${w}"${w === bestandSort.feld + ':' + (bestandSort.auf ? 1 : 0) ? ' selected' : ''}>${t}</option>`).join('')}
         </select></label>
     </div>
+    ${rabattLeiste()}
     <div class="artikel-liste">
       ${l.map(a => { const knapp = a.bestand <= a.mindest; return `<div class="art${knapp ? ' knapp' : ''}" data-suche="${esc((a.titel + ' ' + a.sku + ' ' + a.id).toLowerCase())}">
         <div class="art-oben">
           ${a.bild ? `<img class="art-bild art-klick" data-detail="${a.id}" src="${esc(a.bild)}" alt="" loading="lazy">` : `<div class="art-bild leer-bild art-klick" data-detail="${a.id}">📦</div>`}
           <div class="art-text">
             <div class="art-titel art-klick" data-detail="${a.id}">${esc(a.titel)} <span class="art-mehr">›</span></div>
-            <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}${a.ohneSku ? ' · <span class="hinweis">ohne Art.-Nr.</span>' : ''}</div>
+            <div class="art-meta">${live() ? `<button class="preis-knopf" data-preis="${a.id}" title="Preis ändern">${euro(a.preis)} ✎</button>` : `<b>${euro(a.preis)}</b>`}${rabattAlt(a)}${typeof a.aufrufe === 'number' ? ` · 👁 ${a.aufrufe.toLocaleString('de-DE')}` : ''}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}${knapp ? ' · <span class="rot-text">nachbestellen</span>' : schwach(a) ? ' · <span class="gelb-text">kaum angeschaut</span>' : ''}${a.ohneSku ? ' · <span class="hinweis">ohne Art.-Nr.</span>' : ''}</div>
           </div>
           <div class="art-bestand">${live() ? `<button data-nach="${a.id}" title="Bestand ändern">${a.bestand}<small>Stück ✎</small></button>` : `<input class="mini" type="number" min="0" data-feld="bestand" data-id="${a.id}" value="${a.bestand}"><small>Stück</small>`}</div>
         </div>
@@ -1364,8 +1367,8 @@ function bestand() {
           <label>EK €<input type="number" min="0" step="0.01" inputmode="decimal" data-ek="${esc(a.sku)}" placeholder="?" value="${ekVon(a.sku) ?? ''}"></label>
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
-        ${variantenChips(a)}
-        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button><button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel ändern</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
+        ${variantenChips(a)}${rabattZeile(a)}
+        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button>${rabattKnopf(a)}<button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
@@ -1375,6 +1378,7 @@ function bestand() {
   $inhalt.querySelectorAll('[data-bearb]').forEach(b => b.onclick = () => bearbeitenOeffnen(b.dataset.bearb));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
+  rabattVerbinden();
   document.getElementById('k-lager').onclick = () => lagerUebersicht('stueck');
   document.getElementById('k-warenwert').onclick = () => lagerUebersicht('wert');
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));

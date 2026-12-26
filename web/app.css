@@ -1085,3 +1085,13 @@ html.dunkel #gruss-wetter{color:#eebf6a}
 @keyframes gruss-rein{from{opacity:0;transform:translateY(14px)}}
 @keyframes gruss-text{from{opacity:0}}
 @keyframes gruss-weg{to{opacity:0;transform:scale(1.06);visibility:hidden}}
+/* Rabatt im Bestand */
+.rabatt-lauf{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;padding:9px 12px;border-radius:12px;font-size:14px;background:rgba(31,184,102,.12);color:#12703a}
+.rabatt-lauf button{flex:none}
+html.dunkel .rabatt-lauf{color:#6fe3a2}
+.rabatt-wahl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.rabatt-wahl button{border:0;padding:10px 14px;min-height:42px;border-radius:11px;background:var(--fuell);color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.rabatt-wahl .an{background:var(--blau);color:#fff}
+.rabatt-preis{background:var(--fuell);border-radius:14px;padding:12px 14px;margin-top:12px}
+.rabatt-preis b{font-size:21px}
+.rabatt-preis s,.art-meta s{opacity:.65}
