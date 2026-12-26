@@ -285,7 +285,10 @@ export default {
         const kritisch = erhalten.liste.filter(f => f.typ !== 'Positive');
         const pr = await Promise.all(kritisch.map(f => env.SPEICHER.get('fbpruef:' + f.id, 'json')));
         kritisch.forEach((f, i) => { if (pr[i]) f.pruefung = pr[i]; });
-        return json({ ...erhalten, offen: Array.isArray(offen) ? offen : [], offenFehler: offen.fehler || null });
+        if (Array.isArray(offen)) offen.forEach(t => { t.vonKaeufer = bewertungZumKauf(t, erhalten.liste); });
+        const am = await env.SPEICHER.get('automatik', 'json') || {}, ks = await env.SPEICHER.get('kaeuferbew:status', 'json') || {};
+        const kaeuferAuto = { an: !!am.kaeuferBewerten, lauf: ks.lauf || null, laufFehler: ks.laufFehler || null, bewertet: ks.bewertet || [], fehler: ks.fehler || [] };
+        return json({ kaeuferAuto, ...erhalten, offen: Array.isArray(offen) ? offen : [], offenFehler: offen.fehler || null });
       }
       // Kann eine schlechte Bewertung entfernt werden? KI prüft Text, Versand und Chat – beantragt wird nichts automatisch
       if (url.pathname === '/api/bewertung-loeschung' && req.method === 'POST') {
@@ -308,17 +311,7 @@ export default {
         const token = await zugang(env), ergebnis = [];
         let fehlerFolge = 0;
         for (const t of liste) {
-          // Laut eBay reicht die Bestellposten-Nr. (OrderLineItemID); zusätzliche Angaben, die nicht exakt passen
-          // (z. B. Käufername), führen zu Fehler 55. Darum zuerst nur damit, sonst die klassische Variante.
-          const rest = `<CommentType>Positive</CommentType><CommentText>${x(text)}</CommentText>`;
-          const versuche = [];
-          if (t.bestellposten) versuche.push(`<OrderLineItemID>${x(t.bestellposten)}</OrderLineItemID>${rest}`);
-          if (t.itemId) versuche.push(`<ItemID>${x(t.itemId)}</ItemID>${t.transaktion ? `<TransactionID>${x(t.transaktion)}</TransactionID>` : ''}<TargetUser>${x(t.kaeufer)}</TargetUser>${rest}`);
-          let ok = false, fehler = '';
-          for (const v of versuche) {
-            try { await trading(token, 'LeaveFeedback', v); ok = true; break; }
-            catch (e) { fehler = fehler || String(e.message || e).slice(0, 400); }
-          }
+          const { ok, fehler } = await kaeuferPositivBewerten(token, t, text);
           ergebnis.push(ok ? { kaeufer: t.kaeufer, ok: true } : { kaeufer: t.kaeufer, ok: false, fehler: fehler || 'Keine Bestell-Nummer vorhanden' });
           fehlerFolge = ok ? 0 : fehlerFolge + 1;
           // Gleicher Fehler 3× hintereinander am Anfang → abbrechen statt alle durchzuprobieren
@@ -340,6 +333,8 @@ export default {
         const b = await req.json();
         const a = await env.SPEICHER.get('automatik', 'json') || {};
         if (typeof b.bewertungBitte === 'boolean') { a.bewertungBitte = b.bewertungBitte; if (b.bewertungBitte) a.bewertungSeit = new Date().toISOString(); }
+        if (typeof b.kaeuferBewerten === 'boolean') a.kaeuferBewerten = b.kaeuferBewerten;
+        if (typeof b.kaeuferText === 'string') a.kaeuferText = b.kaeuferText.trim().slice(0, 80);
         if (typeof b.signatur === 'string') a.signatur = b.signatur.slice(0, 200);
         if (typeof b.shopName === 'string') a.shopName = b.shopName.trim().slice(0, 40);
         await env.SPEICHER.put('automatik', JSON.stringify(a));
@@ -516,6 +511,7 @@ export default {
     ctx.waitUntil((async () => {
       await rabatteAbgelaufen(env).catch(() => {});
       await bewertungsLauf(env).catch(() => {}); // Fehler stehen in 'bewertung:status' (laufFehler)
+      await kaeuferBewertenLauf(env).catch(() => {}); // Fehler stehen in 'kaeuferbew:status' (laufFehler)
       await pruefen(env).catch(async e => {
         const log = await env.SPEICHER.get('pruefen:log', 'json').catch(() => null) || [];
         await env.SPEICHER.put('pruefen:log', JSON.stringify([{ zeit: new Date().toISOString(), quelle: 'zeitplan', fehler: String(e.message || e).slice(0, 200) }, ...log].slice(0, 40))).catch(() => {});
@@ -2698,6 +2694,57 @@ async function holeOffeneBewertungen(token) {
     itemId: wert(teil(t, 'Item'), 'ItemID'), titel: entx(wert(teil(t, 'Item'), 'Title')), transaktion: wert(t, 'TransactionID'), bestellposten: wert(t, 'OrderLineItemID'),
     kaeufer: entx(wert(teil(t, 'Buyer'), 'UserID')),
   })).filter(t => t.kaeufer && t.itemId);
+}
+// Einen Käufer positiv bewerten
+async function kaeuferPositivBewerten(token, t, text) {
+  // Laut eBay reicht die Bestellposten-Nr. (OrderLineItemID); zusätzliche Angaben, die nicht exakt passen
+  // (z. B. Käufername), führen zu Fehler 55. Darum zuerst nur damit, sonst die klassische Variante.
+  const rest = `<CommentType>Positive</CommentType><CommentText>${x(text)}</CommentText>`;
+  const versuche = [];
+  if (t.bestellposten) versuche.push(`<OrderLineItemID>${x(t.bestellposten)}</OrderLineItemID>${rest}`);
+  if (t.itemId) versuche.push(`<ItemID>${x(t.itemId)}</ItemID>${t.transaktion ? `<TransactionID>${x(t.transaktion)}</TransactionID>` : ''}<TargetUser>${x(t.kaeufer)}</TargetUser>${rest}`);
+  let fehler = '';
+  for (const v of versuche) {
+    try { await trading(token, 'LeaveFeedback', v); return { ok: true, fehler: '' }; }
+    catch (e) { fehler = fehler || String(e.message || e).slice(0, 400); }
+  }
+  return { ok: false, fehler };
+}
+// Welche Bewertung hat der Käufer zu genau diesem Kauf abgegeben? (Positive / Neutral / Negative / null)
+function bewertungZumKauf(t, erhalten) {
+  const genau = erhalten.find(f => (t.bestellposten && f.bestellposten === t.bestellposten) || (t.transaktion && t.transaktion !== '0' && f.transaktion === t.transaktion && f.itemId === t.itemId));
+  // Nur wenn eBay zur Bewertung keine Kaufnummer liefert: über Käufer + Artikel
+  const f = genau || erhalten.find(f => !f.bestellposten && !(f.transaktion && f.transaktion !== '0') && f.itemId === t.itemId && String(f.von).toLowerCase() === String(t.kaeufer).toLowerCase());
+  return f ? f.typ : null;
+}
+// Automatik (Schalter in der App): Käufer, die uns positiv bewertet haben, ebenfalls positiv bewerten – höchstens 1× pro Stunde
+async function kaeuferBewertenLauf(env) {
+  const auto = await env.SPEICHER.get('automatik', 'json') || {};
+  if (!auto.kaeuferBewerten) return 0;
+  const sperre = new Request('https://cache.intern/kaeufer-bewerten');
+  if (await caches.default.match(sperre)) return 0;
+  await caches.default.put(sperre, new Response('1', { headers: { 'Cache-Control': 'max-age=3600' } }));
+  const status = await env.SPEICHER.get('kaeuferbew:status', 'json') || { bewertet: [], fehler: [] };
+  const versuche = status.versuche || {};
+  let n = 0;
+  try {
+    const token = await zugang(env);
+    const [{ liste }, offen] = await Promise.all([holeBewertungen(token), holeOffeneBewertungen(token)]);
+    const schl = t => t.bestellposten || t.itemId + '-' + t.transaktion;
+    const dran = offen.filter(t => bewertungZumKauf(t, liste) === 'Positive' && (versuche[schl(t)]?.n || 0) < 3).slice(0, 10);
+    let folge = 0;
+    for (const t of dran) {
+      const { ok, fehler } = await kaeuferPositivBewerten(token, t, auto.kaeuferText || 'Schnelle Zahlung, gerne wieder. Vielen Dank!');
+      const eintrag = { zeit: new Date().toISOString(), kaeufer: t.kaeufer, titel: t.titel, itemId: t.itemId };
+      if (ok) { status.bewertet.unshift(eintrag); n++; folge = 0; delete versuche[schl(t)]; }
+      else { status.fehler.unshift({ ...eintrag, meldung: fehler || 'Keine Bestell-Nummer vorhanden' }); versuche[schl(t)] = { n: (versuche[schl(t)]?.n || 0) + 1, zeit: Date.now() }; if (++folge >= 3) break; }
+    }
+    delete status.laufFehler;
+  } catch (e) { status.laufFehler = String(e.message || e).slice(0, 200); }
+  for (const k of Object.keys(versuche)) if (Date.now() - versuche[k].zeit > 60 * 864e5) delete versuche[k];
+  status.versuche = versuche; status.bewertet = status.bewertet.slice(0, 30); status.fehler = status.fehler.slice(0, 15); status.lauf = new Date().toISOString();
+  await env.SPEICHER.put('kaeuferbew:status', JSON.stringify(status));
+  return n;
 }
 // Text der Bewertungs-Bitte – in der Wir-Form, mit Shop-Namen unter dem Gruß
 function bewertungsText(auto, kaeufer, titel) {
