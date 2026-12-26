@@ -531,7 +531,7 @@ function schnappschuss() {
 const ansichtTiefe = () => (offenesDetail ? (bearbeitenOffen() ? 2 : 1) : 0) + (offeneNachricht ? 1 : 0);
 // Ausschnitt einer Kachel auf dem Bildschirm (für das Auf- und Zuklappen)
 function kachelAusschnitt(el) {
-  const r = el.getBoundingClientRect();
+  const r = (el.closest('.rabatt-lauf') || el).getBoundingClientRect();
   return `inset(${Math.max(0, r.top)}px ${Math.max(0, innerWidth - r.right)}px ${Math.max(0, innerHeight - r.bottom)}px ${Math.max(0, r.left)}px round 20px)`;
 }
 const GANZ = 'inset(0px 0px 0px 0px round 0px)';
@@ -1264,7 +1264,7 @@ function sortKopf(feld, name, cls = '') {
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
 // Bestand: Startseite zeigt nur Kacheln, jede öffnet ihre eigene Seite („Blatt“). offenesDetail = 'b:…' ist ein Blatt, sonst die Artikel-Nr. in „Bearbeiten“.
-const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe' };
+const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe', 'b:rabatt': 'Rabatte' };
 const bearbeitenOffen = () => tab === 'bestand' && !!offenesDetail && !BLATT[offenesDetail];
 let bearbVon = null, sortVorher = null; // Blatt, aus dem „Bearbeiten“ geöffnet wurde · Sortierung vor „Kaum angeschaut“
 function blattVorbereiten(b) {
@@ -1396,6 +1396,7 @@ function bestand() {
   rabattDemo();
   if (!offenesDetail) return bestandStart();
   if (offenesDetail === 'b:einkauf') return einkaeufeSeite();
+  if (offenesDetail === 'b:rabatt') return rabattSeite();
   if (offenesDetail === 'b:lager' || offenesDetail === 'b:wert') return lagerUebersicht(offenesDetail === 'b:wert' ? 'wert' : 'stueck');
   const alleArtikel = bestandSortiert(), blatt = offenesDetail;
   const l = blatt === 'b:wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : blatt === 'b:schwach' ? alleArtikel.filter(schwach) : alleArtikel;

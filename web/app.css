@@ -1103,3 +1103,8 @@ html.dunkel .rabatt-lauf{color:#6fe3a2}
 body{min-height:100vh;min-height:100dvh}
 /* Einkaufs-Kachel: steht sie allein in der Reihe, geht sie über die ganze Breite */
 @media (max-width:480px){.ek-kachel:last-child:nth-child(odd){grid-column:1/-1}}
+/* Laufende Rabatte ansehen */
+.rabatt-lauf .rabatt-auf{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:4px 0;cursor:pointer}
+.rabatt-auf small{display:block;font-size:12px;opacity:.8}
+.rabatt-neu{margin-top:4px;font-size:15px}.rabatt-neu s{color:var(--grau)}.rabatt-neu b{color:var(--gruen);font-size:17px}
+.rabatt-prozent{flex:none;background:var(--rot);color:#fff;font-weight:700;font-size:14px;border-radius:10px;padding:5px 9px;white-space:nowrap}
