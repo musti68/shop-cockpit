@@ -2433,104 +2433,156 @@ async function tagesbericht(env, verkaeufe, sofort = false, artikel = []) {
 
 // ---------- Siri: Frage → kurzer Satz zum Vorlesen. Nur lesen, keine Käufernamen (das iPhone spricht laut) ----------
 async function siriAntwort(env, frage) {
-  const f = String(frage || '').toLowerCase().slice(0, 300), hat = r => r.test(f);
-  const zahl = (n, eins, viele) => `${n === 0 ? 'keine' : n === 1 ? eins.split(' ')[0] : n} ${n === 1 ? eins.split(' ').slice(1).join(' ') : viele}`;
-  const geld = n => n.toFixed(2).replace('.', ',') + ' Euro', kurz = t => String(t || '').split(/\s+/).slice(0, 5).join(' '), und = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0];
-  const tag = n => berlin(new Date(Date.now() - n * 864e5)).tag;
-  // Allgemeine Fragen („Was heißt Paket auf Englisch?“, „Wie kann ich mehr verkaufen?“) nicht mit Shop-Zahlen verwechseln
-  if (hat(/auf (englisch|türkisch|französisch|spanisch|italienisch|polnisch|deutsch)|übersetz|was (heißt|bedeutet|ist (ein|eine|der|die|das)\b)|wie (kann|könnte|sollte|soll|macht|schreib)|was (kann|könnte|sollte) (ich|man)|\btipps?\b|warum|wieso|weshalb|erklär|rechne|prozent|\bwitz/)) return siriKi(env, frage);
-  // Sprachen, Wortbedeutungen und „wie lange/schwer/teuer …“ sind allgemein, außer es geht um eigene Sachen („Wie heißt mein bester Artikel?“)
-  if (!hat(/\bmein|\bunser|\bhab(e|en)? (ich|wir)/) && hat(/engli(s)?ch|türkisch|französisch|spanisch|italienisch|polnisch|russisch|arabisch|\bhei(ß|ss)(t|en)\b|bedeutung|bedeutet|(nennt|sagt|schreibt) man|erfunden|wie (lange|schwer|groß|teuer|weit|alt|hoch)\b/)) return siriKi(env, frage);
-  const token = await zugang(env);
-  // Zeitraum wie in der App: „Woche“ = letzte 7 Tage, „Monat“ = letzte 30 Tage
-  const z = hat(/vorgestern/) ? { t: 'Vorgestern', von: tag(2), bis: tag(2), hattest: 1 } : hat(/gestern/) ? { t: 'Gestern', von: tag(1), bis: tag(1), hattest: 1 }
-    : hat(/woche|7 tage|sieben tage/) ? { t: 'In den letzten 7 Tagen', von: tag(6), bis: tag(0), hattest: 1 } : hat(/monat|30 tage|dreißig tage/) ? { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 } : { t: 'Heute', von: tag(0), bis: tag(0) };
-  const imZeitraum = l => l.filter(v => { const t = berlin(new Date(v.datum)).tag; return t >= z.von && t <= z.bis; });
-  const verkauft = l => { const w = imZeitraum(l), u = w.reduce((s, v) => s + v.preis * v.menge, 0); return w.length ? `${z.t} ${z.hattest ? 'hattest' : 'hast'} du ${zahl(w.length, 'einen Verkauf', 'Verkäufe')} mit ${geld(u)} Umsatz.` : `${z.t} ${z.hattest ? 'gab es keine Verkäufe' : 'gibt es noch keine Verkäufe'}.`; };
-  const versand = l => {
-    const offen = new Map(); for (const v of l) if (v.status === 'bezahlt') { const b = Date.parse(v.versandBis) || Infinity; offen.set(v.bestellnr, Math.min(b, offen.get(v.bestellnr) ?? Infinity)); }
-    if (!offen.size) return 'Es ist alles verschickt.';
-    const b = [...offen.values()], ueber = b.filter(x => x < Date.now()).length, heute = b.filter(x => x >= Date.now() && x < Infinity && berlin(new Date(x)).tag === tag(0)).length;
-    return `Du hast noch ${zahl(offen.size, 'ein Paket', 'Pakete')} zu verschicken.${ueber ? ` ${ueber === 1 ? 'Eins ist' : ueber + ' sind'} überfällig.` : ''}${heute ? ` ${heute === 1 ? 'Eins muss' : heute + ' müssen'} heute noch raus.` : ''}`;
-  };
-  const post = async () => {
-    const [alle_, gelesen, ungelesenM, weg] = await Promise.all([holeNachrichten(token, env), ...['gelesen', 'ungelesen', 'geloescht'].map(k => env.SPEICHER.get(k, 'json'))]);
-    const l = alle_.filter(n => !(weg || []).includes(n.id));
-    const neu = l.filter(n => !n.angebot && ((ungelesenM || []).includes(n.id) || (n.status === 'neu' && !n.gelesenEbay && !(gelesen || []).includes(n.id)))).length, pv = l.filter(n => n.angebot && n.status === 'neu').length;
-    return `Du hast ${zahl(neu, 'eine neue Nachricht', 'neuen Nachrichten')}${pv ? ` und ${zahl(pv, 'einen offenen Preisvorschlag', 'offene Preisvorschläge')}` : ''}.`.replace(/(\d+) neuen/, '$1 neue');
-  };
-  // Vergleich: „Lief es besser als letzte Woche?“
-  if (hat(/besser|schlechter|vergleich|(mehr|weniger) (verkauft |verkäufe |umsatz )?als/)) {
-    const [n, jetzt, davor] = hat(/monat|30 tage/) ? [30, 'In den letzten 30 Tagen', 'in den 30 Tagen davor'] : hat(/woche|7 tage/) ? [7, 'In den letzten 7 Tagen', 'in den 7 Tagen davor'] : [1, 'Heute', 'gestern'];
-    const l = await holeVerkaeufe(token, new Date(Date.now() - (2 * n + 1) * 864e5));
-    const summe = (von, bis) => l.reduce((s, v) => { const t = berlin(new Date(v.datum)).tag; return t >= von && t <= bis ? s + v.preis * v.menge : s; }, 0);
-    const a = summe(tag(n - 1), tag(0)), b = summe(tag(2 * n - 1), tag(n)), p = b ? Math.round((a / b - 1) * 100) : 0;
-    return `${jetzt} waren es ${geld(a)} Umsatz, ${davor} ${geld(b)}.${b && p ? ` Das sind ${Math.abs(p)} Prozent ${p > 0 ? 'mehr' : 'weniger'}.` : ''}${n === 1 ? ' Der Tag ist aber noch nicht vorbei.' : ''}`;
-  }
-  // Einzelner Artikel: „Wie viele Powerbanks habe ich noch?“, „Was kostet meine Lampe?“, „Wie oft habe ich die Lampe verkauft?“
-  if (hat(/hab(e|en)? (ich|wir)|\bmein|\bunser|lager|bestand|verkauft/)) {
-    const egal = /^(habe?n?|hast|noch|mein\w*|unser\w*|viele?|wieviele?|welche\w*|lager|bestand|verkauft?\w*|verkäufe\w*|stück|kostet?|kosten|preis\w*|diese\w*|letzte\w*|heute|gestern|vorgestern|woche\w*|monat\w*|jahr\w*|tage\w*|artikel\w*|angebot\w*|produkte?|umsatz|gewinn|verdient|neue?\w*|nachricht\w*|bestellung\w*|paket\w*|wenig|mehr|meisten|besten|bitte|gerade|aktuell|insgesamt|eigentlich|online|eine?\w*|sind|waren|wurden?|etwas|alles|muss|nachbestell\w*|ausverkauft|sachen|schon|denn|dann|davon|über|oder|nicht|kein\w*|boss)$/;
-    const worte = (f.match(/[a-zäöüß0-9]{3,}/g) || []).filter(w => (w.length > 3 || /\d/.test(w)) && !egal.test(w)).map(w => w.length > 5 ? w.replace(/(en|er|e|n|s)$/, '') : w);
-    if (worte.length) {
-      const punkte = (await holeArtikel(token)).map(a => { const t = a.titel.toLowerCase(); return { a, n: worte.filter(w => t.includes(w)).length }; }), max = Math.max(0, ...punkte.map(p => p.n));
-      const treffer = max ? punkte.filter(p => p.n === max).map(p => p.a) : [];
-      if (treffer.length) {
-        const name = treffer.length === 1 ? kurz(treffer[0].titel) : `${treffer.length} passende Artikel`;
-        if (hat(/verkauft|verkäufe/)) {
-          if (!hat(/heute|gestern|woche|tage/)) Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0) });
-          const nr = new Set(treffer.flatMap(a => [a.id, a.sku])), st = imZeitraum(await holeVerkaeufe(token)).filter(v => nr.has(v.artikelNr) || nr.has(v.sku)).reduce((s, v) => s + v.menge, 0);
-          return `${name}: ${z.t} ${st ? st + ' Stück' : 'nichts'} verkauft.`;
-        }
-        if (hat(/kostet|kosten|preis/)) return treffer.length > 3 ? `Dazu habe ich ${name}. Frag bitte etwas genauer.` : und(treffer.map(a => `${kurz(a.titel)} kostet ${geld(a.preis)}`)) + '.';
-        return treffer.length > 3 ? `Du hast ${name}, zusammen ${treffer.reduce((s, a) => s + a.bestand, 0)} Stück.` : und(treffer.map(a => `${kurz(a.titel)}: ${a.bestand ? 'noch ' + a.bestand + ' Stück' : 'ausverkauft'}`)) + '.';
-      }
-    }
-  }
-  if (hat(/wie ?viele (artikel|angebote|produkte)/) && !hat(/verkauft|bestand|lager/)) { const n = (await holeArtikel(token)).length; return `Du hast ${zahl(n, 'einen Artikel', 'Artikel')} online.`; }
-  if (hat(/gewinn/) || (hat(/verdien/) && hat(/\bich\b|\bwir\b|heute|gestern|woche|monat/))) return 'Den Gewinn siehst du in der App auf der Übersicht. ' + verkauft(await holeVerkaeufe(token));
-  if (hat(/nachricht|preisvorschl|geschrieben|^post$|(ich|neue) post\b/)) return post();
-  if (hat(/bestand|lager|zur neige|bald leer|ausverkauft|nachbestell|knapp|geht aus|gehen aus/)) {
-    const [artikel, einst] = await Promise.all([holeArtikel(token), env.SPEICHER.get('einst', 'json')]);
-    const knapp = artikel.filter(a => a.bestand <= (einst?.mindest?.[a.sku] ?? einst?.standard ?? 3)).sort((a, b) => a.bestand - b.bestand), leer = knapp.filter(a => a.bestand === 0).length;
-    if (!knapp.length) return 'Von allem ist genug auf Lager.';
-    return `${knapp.length === 1 ? 'Ein Artikel hat' : knapp.length + ' Artikel haben'} wenig Bestand${leer ? `, davon ${leer === 1 ? 'ist einer' : 'sind ' + leer} ausverkauft` : ''}. ${knapp.length > 3 ? 'Am dringendsten: ' : ''}${und(knapp.slice(0, 3).map(a => `${kurz(a.titel)} mit ${a.bestand} Stück`))}.`;
-  }
-  if (hat(/am besten|am meisten|bestseller|meistverkauft|läuft am|beste[rsn]? (artikel|produkt|angebot)/)) {
-    if (!hat(/heute|gestern|woche|tage/)) Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 });
-    const je = {}; for (const v of imZeitraum(await holeVerkaeufe(token))) je[v.titel] = (je[v.titel] || 0) + v.menge;
-    const top = Object.entries(je).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    return top.length ? `${z.t} am meisten verkauft: ${und(top.map(([t, n]) => `${kurz(t)}, ${n} Stück`))}.` : `${z.t} gab es keine Verkäufe.`;
-  }
-  if (hat(/versend|verschick|versand|raus\b/) || (hat(/pakete?\b/) && (!hat(/\b(ein|einem|einen|das|dem) paket\b/) || hat(/hab(e|en)? (ich|wir)|muss ich/)) && (hat(/pakete\b/) || hat(/muss|hab|noch|heute|offen/)))) return versand(await holeVerkaeufe(token));
-  if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/) && hat(/jahr/)) { Object.assign(z, { t: 'In den letzten 30 Tagen', von: tag(29), bis: tag(0), hattest: 1 }); return 'Das ganze Jahr kann ich hier nicht zusammenrechnen. ' + verkauft(await holeVerkaeufe(token)); }
-  if (hat(/verkauf|verkäuf|umsatz|bestellung|eingenommen/)) { const l = await holeVerkaeufe(token); return verkauft(l) + (z.hattest ? '' : ' ' + versand(l)); }
-  if (hat(/überblick|übersicht|zusammenfassung|alles klar|wie läuft|wie sieht'?s|wie sieht es|was gibt es neues|was gibt'?s neues|gibt es (et)?was neues/)) { const [l, p] = await Promise.all([holeVerkaeufe(token), post()]); return `${verkauft(l)} ${versand(l)} ${p}`; }
-  return siriKi(env, frage);
+  const text = String(frage || '').trim().slice(0, 300);
+  if (text.length < 3) return SIRI_HILFE;
+  // Zuerst versteht die KI die Frage – egal wie sie formuliert ist. Fällt sie aus, helfen die Stichwörter.
+  let plan = null, grund = '';
+  try { plan = await siriVerstehen(env, text); } catch (e) { grund = String(e?.message || e); console.log('Siri-KI: ' + grund.slice(0, 200)); }
+  if (!plan) plan = siriStichwort(text);
+  const nurAllgemein = plan.themen.every(t => t === 'allgemein');
+  if (nurAllgemein) return plan.antwort || (!env.AI ? SIRI_HILFE : grund === 'Tagesgrenze' ? 'Für heute ist Schluss mit allgemeinen Fragen, Boss. Nach deinem Shop kannst du mich weiter fragen.' : 'Allgemeine Fragen kann ich gerade nicht beantworten, Boss. Versuch es später nochmal.');
+  const satz = await siriAusfuehren(env, plan);
+  return /^(Welchen Artikel|So weit zurück)/.test(satz) ? satz : 'Ich hab nachgeschaut, Boss. ' + satz;
+}
+const SIRI_HILFE = 'Das habe ich nicht verstanden, Boss. Frag mich zum Beispiel nach Verkäufen, Umsatz, Versand, Nachrichten, Bestand oder Bestsellern.';
+const SIRI_KI_AM_TAG = 150; // etwa 3.000 von 10.000 freien Einheiten – bleibt sicher kostenlos
+const SIRI_THEMEN = {
+  umsatz: 'Verkäufe, Umsatz, Bestellungen, Einnahmen in einem Zeitraum',
+  vergleich: 'ob es besser oder schlechter läuft als in einem anderen Zeitraum',
+  gewinn: 'eigener Gewinn oder Verdienst mit dem Shop',
+  versand: 'was er noch verschicken, einpacken oder zur Post bringen muss',
+  nachrichten: 'neue Nachrichten von Käufern und Preisvorschläge',
+  wenig_bestand: 'welche Artikel knapp oder ausverkauft sind, was er nachbestellen muss',
+  bestseller: 'was sich am besten verkauft',
+  artikel_bestand: 'wie viel von einem bestimmten eigenen Artikel da ist (suche ausfüllen)',
+  artikel_preis: 'was ein bestimmter eigener Artikel bei ihm kostet (suche ausfüllen)',
+  artikel_verkauft: 'wie oft ein bestimmter eigener Artikel verkauft wurde (suche ausfüllen)',
+  anzahl_artikel: 'wie viele Angebote er online hat',
+  ueberblick: 'wie es im Shop insgesamt läuft, was es Neues gibt',
+  allgemein: 'alles andere: Wissen, Übersetzen, Rechnen, Tipps, Plaudern',
+};
+const tagPlus = (tag, n) => new Date(Date.parse(tag + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+// KI (Cloudflare, kostenlos) ordnet die Frage ein. Sie bekommt nur die Frage, keine Shop-Daten; die Zahlen rechnet immer die App.
+async function siriVerstehen(env, text) {
+  if (!env.AI) return null;
+  const schl = 'siri:ki:' + new Date().toISOString().slice(0, 10), n = Number(await env.SPEICHER.get(schl)) || 0;
+  if (n >= SIRI_KI_AM_TAG) throw new Error('Tagesgrenze');
+  await env.SPEICHER.put(schl, String(n + 1), { expirationTtl: 2 * 86400 });
+  const heute = berlin().tag, jetzt = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const system = `Du bist der Sprachassistent eines eBay-Händlers. Du bekommst, was er gesprochen hat. Spracherkennung macht Fehler: Achte auf den Sinn, nicht auf einzelne Wörter. Jetzt ist ${jetzt} (${heute}).
+
+Entscheide, was er wissen will, und antworte nur als JSON:
+- themen: ein bis drei passende Themen, das wichtigste zuerst:
+${Object.entries(SIRI_THEMEN).map(([k, t]) => `  ${k}: ${t}`).join('\n')}
+- von, bis: Zeitraum als JJJJ-MM-TT. Ohne Angabe: heute, bei bestseller, artikel_verkauft und allgemein leer. „Diese Woche“ oder „letzte Woche“ = die letzten 7 Tage, „Monat“ = die letzten 30 Tage, außer er nennt etwas Genaues.
+- suche: der Artikel in der Einzahl, wie er im Angebotstitel stehen könnte, sonst leer.
+- antwort: nur bei allgemein, sonst leer.
+
+Ein Shop-Thema passt nur, wenn es um seinen eigenen Shop geht. „Wie heißt Paket auf Englisch?“ oder „Was kostet ein Paket nach Spanien?“ ist allgemein, „Muss noch was raus?“ ist versand.
+
+Regeln für antwort: Sie wird laut vorgelesen. Beantworte die Frage direkt auf Deutsch, sprich ihn mit du an, höchstens drei kurze, einfache Sätze, keine Aufzählung, Formatierung, Emojis oder Links. Du hast kein Internet: Bei aktuellen Nachrichten, Wetter, Kursen, Preisen oder Sportergebnissen sagst du kurz, dass du das nicht weißt. Erfinde nichts. Bist du unsicher, sag das. Kannst du etwas nicht tun, zum Beispiel Preise ändern oder Nachrichten senden, sag, dass das nur in der App geht.`;
+  const str = { type: 'string' };
+  const schema = { type: 'object', properties: { themen: { type: 'array', items: { type: 'string', enum: Object.keys(SIRI_THEMEN) }, minItems: 1, maxItems: 3 }, von: str, bis: str, suche: str, antwort: str }, required: ['themen', 'von', 'bis', 'suche', 'antwort'] };
+  let uhr, r;
+  try {
+    r = await Promise.race([
+      env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: [{ role: 'system', content: system }, { role: 'user', content: text }], max_completion_tokens: 500, temperature: 0.2, chat_template_kwargs: { enable_thinking: false }, response_format: { type: 'json_schema', json_schema: { name: 'frage', schema } } }),
+      new Promise((_, nein) => { uhr = setTimeout(() => nein(new Error('zu langsam')), 15000); }),
+    ]);
+  } finally { clearTimeout(uhr); }
+  const roh = r?.choices?.[0]?.message?.content ?? r?.response ?? '';
+  const j = typeof roh === 'object' ? roh : JSON.parse((String(roh).match(/\{[\s\S]*\}/) || ['null'])[0]);
+  const themen = [...new Set((Array.isArray(j?.themen) ? j.themen : []).filter(t => Object.hasOwn(SIRI_THEMEN, t)))].slice(0, 3);
+  if (!themen.length) throw new Error('Antwort ohne Thema');
+  let antwort = String(j.antwort || '').replace(/[*_#`]+/g, '').replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/\s+/g, ' ').trim();
+  if (antwort.length > 600) antwort = antwort.slice(0, 600).replace(/[^.!?]*$/, '') || antwort.slice(0, 600);
+  if (themen.every(t => t === 'allgemein') && !antwort) throw new Error('Antwort leer');
+  const gut = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) ? d : '';
+  let von = gut(j.von), bis = gut(j.bis) || (von ? heute : '');
+  if (bis > heute) bis = heute;
+  if (!von || von > bis) von = bis;
+  return { themen, von, bis, suche: String(j.suche || '').slice(0, 80), antwort };
 }
 
-// Alles, was die App nicht selbst weiß: kostenlose KI von Cloudflare. Bekommt nur die Frage, keine Shop-Daten.
-const SIRI_KI_AM_TAG = 50; // etwa 750 von 10.000 freien Einheiten – bleibt sicher kostenlos
-async function siriKi(env, frage) {
-  const text = String(frage || '').trim().slice(0, 300);
-  if (!env.AI || text.length < 3) return 'Das habe ich nicht verstanden, Boss. Frag mich zum Beispiel nach Verkäufen, Umsatz, Versand, Nachrichten, Bestand oder Bestsellern.';
-  const schl = 'siri:ki:' + new Date().toISOString().slice(0, 10), n = Number(await env.SPEICHER.get(schl)) || 0;
-  if (n >= SIRI_KI_AM_TAG) return 'Für heute ist Schluss mit allgemeinen Fragen, Boss. Nach deinem Shop kannst du mich weiter fragen.';
-  await env.SPEICHER.put(schl, String(n + 1), { expirationTtl: 2 * 86400 });
-  const jetzt = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const system = `Du bist der Sprachassistent eines eBay-Händlers und sprichst ihn mit du an. Deine Antwort wird laut vorgelesen: Antworte auf Deutsch in höchstens drei kurzen, einfachen Sätzen, ohne Aufzählung, Formatierung, Emojis oder Links. Jetzt ist ${jetzt}. Du hast kein Internet: Bei aktuellen Nachrichten, Wetter, Kursen, Preisen oder Sportergebnissen sagst du kurz, dass du das nicht weißt. Du siehst keine Zahlen aus dem Shop: Fragt er danach, sag, dass er nach Verkäufen, Versand, Nachrichten oder Bestand fragen kann. Erfinde nichts. Wenn du etwas nicht sicher weißt, sag das.`;
-  let uhr;
-  try {
-    const r = await Promise.race([
-      env.AI.run('@cf/google/gemma-4-26b-a4b-it', { messages: [{ role: 'system', content: system }, { role: 'user', content: text }], max_completion_tokens: 400, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } }),
-      new Promise((_, nein) => { uhr = setTimeout(() => nein(new Error('zu langsam')), 20000); }),
-    ]);
-    let a = String(r?.choices?.[0]?.message?.content ?? r?.response ?? '').replace(/[*_#`]+/g, '').replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/\s+/g, ' ').trim();
-    if (a.length > 600) a = a.slice(0, 600).replace(/[^.!?]*$/, '') || a.slice(0, 600);
-    return a || 'Dazu fällt mir gerade nichts ein, Boss.';
-  } catch (e) {
-    console.log('Siri-KI: ' + String(e?.message || e).slice(0, 200));
-    return 'Allgemeine Fragen kann ich gerade nicht beantworten, Boss. Versuch es später nochmal.';
-  } finally { clearTimeout(uhr); }
+// Ersatz ohne KI: die häufigsten Fragen an Stichwörtern erkennen
+function siriStichwort(text) {
+  const f = text.toLowerCase(), hat = r => r.test(f), h = berlin().tag;
+  const [von, bis] = hat(/vorgestern/) ? [tagPlus(h, -2), tagPlus(h, -2)] : hat(/gestern/) && !hat(/als gestern/) ? [tagPlus(h, -1), tagPlus(h, -1)] : hat(/woche|7 tage/) ? [tagPlus(h, -6), h] : hat(/monat|30 tage/) ? [tagPlus(h, -29), h] : hat(/heute/) ? [h, h] : ['', ''];
+  const themen = hat(/englisch|türkisch|übersetz|heißt|bedeutet|\bein paket\b|warum|wie (kann|lange|schwer)/) ? ['allgemein'] : hat(/besser als|schlechter als|mehr als|weniger als/) ? ['vergleich'] : hat(/gewinn/) ? ['gewinn'] : hat(/nachricht|preisvorschl/) ? ['nachrichten']
+    : hat(/bestand|lager|neige|ausverkauft|nachbestell|knapp/) ? ['wenig_bestand'] : hat(/am besten|am meisten|bestseller|meistverkauft/) ? ['bestseller'] : hat(/versend|verschick|versand|pakete?\b/) ? ['versand'] : hat(/verkauf|verkäuf|umsatz|bestellung/) ? ['umsatz'] : hat(/überblick|übersicht|wie läuft/) ? ['ueberblick'] : ['allgemein'];
+  return { themen, von, bis, suche: '', antwort: '' };
+}
+
+// Zahlen holen und als kurzen Satz sagen. Nur lesen, keine Käufernamen (das iPhone spricht laut).
+async function siriAusfuehren(env, plan) {
+  const zahl = (n, eins, viele) => n === 1 ? eins : `${n || 'keine'} ${viele}`;
+  const geld = n => n.toFixed(2).replace('.', ',') + ' Euro', kurz = t => String(t || '').split(/\s+/).slice(0, 5).join(' '), und = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0];
+  const h = berlin().tag, tagAus = d => berlin(new Date(d)).tag, token = await zugang(env);
+  const datum = (d, j) => new Date(d + 'T12:00:00Z').toLocaleDateString('de-DE', { day: 'numeric', month: 'long', ...(j ? { year: 'numeric' } : {}) });
+  // Weiter als ein Jahr zurück wird nicht gerechnet
+  const grenze = tagPlus(h, -365), zeit = (von, bis) => ({ von: von < grenze ? grenze : von, bis: bis < grenze ? grenze : bis });
+  const sagen = ({ von, bis }) => {
+    const n = Math.round((Date.parse(bis) - Date.parse(von)) / 864e5) + 1, fremd = von.slice(0, 4) !== h.slice(0, 4);
+    if (n === 1) return bis === h ? 'Heute' : bis === tagPlus(h, -1) ? 'Gestern' : bis === tagPlus(h, -2) ? 'Vorgestern' : 'Am ' + datum(bis, fremd);
+    if (bis === h && von === h.slice(0, 4) + '-01-01' && n > 31) return 'In diesem Jahr';
+    return bis === h ? `In den letzten ${n} Tagen` : `Vom ${datum(von, fremd)} bis ${datum(bis, fremd)}`;
+  };
+  const z = zeit(plan.von || h, plan.bis || h), z30 = plan.von ? z : zeit(tagPlus(h, -29), h);
+  // Jede Quelle höchstens einmal bei eBay abrufen
+  let alt = null; const verkaeufe = ab => { const t = [ab, tagPlus(h, -30)].sort()[0]; if (!alt || t < alt.t) alt = { t, l: holeVerkaeufe(token, new Date(Date.parse(t) - 864e5)) }; return alt.l; };
+  let art = null; const artikel = () => art ||= holeArtikel(token);
+  const im = (l, { von, bis }) => l.filter(v => { const t = tagAus(v.datum); return t >= von && t <= bis; }), summe = l => l.reduce((s, v) => s + v.preis * v.menge, 0);
+  const T = {
+    umsatz: async () => { const w = im(await verkaeufe(z.von), z), jetzt = z.von === h; return w.length ? `${sagen(z)} ${jetzt ? 'hast' : 'hattest'} du ${zahl(w.length, 'einen Verkauf', 'Verkäufe')} mit ${geld(summe(w))} Umsatz.` : `${sagen(z)} ${jetzt ? 'gibt es noch' : 'gab es'} keine Verkäufe.`; },
+    vergleich: async () => {
+      const n = Math.round((Date.parse(z.bis) - Date.parse(z.von)) / 864e5) + 1, d = zeit(tagPlus(z.von, -n), tagPlus(z.von, -1)), l = await verkaeufe(d.von);
+      const a = summe(im(l, z)), b = summe(im(l, d)), p = b ? Math.round((a / b - 1) * 100) : 0;
+      return `${sagen(z)} waren es ${geld(a)} Umsatz, ${n === 1 ? 'am Tag' : `in den ${n} Tagen`} davor ${geld(b)}.${p ? ` Das sind ${Math.abs(p)} Prozent ${p > 0 ? 'mehr' : 'weniger'}.` : ''}${n === 1 && z.bis === h ? ' Der Tag ist aber noch nicht vorbei.' : ''}`;
+    },
+    gewinn: async () => 'Den Gewinn siehst du in der App auf der Übersicht. ' + await T.umsatz(),
+    versand: async () => {
+      const offen = new Map(); for (const v of await verkaeufe(h)) if (v.status === 'bezahlt') offen.set(v.bestellnr, Math.min(Date.parse(v.versandBis) || Infinity, offen.get(v.bestellnr) ?? Infinity));
+      if (!offen.size) return 'Es ist alles verschickt.';
+      const b = [...offen.values()], ueber = b.filter(x => x < Date.now()).length, heute = b.filter(x => x >= Date.now() && x < Infinity && tagAus(x) === h).length;
+      return `Du hast noch ${zahl(offen.size, 'ein Paket', 'Pakete')} zu verschicken.${ueber ? ` ${ueber === 1 ? 'Eins ist' : ueber + ' sind'} überfällig.` : ''}${heute ? ` ${heute === 1 ? 'Eins muss' : heute + ' müssen'} heute noch raus.` : ''}`;
+    },
+    nachrichten: async () => {
+      const [alle_, gelesen, ungelesenM, weg] = await Promise.all([holeNachrichten(token, env), ...['gelesen', 'ungelesen', 'geloescht'].map(k => env.SPEICHER.get(k, 'json'))]);
+      const l = alle_.filter(n => !(weg || []).includes(n.id));
+      const neu = l.filter(n => !n.angebot && ((ungelesenM || []).includes(n.id) || (n.status === 'neu' && !n.gelesenEbay && !(gelesen || []).includes(n.id)))).length, pv = l.filter(n => n.angebot && n.status === 'neu').length;
+      return `Du hast ${zahl(neu, 'eine neue Nachricht', neu ? 'neue Nachrichten' : 'neuen Nachrichten')}${pv ? ` und ${zahl(pv, 'einen offenen Preisvorschlag', 'offene Preisvorschläge')}` : ''}.`;
+    },
+    wenig_bestand: async () => {
+      const [l, einst] = await Promise.all([artikel(), env.SPEICHER.get('einst', 'json')]);
+      const knapp = l.filter(a => a.bestand <= (einst?.mindest?.[a.sku] ?? einst?.standard ?? 3)).sort((a, b) => a.bestand - b.bestand);
+      if (!knapp.length) return 'Von allem ist genug auf Lager.';
+      return `${knapp.length === 1 ? 'Ein Artikel ist' : knapp.length + ' Artikel sind'} knapp. ${knapp.length > 3 ? 'Am dringendsten: ' : ''}${und(knapp.slice(0, 3).map(a => `${kurz(a.titel)}, ${a.bestand ? `noch ${a.bestand} Stück` : 'ausverkauft'}`))}.`;
+    },
+    bestseller: async () => {
+      const je = {}; for (const v of im(await verkaeufe(z30.von), z30)) je[v.titel] = (je[v.titel] || 0) + v.menge;
+      const top = Object.entries(je).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      return top.length ? `${sagen(z30)} am meisten verkauft: ${und(top.map(([t, n]) => `${kurz(t)}, ${n} Stück`))}.` : `${sagen(z30)} gab es keine Verkäufe.`;
+    },
+    artikel: async was => {
+      const worte = (plan.suche.toLowerCase().match(/[a-zäöüß0-9]{2,}/g) || []).map(w => w.length > 5 ? w.replace(/(en|er|e|n|s)$/, '') : w);
+      if (!worte.length) return 'Welchen Artikel meinst du? Frag bitte nochmal mit dem Namen.';
+      const punkte = (await artikel()).map(a => { const t = a.titel.toLowerCase(); return { a, n: worte.filter(w => t.includes(w)).length }; }), max = Math.max(0, ...punkte.map(p => p.n));
+      if (!max) return `Zu ${plan.suche} finde ich keinen Artikel bei dir.`;
+      const l = punkte.filter(p => p.n === max).map(p => p.a), viele = l.length > 3, name = l.length === 1 ? kurz(l[0].titel) : `${l.length} passende Artikel`;
+      if (was === 'verkauft') { const nr = new Set(l.flatMap(a => [a.id, a.sku])), st = im(await verkaeufe(z30.von), z30).filter(v => nr.has(v.artikelNr) || nr.has(v.sku)).reduce((s, v) => s + v.menge, 0); return `${name}: ${sagen(z30)} ${st ? st + ' Stück' : 'nichts'} verkauft.`; }
+      if (was === 'preis') return viele ? `Dazu habe ich ${name}. Frag bitte etwas genauer.` : und(l.map(a => `${kurz(a.titel)} kostet ${geld(a.preis)}`)) + '.';
+      return viele ? `Du hast ${name}, zusammen ${l.reduce((s, a) => s + a.bestand, 0)} Stück.` : und(l.map(a => `${kurz(a.titel)}: ${a.bestand ? 'noch ' + a.bestand + ' Stück' : 'ausverkauft'}`)) + '.';
+    },
+    artikel_bestand: () => T.artikel('bestand'), artikel_preis: () => T.artikel('preis'), artikel_verkauft: () => T.artikel('verkauft'),
+    anzahl_artikel: async () => `Du hast ${zahl((await artikel()).length, 'einen Artikel', 'Artikel')} online.`,
+    ueberblick: async () => (await Promise.all([T.umsatz(), T.versand(), T.nachrichten()])).join(' '),
+    allgemein: async () => plan.antwort,
+  };
+  if (plan.bis && plan.bis < grenze) return 'So weit zurück kann ich nicht schauen, Boss. Ein Jahr geht.';
+  const themen = plan.themen.includes('ueberblick') ? plan.themen.filter(t => !['umsatz', 'versand', 'nachrichten'].includes(t)) : plan.themen;
+  const saetze = await Promise.all(themen.map(t => T[t]()));
+  return [...new Set(saetze.filter(Boolean))].join(' ');
 }
 
 // Artikel, die beim aktuellen Verkaufstempo bald ausverkauft sind (Tage = Bestand ÷ Verkäufe pro Tag)
