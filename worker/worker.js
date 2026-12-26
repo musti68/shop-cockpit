@@ -107,6 +107,8 @@ export default {
         if (!k) { k = crypto.randomUUID().replace(/-/g, ''); await env.SPEICHER.put('siri:schluessel', k); }
         return json({ adresse: `${url.origin}/siri?k=${k}&f=` });
       }
+      // eBay-Guthaben und letzte Auszahlungen (nur lesen)
+      if (url.pathname === '/api/guthaben') return json(await holeGuthaben(env, url.searchParams.get('neu') === '1'));
       if (url.pathname === '/api/zustand') return json(await zustand(env));
       // Rückgaben (nur lesen – Annehmen/Erstatten macht der Nutzer bei eBay)
       if (url.pathname === '/api/rueckgaben') return json(await holeRueckgaben(await zugang(env)));
@@ -1231,6 +1233,32 @@ async function signiert(env, url, kopf) {
   const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, schluessel, new TextEncoder().encode(basis)));
   return fetch(url, { headers: { ...kopf, 'x-ebay-signature-key': s.jwe, 'x-ebay-enforce-signature': 'true',
     'Signature-Input': 'sig1=' + felder, Signature: 'sig1=:' + btoa(String.fromCharCode(...sig)) + ':' } });
+}
+
+// eBay-Guthaben: verfügbar, in Auszahlung, einbehalten – dazu die letzten Auszahlungen (Finances API, nur lesen). 5 Min. zwischengespeichert.
+async function holeGuthaben(env, neu) {
+  const gemerkt = await env.SPEICHER.get('guthaben', 'json');
+  if (gemerkt && Date.now() - Date.parse(gemerkt.zeit) < (neu ? 30e3 : 5 * 60e3)) return gemerkt;
+  const kopf = { Authorization: 'Bearer ' + await zugang(env), 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE' };
+  const hole = async pfad => {
+    const r = await signiert(env, 'https://apiz.ebay.com/sell/finances/v1/' + pfad, kopf);
+    if (r.status === 204) return {}; // nichts da
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const e = j.errors?.[0] || {};
+      if ((r.status === 403 || r.status === 401) && !/signature/i.test(JSON.stringify(e))) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.');
+      throw new Error('eBay-Guthaben: ' + (e.message || 'Fehler ' + r.status));
+    }
+    return j;
+  };
+  const geld = a => Number(a?.value || 0);
+  const [s, p] = await Promise.all([hole('seller_funds_summary'), hole('payout?limit=10').catch(e => ({ fehler: String(e.message || e).slice(0, 200) }))]);
+  const verfuegbar = geld(s.availableFunds), auszahlung = geld(s.processingFunds), einbehalten = geld(s.fundsOnHold);
+  const aus = { gesamt: s.totalFunds ? geld(s.totalFunds) : Math.round((verfuegbar + auszahlung + einbehalten) * 100) / 100, verfuegbar, auszahlung, einbehalten,
+    auszahlungen: (p.payouts || []).map(x => ({ datum: x.payoutDate || '', betrag: geld(x.amount), status: x.payoutStatus || '', konto: x.payoutInstrument?.accountLastFourDigits || '' })),
+    auszahlungenFehler: p.fehler || null, zeit: new Date().toISOString() };
+  await env.SPEICHER.put('guthaben', JSON.stringify(aus), { expirationTtl: 86400 });
+  return aus;
 }
 
 // Bei eBay gekaufte Versandetiketten der letzten 30 Tage, summiert je Bestellung (Finances API). 20 Min. zwischengespeichert.

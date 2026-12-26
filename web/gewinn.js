@@ -18,6 +18,41 @@ function ekVon(sku) {
 
 // Verkäufe seit 1. Januar (Jahresgewinn) – vom Server geladen, 1 Std. gemerkt
 let jahrDaten = null, jahrLaedt = false, jahrFehler = 0;
+// ---------- eBay-Guthaben (Kachel in der Übersicht + eigene Seite, nur lesen) ----------
+let ebayGeld = null, geldLaedt = false, geldVersuch = 0;
+const geldDemo = () => { const t = n => new Date(Date.now() - n * 864e5).toISOString(); return { gesamt: 412.8, verfuegbar: 268.35, auszahlung: 114.5, einbehalten: 29.95, zeit: t(0),
+  auszahlungen: [[1, 114.5, 'INITIATED'], [8, 386.2, 'SUCCEEDED'], [15, 421.75, 'SUCCEEDED'], [22, 298.4, 'SUCCEEDED']].map(([n, betrag, status]) => ({ datum: t(n), betrag, status, konto: '1234' })) }; };
+async function geldLaden(neu) {
+  if (geldLaedt || (!neu && Date.now() - geldVersuch < 5 * 60e3)) return;
+  geldLaedt = true; geldVersuch = Date.now();
+  try { ebayGeld = live() ? await api('/api/guthaben' + (neu ? '?neu=1' : '')) : geldDemo(); }
+  catch (e) { ebayGeld = { ...(ebayGeld || {}), fehler: fehlerText(e) }; }
+  geldLaedt = false;
+  const k = document.getElementById('eg-kachel'); if (k) k.innerHTML = geldKachelInhalt();
+  if (tab === 'uebersicht' && offenesDetail === 'ebaygeld') zeichnen();
+}
+function geldKachelInhalt() {
+  const g = ebayGeld, da = g && g.gesamt != null;
+  return `<div class="lbl">eBay-Guthaben</div><div class="wert" style="color:${da ? (g.gesamt < 0 ? 'var(--rot)' : 'var(--gruen)') : 'inherit'}">${da ? euro(g.gesamt) : g?.fehler ? '?' : '…'}</div><div class="lbl">${da ? euro(g.verfuegbar) + ' verfügbar' : g?.fehler ? 'nicht geladen' : 'lade …'}</div>`;
+}
+function geldDetail() {
+  const g = ebayGeld, da = g && g.gesamt != null;
+  const ST = { INITIATED: ['wird überwiesen', 'gelb-text'], SUCCEEDED: ['überwiesen ✓', 'gruen-text'], REVERSED: ['von der Bank abgelehnt', 'rot-text'], RETRYABLE_FAILED: ['neuer Versuch folgt', 'gelb-text'], TERMINAL_FAILED: ['fehlgeschlagen', 'rot-text'] };
+  const reihe = (t, u, b) => `<tr><td>${t}<br><small class="hinweis">${u}</small></td><td class="zahl"><b>${euro(b)}</b></td></tr>`;
+  $inhalt.innerHTML = `${zurueckKnopf()}<h2 style="margin-top:12px">eBay-Guthaben</h2>
+    ${g?.fehler ? `<div class="karte" style="background:rgba(255,159,10,.1)"><b>⚠️ Guthaben konnte nicht geladen werden</b><p class="hinweis" style="margin:4px 0 0">${esc(g.fehler)}</p></div>` : ''}
+    ${!da ? (g?.fehler ? '' : '<div class="karte"><span class="hinweis">Lade Guthaben von eBay …</span></div>') : `
+    <div class="karte"><div class="hinweis">Gesamt</div><div class="eg-gross ${g.gesamt < 0 ? 'rot-text' : 'gruen-text'}">${euro(g.gesamt)}</div>
+      <table>${reihe('Verfügbar', 'wird mit der nächsten Auszahlung überwiesen', g.verfuegbar)}${reihe('In Auszahlung', 'ist auf dem Weg zu deiner Bank', g.auszahlung)}${reihe('Einbehalten', 'gibt eBay später frei', g.einbehalten)}</table></div>
+    <div class="karte"><h3>Letzte Auszahlungen</h3>${g.auszahlungenFehler ? `<p class="hinweis">Konnten nicht geladen werden: ${esc(g.auszahlungenFehler)}</p>` : g.auszahlungen.length ? `<table>${g.auszahlungen.map(a => { const [t, k] = ST[a.status] || [a.status, 'hinweis'];
+      return `<tr><td>${a.datum ? datum(a.datum) : '–'}${a.konto ? ` <span class="hinweis">· Konto …${esc(a.konto)}</span>` : ''}<br><small class="${k}">${esc(t)}</small></td><td class="zahl"><b>${euro(a.betrag)}</b></td></tr>`; }).join('')}</table>` : '<div class="leer">Noch keine Auszahlungen</div>'}</div>`}
+    <p class="hinweis">Nur zum Ansehen${da ? ` · Stand: ${zeit(g.zeit)}` : ''}</p>
+    <div class="zeile" style="gap:8px;flex-wrap:wrap"><button class="btn ghost klein" id="eg-neu">↻ Neu laden</button><a class="btn ghost klein" href="https://www.ebay.de/sh/fin" target="_blank" rel="noopener">Bei eBay ansehen ↗</a></div>`;
+  zurueckVerbinden();
+  document.getElementById('eg-neu').onclick = ev => { ev.target.disabled = true; ev.target.textContent = 'Lädt …'; geldLaden(true); };
+  geldLaden();
+}
+
 async function jahrLaden() {
   if (jahrLaedt || Date.now() - jahrFehler < 60e3) return; // nach einem Fehler 1 Min. warten (sonst Dauerschleife beim Neuzeichnen)
   jahrLaedt = true;

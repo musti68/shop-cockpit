@@ -1108,3 +1108,5 @@ body{min-height:100vh;min-height:100dvh}
 .rabatt-auf small{display:block;font-size:12px;opacity:.8}
 .rabatt-neu{margin-top:4px;font-size:15px}.rabatt-neu s{color:var(--grau)}.rabatt-neu b{color:var(--gruen);font-size:17px}
 .rabatt-prozent{flex:none;background:var(--rot);color:#fff;font-weight:700;font-size:14px;border-radius:10px;padding:5px 9px;white-space:nowrap}
+/* eBay-Guthaben */
+.eg-gross{font-size:34px;font-weight:800;letter-spacing:-.02em;margin:2px 0 8px}
