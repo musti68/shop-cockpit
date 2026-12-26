@@ -6,7 +6,7 @@ const variName = v => v.werte.map(w => w.wert).join(' / ');
 const variSchl = v => v.werte.map(w => w.wert.trim().toLowerCase()).join('|');
 
 async function bearbeitenOeffnen(aid) {
-  const los = () => { offenesDetail = aid; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
+  const los = () => { bearbVon = tab === 'bestand' && BLATT[offenesDetail] ? offenesDetail : null; offenesDetail = aid; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
   const dirty = bearb && bearb.neu && bearbAenderungen().text.length;
   if (dirty && bearb.id === aid) { los(); return toast('Deine angefangenen Änderungen sind noch da'); }
   if (dirty) return bestaetigen(`Bei „${esc(bearb.alt.titel)}“ gibt es noch nicht gespeicherte Änderungen. Verwerfen und den anderen Artikel öffnen?`, '', () => { bearb = null; los(); });
@@ -72,12 +72,12 @@ function bearbAenderungen() {
 
 function bearbeitenSeite() {
   const a = S.daten.artikel.find(x => x.id === offenesDetail);
-  if (!a) { offenesDetail = null; return bestand(); }
+  if (!a) { offenesDetail = bearbVon; return bestand(); }
   if (!bearb || bearb.id !== a.id) bearbLaden(a);
-  const B = bearb, N = B.neu, zurueck = '<button class="btn ghost klein" id="zurueck">‹ Bestand</button>';
+  const B = bearb, N = B.neu, zurueck = '<button class="btn ghost klein" id="zurueck">‹ ' + (BLATT[bearbVon] || 'Bestand') + '</button>';
   if (!N) {
     $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2><div class="karte">${B.fehler ? `<p>⚠️ Nicht geladen: ${esc(B.fehler)}</p><button class="btn klein" id="be-nochmal">Nochmal versuchen</button>` : '<div class="leer">Lade Angebot von eBay …</div>'}</div>`;
-    zurueckVerbinden();
+    document.getElementById('zurueck').onclick = () => { offenesDetail = bearbVon; zeichnen(); };
     const n = document.getElementById('be-nochmal'); if (n) n.onclick = () => { bearb = null; bearbeitenSeite(); };
     return;
   }
@@ -115,7 +115,7 @@ function bearbeitenSeite() {
     <div class="karte"><h3>Speichern</h3><div id="be-stand"></div>
       <div class="zeile rechts"><button type="button" class="btn ghost" id="be-verwerfen">Verwerfen</button><button type="button" class="btn gruen" id="be-speichern">${live() ? 'Bei eBay speichern …' : 'Speichern …'}</button></div></div>
     <p style="text-align:center"><button type="button" class="link-knopf rot-text" id="be-ende">Angebot bei eBay beenden …</button></p>`;
-  zurueckVerbinden();
+  document.getElementById('zurueck').onclick = () => { offenesDetail = bearbVon; zeichnen(); };
   const $ = i => document.getElementById(i), alle = (s, f) => $inhalt.querySelectorAll(s).forEach(f);
   const stand = () => {
     const { text, fehler } = bearbAenderungen();
@@ -192,7 +192,7 @@ async function bearbSpeichern(a) {
     if (daten.bilder && B.neu.bilder[0].url) ziel.bild = B.neu.bilder[0].url;
     if (bearb === B) bearb = null;
     speichern(); pruefeBestand();
-    if (tab === 'bestand' && offenesDetail === a.id) { offenesDetail = null; zeichnen(); }
+    if (tab === 'bestand' && offenesDetail === a.id) { offenesDetail = bearbVon; zeichnen(); }
     toast(live() ? '✓ Bei eBay gespeichert' : '✓ Gespeichert (Demo)');
     if ((r.hinweise || []).length) dialog(`<h3>✓ Gespeichert</h3><p>eBay hat dazu einen Hinweis:</p><p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
   } catch (e) {
@@ -209,7 +209,7 @@ function angebotBeenden(aid, titel) {
       S.daten.artikel = S.daten.artikel.filter(x => x.id !== aid);
       if (bearb && bearb.id === aid) bearb = null;
       speichern(); pruefeBestand();
-      if (offenesDetail === aid) offenesDetail = null;
+      if (offenesDetail === aid) offenesDetail = bearbVon;
       if (tab === 'bestand') zeichnen();
       toast('✓ Angebot beendet');
     } catch (e) { dialog(`<h3>Nicht beendet</h3><p>${esc(e.message)}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`); }

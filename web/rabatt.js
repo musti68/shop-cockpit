@@ -38,7 +38,7 @@ function rabattVerbinden() {
   $inhalt.querySelectorAll('[data-rbende]').forEach(b => b.onclick = () => rabattBeenden([b.dataset.rbende]));
   const alle = document.getElementById('rb-alle'); if (alle) alle.onclick = () => rabattBeenden(rabatteAktiv().map(a => a.id));
 }
-const rabattZeichnen = () => { if (tab === 'bestand' && !offenesDetail) bestand(); };
+const rabattZeichnen = () => { if (tab === 'bestand' && !bearbeitenOffen()) bestand(); };
 const rabattProblem = (titel, text) => dialog(`<h3>${titel}</h3><p>${text}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
 
 function rabattGeben(aid) {

@@ -134,7 +134,7 @@ async function datenLaden(still) {
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen();
     if (still !== true) { zeichnen(); toast('Daten aktualisiert'); }
     // Im Hintergrund nur neu zeichnen, wenn sich etwas geändert hat – und nie mitten in einem Formular
-    else if (['anbieten', 'einstellungen'].includes(tab) || (tab === 'bestand' && offenesDetail)) zaehlerSetzen();
+    else if (['anbieten', 'einstellungen'].includes(tab) || bearbeitenOffen()) zaehlerSetzen();
     else if (datenStand() !== vorher) zeichnen();
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
@@ -509,9 +509,16 @@ function scrollMerken() {
 // Zurück wie beim iPhone: die alte Ansicht bleibt als Bild liegen und gleitet nach rechts weg,
 // die neue kommt leicht von links darunter hervor (kein Ausblenden → kein schwarzes Aufblitzen)
 function zurueckSchnappschuss() {
-  const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0), alt = letzteAnsicht;
-  if (!alt || alt.tab !== tab || tiefe >= alt.tiefe || wenigBewegung() || ohneAnimation || !$inhalt.firstElementChild) return null;
+  const alt = letzteAnsicht;
+  if (!alt || alt.tab !== tab || ansichtTiefe() >= alt.tiefe || wenigBewegung() || ohneAnimation || !$inhalt.firstElementChild) return null;
   document.querySelectorAll('.zurueck-schicht').forEach(x => x.remove());
+  const schicht = schnappschuss();
+  // Aus einer Bestand-Kachel zurück: Seite schrumpft wieder in ihre Kachel
+  if (tab === 'bestand' && !offenesDetail) schicht.dataset.kachel = alt.schluessel.split('|')[1];
+  return schicht;
+}
+// Bild der aktuellen Ansicht als eigene Ebene (für die Übergänge)
+function schnappschuss() {
   const r = $inhalt.getBoundingClientRect(), cs = getComputedStyle(document.body), hs = getComputedStyle(document.documentElement);
   const schicht = document.createElement('div'); schicht.className = 'zurueck-schicht'; schicht.setAttribute('aria-hidden', 'true');
   Object.assign(schicht.style, { backgroundColor: cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : hs.backgroundColor, backgroundImage: cs.backgroundImage, backgroundSize: cs.backgroundSize, backgroundAttachment: 'fixed' });
@@ -521,15 +528,47 @@ function zurueckSchnappschuss() {
   schicht.append(klon);
   return schicht;
 }
+const ansichtTiefe = () => (offenesDetail ? (bearbeitenOffen() ? 2 : 1) : 0) + (offeneNachricht ? 1 : 0);
+// Ausschnitt einer Kachel auf dem Bildschirm (für das Auf- und Zuklappen)
+function kachelAusschnitt(el) {
+  const r = el.getBoundingClientRect();
+  return `inset(${Math.max(0, r.top)}px ${Math.max(0, innerWidth - r.right)}px ${Math.max(0, innerHeight - r.bottom)}px ${Math.max(0, r.left)}px round 20px)`;
+}
+const GANZ = 'inset(0px 0px 0px 0px round 0px)';
+// Kachel antippen: sie wächst zur ganzen Seite auf
+function kachelOeffnen(el, ziel) {
+  const ruhig = wenigBewegung(), von = kachelAusschnitt(el), r = el.getBoundingClientRect();
+  document.querySelectorAll('.zurueck-schicht').forEach(x => x.remove());
+  const alt = ruhig ? null : schnappschuss();
+  offenesDetail = ziel; ohneAnimation = true;
+  try { zeichnen(); } finally { ohneAnimation = false; }
+  window.scrollTo(0, 0);
+  if (ruhig) return;
+  const neu = schnappschuss(), dauer = 480, kurve = 'cubic-bezier(.4,0,.1,1)';
+  $inhalt.after(alt, neu);
+  const seite = neu.firstElementChild;
+  seite.style.transformOrigin = `${r.left + r.width / 2 - parseFloat(seite.style.left)}px ${r.top + r.height / 2 - parseFloat(seite.style.top)}px`;
+  alt.animate([{ transform: 'none', filter: 'none' }, { transform: 'scale(1.05)', filter: 'brightness(.93)' }], { duration: dauer, easing: kurve, fill: 'forwards' });
+  seite.animate([{ transform: 'scale(.55)', opacity: 0 }, { opacity: 1, offset: .45 }, { transform: 'none', opacity: 1 }], { duration: dauer, easing: kurve, fill: 'backwards' });
+  const auf = neu.animate([{ clipPath: von }, { clipPath: GANZ }], { duration: dauer, easing: kurve, fill: 'forwards' });
+  const weg = () => { alt.remove(); neu.remove(); }; auf.onfinish = weg; auf.oncancel = weg; setTimeout(weg, dauer + 200);
+}
 function zurueckGleiten(schicht) {
   $inhalt.after(schicht);
+  const kachel = schicht.dataset.kachel && $inhalt.querySelector(`[data-blatt="${schicht.dataset.kachel}"]`);
+  if (kachel) {
+    const zu = schicht.animate([{ clipPath: GANZ, opacity: 1 }, { opacity: 1, offset: .6 }, { clipPath: kachelAusschnitt(kachel), opacity: 0 }], { duration: 420, easing: 'cubic-bezier(.4,0,.1,1)', fill: 'forwards' });
+    $inhalt.animate([{ transform: 'scale(1.04)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.4,0,.1,1)' });
+    const fertig = () => schicht.remove(); zu.onfinish = fertig; zu.oncancel = fertig; setTimeout(fertig, 620);
+    return;
+  }
   const dauer = 360, kurve = 'cubic-bezier(.32,.72,0,1)'; // wie iOS
   const raus = schicht.animate([{ transform: 'translateX(0)', boxShadow: '-6px 0 24px rgba(0,0,0,.18)' }, { transform: 'translateX(100%)', boxShadow: '-6px 0 24px rgba(0,0,0,0)' }], { duration: dauer, easing: kurve, fill: 'forwards' });
   $inhalt.animate([{ transform: 'translateX(-28%)', filter: 'brightness(.94)' }, { transform: 'none', filter: 'none' }], { duration: dauer, easing: kurve });
   const weg = () => schicht.remove(); raus.onfinish = weg; raus.oncancel = weg; setTimeout(weg, dauer + 200);
 }
 function ansichtAnimieren() {
-  const tiefe = (offenesDetail ? 1 : 0) + (offeneNachricht ? 1 : 0);
+  const tiefe = ansichtTiefe();
   const ansicht = { tab, schluessel: ansichtSchluessel(), tiefe };
   const alt = letzteAnsicht; letzteAnsicht = ansicht;
   if (!alt || alt.schluessel === ansicht.schluessel) return;
@@ -990,7 +1029,7 @@ function bestandDetail() {
     <button class="btn ghost" id="zum-bestand">Ganzen Bestand anzeigen</button>`;
   zurueckVerbinden();
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
-  document.getElementById('zum-bestand').onclick = () => { offenesDetail = null; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
+  document.getElementById('zum-bestand').onclick = () => { blattVorbereiten('b:alle'); offenesDetail = 'b:alle'; tab = 'bestand'; zeichnen(); window.scrollTo(0, 0); };
 }
 
 // Eingestellten Artikel als Vorlage: neues Angebot mit Titel, Beschreibung, Kategorie, Merkmalen, Preis, Varianten (und Fotos)
@@ -1224,7 +1263,15 @@ function sortKopf(feld, name, cls = '') {
 }
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
-let bestandFilter = 'alle';
+// Bestand: Startseite zeigt nur Kacheln, jede öffnet ihre eigene Seite („Blatt“). offenesDetail = 'b:…' ist ein Blatt, sonst die Artikel-Nr. in „Bearbeiten“.
+const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut' };
+const bearbeitenOffen = () => tab === 'bestand' && !!offenesDetail && !BLATT[offenesDetail];
+let bearbVon = null, sortVorher = null; // Blatt, aus dem „Bearbeiten“ geöffnet wurde · Sortierung vor „Kaum angeschaut“
+function blattVorbereiten(b) {
+  bestandSuche = '';
+  if (b === 'b:schwach') { sortVorher = sortVorher || bestandSort; bestandSort = { feld: 'aufrufe', auf: true }; }
+  else if (sortVorher) { bestandSort = sortVorher; sortVorher = null; }
+}
 // ---------- Artikel-Details (im Bestand antippen) ----------
 async function artikelDetails(aid) {
   const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
@@ -1304,39 +1351,54 @@ function lagerUebersicht(art) {
         <small>${wert ? `${a.bestand} Stk. × ${euro(ekVon(a.sku))} EK` : `${euro(a.preis)} · ${Math.round(a.bestand / Math.max(1, gesamtStk) * 100)} % vom Lager`}</small></span>
       <b>${wert ? euro(w) : w + ' Stk.'}</b></button>`; };
   const leer = alle.filter(a => a.bestand === 0);
-  dialog(`<h3>${wert ? '💶 Warenwert im Lager' : '📦 Stück auf Lager'}</h3>
+  $inhalt.innerHTML = `<button class="btn ghost klein" id="zurueck">‹ Bestand</button>
+    <h2 style="margin-top:12px">${wert ? 'Warenwert' : 'Stück auf Lager'}</h2><div class="karte">
     <div class="ad-werte" style="grid-template-columns:repeat(${wert ? 3 : 3},1fr)">
       ${wert ? `<div><small>Einkaufswert</small><b>${euro(gesamtEk)}</b></div><div><small>Verkaufswert</small><b>${euro(verkaufswert)}</b></div><div><small>Möglicher Rohgewinn</small><b class="${verkaufswert - gesamtEk < 0 ? 'rot-text' : 'gruen-text'}">${euro(verkaufswert - gesamtEk)}</b></div>`
         : `<div><small>Stück gesamt</small><b>${gesamtStk.toLocaleString('de-DE')}</b></div><div><small>Artikel</small><b>${alle.length}</b></div><div><small>Ausverkauft</small><b class="${leer.length ? 'rot-text' : ''}">${leer.length}</b></div>`}
     </div>
     ${wert ? '<p class="hinweis" style="margin:4px 0 8px">Verkaufswert = alles zum jetzigen Preis verkauft, Rohgewinn = vor eBay-Gebühren und Versand.</p>' : ''}
-    <div class="vd-liste" style="max-height:48vh;overflow:auto;outline:none">
+    <div>
       ${liste.map(zeile).join('') || '<div class="leer">Nichts auf Lager</div>'}
       ${wert && ohneEk.length ? `<h4 class="vari-h">⚠️ Einkaufspreis fehlt (${ohneEk.length})</h4><p class="hinweis" style="margin:0 0 6px">Nicht im Warenwert enthalten – EK im Bestand eintragen.</p>${ohneEk.map(a => `<button type="button" class="lu-zeile" data-ludetail="${esc(a.id)}">${a.bild ? `<img src="${esc(a.bild)}" alt="" loading="lazy">` : '<span class="lu-leer">📦</span>'}<span class="lu-text"><span class="lu-titel">${esc(a.titel)}</span><small>${a.bestand} Stk.</small></span><b class="rot-text">EK ?</b></button>`).join('')}` : ''}
       ${!wert && leer.length ? `<h4 class="vari-h">Ausverkauft (${leer.length})</h4>${leer.map(a => `<button type="button" class="lu-zeile" data-ludetail="${esc(a.id)}">${a.bild ? `<img src="${esc(a.bild)}" alt="" loading="lazy">` : '<span class="lu-leer">📦</span>'}<span class="lu-text"><span class="lu-titel">${esc(a.titel)}</span></span><b class="rot-text">0 Stk.</b></button>`).join('')}` : ''}
-    </div>
-    <div class="zeile rechts" style="margin-top:12px"><button class="btn" value="nein">Schließen</button></div>`);
-  document.querySelectorAll('[data-ludetail]').forEach(b => b.onclick = () => { document.getElementById('dialog').close(); setTimeout(() => artikelDetails(b.dataset.ludetail), 50); });
+    </div></div>`;
+  zurueckVerbinden();
+  $inhalt.querySelectorAll('[data-ludetail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.ludetail));
 }
 
-function bestand() {
-  if (offenesDetail) return bearbeitenSeite();
-  rabattDemo();
+// Startseite „Bestand“: nur die Kacheln
+function bestandStart() {
   const alleArtikel = bestandSortiert();
-  const l = bestandFilter === 'wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : bestandFilter === 'schwach' ? alleArtikel.filter(schwach) : alleArtikel;
-  const aktiv = f => bestandFilter === f ? ' gewaehlt' : '';
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
     <div class="kacheln">
-      <button class="kachel${aktiv('alle')}" data-bfilter="alle"><div class="lbl">Artikel im Verkauf</div><div class="wert">${alleArtikel.length}</div><div class="lbl">verschiedene Angebote</div></button>
-      <button class="kachel" id="k-lager"><div class="lbl">Stück auf Lager</div><div class="wert">${alleArtikel.reduce((s, a) => s + a.bestand, 0).toLocaleString('de-DE')}</div><div class="lbl">insgesamt</div></button>
-      <button class="kachel ${niedrig().length ? 'warn' : ''}${aktiv('wenig')}" data-bfilter="wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
-      <button class="kachel" id="k-warenwert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
-      ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}${aktiv('schwach')}" data-bfilter="schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
+      <button class="kachel" data-blatt="b:alle"><div class="lbl">Artikel im Verkauf</div><div class="wert">${alleArtikel.length}</div><div class="lbl">verschiedene Angebote</div></button>
+      <button class="kachel" data-blatt="b:lager"><div class="lbl">Stück auf Lager</div><div class="wert">${alleArtikel.reduce((s, a) => s + a.bestand, 0).toLocaleString('de-DE')}</div><div class="lbl">insgesamt</div></button>
+      <button class="kachel ${niedrig().length ? 'warn' : ''}" data-blatt="b:wenig"><div class="lbl">Wenig Bestand</div><div class="wert">${niedrig().length}</div><div class="lbl">${alleArtikel.filter(a => a.bestand === 0).length} ausverkauft</div></button>
+      <button class="kachel" data-blatt="b:wert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
+      ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}" data-blatt="b:schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
     </div>
     ${artikelAbrufInfo()}
-    ${bestandFilter !== 'alle' ? `<div class="filter-chip">Gezeigt: <b>${bestandFilter === 'wenig' ? 'Wenig Bestand' : 'Kaum angeschaut'}</b> (${l.length}) <button id="b-filter-weg">✕ Alle zeigen</button></div>` : ''}
     ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
+    ${rabattLeiste()}
+    <p class="hinweis" style="text-align:center">Kachel antippen, um die Artikel zu sehen</p>`;
+  $inhalt.querySelectorAll('[data-blatt]').forEach(b => b.onclick = () => { blattVorbereiten(b.dataset.blatt); kachelOeffnen(b, b.dataset.blatt); });
+  rabattVerbinden();
+  const bn = document.getElementById('b-neu-verbinden'); if (bn) bn.onclick = aufrufeOeffnen;
+  const n = document.getElementById('neu-artikel'); if (n) n.onclick = neuerArtikel;
+}
+
+function bestand() {
+  if (bearbeitenOffen()) return bearbeitenSeite();
+  rabattDemo();
+  if (!offenesDetail) return bestandStart();
+  if (offenesDetail === 'b:lager' || offenesDetail === 'b:wert') return lagerUebersicht(offenesDetail === 'b:wert' ? 'wert' : 'stueck');
+  const alleArtikel = bestandSortiert(), blatt = offenesDetail;
+  const l = blatt === 'b:wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : blatt === 'b:schwach' ? alleArtikel.filter(schwach) : alleArtikel;
+  $inhalt.innerHTML = `
+    <button class="btn ghost klein" id="zurueck">‹ Bestand</button>
+    <h2 style="margin-top:12px">${BLATT[blatt]} (${l.length})</h2>
     <div class="suche"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="b-suche" type="search" placeholder="Artikel suchen (Name oder Art.-Nr.)" value="${esc(bestandSuche)}" autocomplete="off">
       <button id="b-suche-weg" class="${bestandSuche ? '' : 'hidden'}" title="Suche löschen">✕</button></div>
@@ -1367,6 +1429,7 @@ function bestand() {
         ${variantenChips(a)}${rabattZeile(a)}
         <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button>${rabattKnopf(a)}<button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
+      ${l.length ? '' : `<div class="karte"><div class="leer">${blatt === 'b:wenig' ? 'Alle Artikel ausreichend auf Lager ✓' : 'Keine Artikel'}</div></div>`}
     </div>
     <p class="hinweis">EK = was dich ein Stück kostet · Verp. = Verpackung pro Verkauf (leer = Standard)${live() ? ' · Stückzahl antippen zum Ändern bei eBay' : ''}</p>`;
   $inhalt.querySelectorAll('[data-nach]').forEach(b => b.onclick = () => bestandAendern(b.dataset.nach));
@@ -1376,16 +1439,8 @@ function bestand() {
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
   rabattVerbinden();
-  document.getElementById('k-lager').onclick = () => lagerUebersicht('stueck');
-  document.getElementById('k-warenwert').onclick = () => lagerUebersicht('wert');
+  zurueckVerbinden();
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
-  $inhalt.querySelectorAll('[data-bfilter]').forEach(b => b.onclick = () => {
-    bestandFilter = bestandFilter === b.dataset.bfilter ? 'alle' : b.dataset.bfilter;
-    if (bestandFilter === 'schwach') bestandSort = { feld: 'aufrufe', auf: true };
-    bestand();
-  });
-  const bfw = document.getElementById('b-filter-weg'); if (bfw) bfw.onclick = () => { bestandFilter = 'alle'; bestand(); };
-  const bn = document.getElementById('b-neu-verbinden'); if (bn) bn.onclick = aufrufeOeffnen;
   $inhalt.querySelectorAll('input[data-feld]').forEach(inp => inp.onchange = () => {
     const a = S.daten.artikel.find(x => x.id === inp.dataset.id);
     a[inp.dataset.feld] = Math.max(0, parseInt(inp.value, 10) || 0);
@@ -1402,7 +1457,6 @@ function bestand() {
     if (w === '') delete k.verp[inp.dataset.verp]; else k.verp[inp.dataset.verp] = Math.max(0, parseFloat(w) || 0);
     kostenGeaendert('verp:' + inp.dataset.verp);
   });
-  const n = document.getElementById('neu-artikel'); if (n) n.onclick = neuerArtikel;
   const such = document.getElementById('b-suche'), weg = document.getElementById('b-suche-weg');
   such.oninput = () => { bestandSuche = such.value; bestandFiltern(); };
   weg.onclick = () => { such.value = ''; bestandSuche = ''; bestandFiltern(); such.focus(); };

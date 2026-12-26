@@ -1099,3 +1099,5 @@ html.dunkel .rabatt-lauf{color:#6fe3a2}
 .siri-schritte{padding-left:22px;margin:0 0 14px;line-height:1.45}
 .siri-schritte li{margin-bottom:9px}
 .siri-antwort{background:var(--fuell);border-radius:14px;padding:12px 14px;margin-top:10px}
+/* Kurze Seiten: Hintergrund bis ganz unten */
+body{min-height:100vh;min-height:100dvh}
