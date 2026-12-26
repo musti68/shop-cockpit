@@ -43,13 +43,18 @@ function geldDetail() {
     ${g?.fehler ? `<div class="karte" style="background:rgba(255,159,10,.1)"><b>⚠️ Guthaben konnte nicht geladen werden</b><p class="hinweis" style="margin:4px 0 0">${esc(g.fehler)}</p></div>` : ''}
     ${!da ? (g?.fehler ? '' : '<div class="karte"><span class="hinweis">Lade Guthaben von eBay …</span></div>') : `
     <div class="karte"><div class="hinweis">Gesamt</div><div class="eg-gross ${g.gesamt < 0 ? 'rot-text' : 'gruen-text'}">${euro(g.gesamt)}</div>
-      <table>${reihe('Verfügbar', 'wird mit der nächsten Auszahlung überwiesen', g.verfuegbar)}${reihe('In Auszahlung', 'ist auf dem Weg zu deiner Bank', g.auszahlung)}${reihe('Einbehalten', 'gibt eBay später frei', g.einbehalten)}</table></div>
+      <table>${reihe('Verfügbar', 'wird mit der nächsten Auszahlung überwiesen', g.verfuegbar)}${reihe('In Auszahlung', 'ist auf dem Weg zu deiner Bank', g.auszahlung)}${reihe('Einbehalten', 'gibt eBay später frei', g.einbehalten)}</table>
+      <a class="btn ${g.verfuegbar > 0 ? 'gruen' : 'ghost'}" id="eg-auszahlen" href="https://www.ebay.de/sh/fin" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:14px">💶 ${g.verfuegbar > 0 ? `${euro(g.verfuegbar)} auszahlen` : 'Auszahlungen'} bei eBay ↗</a>
+      <p class="hinweis" style="margin:8px 0 0;text-align:center">${g.verfuegbar > 0 ? 'Öffnet eBay. Dort wählst du den Betrag und bestätigst.' : 'Gerade ist nichts zum Auszahlen verfügbar.'}</p></div>
     <div class="karte"><h3>Letzte Auszahlungen</h3>${g.auszahlungenFehler ? `<p class="hinweis">Konnten nicht geladen werden: ${esc(g.auszahlungenFehler)}</p>` : g.auszahlungen.length ? `<table>${g.auszahlungen.map(a => { const [t, k] = ST[a.status] || [a.status, 'hinweis'];
       return `<tr><td>${a.datum ? datum(a.datum) : '–'}${a.konto ? ` <span class="hinweis">· Konto …${esc(a.konto)}</span>` : ''}<br><small class="${k}">${esc(t)}</small></td><td class="zahl"><b>${euro(a.betrag)}</b></td></tr>`; }).join('')}</table>` : '<div class="leer">Noch keine Auszahlungen</div>'}</div>`}
     <p class="hinweis">Nur zum Ansehen${da ? ` · Stand: ${zeit(g.zeit)}` : ''}</p>
-    <div class="zeile" style="gap:8px;flex-wrap:wrap"><button class="btn ghost klein" id="eg-neu">↻ Neu laden</button><a class="btn ghost klein" href="https://www.ebay.de/sh/fin" target="_blank" rel="noopener">Bei eBay ansehen ↗</a></div>`;
+    <div class="zeile" style="gap:8px;flex-wrap:wrap"><button class="btn ghost klein" id="eg-neu">↻ Neu laden</button>${da ? '' : '<a class="btn ghost klein" href="https://www.ebay.de/sh/fin" target="_blank" rel="noopener">Bei eBay ansehen ↗</a>'}</div>`;
   zurueckVerbinden();
   document.getElementById('eg-neu').onclick = ev => { ev.target.disabled = true; ev.target.textContent = 'Lädt …'; geldLaden(true); };
+  // Zurück von eBay → Guthaben gleich neu laden
+  const az = document.getElementById('eg-auszahlen');
+  if (az) az.onclick = () => { const zurueck = () => { if (document.visibilityState !== 'visible') return; document.removeEventListener('visibilitychange', zurueck); geldLaden(true); }; document.addEventListener('visibilitychange', zurueck); };
   geldLaden();
 }
 
