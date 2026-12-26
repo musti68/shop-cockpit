@@ -109,6 +109,9 @@ export default {
       }
       // eBay-Guthaben und letzte Auszahlungen (nur lesen)
       if (url.pathname === '/api/guthaben') return json(await holeGuthaben(env, url.searchParams.get('neu') === '1'));
+      if (url.pathname === '/api/gutscheine') return json(await holeGutscheine(env));
+      if (url.pathname === '/api/gutschein' && req.method === 'POST') return json(await gutscheinAnlegen(env, await req.json(), url.origin + '/icon-512.png'));
+      if (url.pathname === '/api/gutschein-ende' && req.method === 'POST') return json(await gutscheinBeenden(env, await req.json()));
       if (url.pathname === '/api/verkaeufer-status') return json(await holeVerkaeuferStatus(env, url.searchParams.get('neu') === '1'));
       if (url.pathname === '/api/zustand') return json(await zustand(env));
       // Rückgaben (nur lesen – Annehmen/Erstatten macht der Nutzer bei eBay)
@@ -691,6 +694,53 @@ async function holeVerkaeuferStatus(env, neu) {
   const aus = { stufe: stufe(jetzt) || stufe(bald), prognose: stufe(bald) || stufe(jetzt), werte, zeit: new Date().toISOString() };
   await env.SPEICHER.put('vstatus', JSON.stringify(aus), { expirationTtl: 3 * 86400 });
   return aus;
+}
+
+// ---------- Gutscheine (Rabatt-Codes, Marketing API). Anlegen und Beenden nur nach Bestätigung in der App ----------
+async function gutscheinAbruf(token, pfad, methode = 'GET', body) {
+  const r = await fetch(`${EBAY}/sell/marketing/v1/${pfad}`, { method: methode, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Content-Language': 'de-DE' }, body: body && JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return { j, ort: r.headers.get('Location') || '' };
+  const t = (j.errors || []).map(e => e.longMessage || e.message).join(' · ');
+  if (/eBay Store|not eligible/i.test(t)) throw new Error('eBay erlaubt deinem Konto keine Gutscheine. Dafür brauchst du ein eBay-Shop-Abo und musst im Verkäufer-Cockpit unter Marketing die Bedingungen für Rabattaktionen annehmen.');
+  if (/couponCode.*already exists/i.test(t)) throw new Error('Diesen Code gibt es bei eBay schon. Bitte einen anderen nehmen.');
+  if (r.status === 401 || r.status === 403) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.');
+  throw new Error('eBay meldet: ' + (t || 'Fehler ' + r.status));
+}
+const gutscheinId = id => { const s = String(id || ''); return s.includes('@') ? s : s + '@EBAY_DE'; };
+async function holeGutscheine(env) {
+  const token = await zugang(env), { j } = await gutscheinAbruf(token, 'promotion?marketplace_id=EBAY_DE&promotion_type=CODED_COUPON&limit=200');
+  const laufend = (j.promotions || []).filter(p => (!p.promotionType || p.promotionType === 'CODED_COUPON') && ['RUNNING', 'SCHEDULED'].includes(p.promotionStatus)).slice(0, 20);
+  const gutscheine = await Promise.all(laufend.map(async p => {
+    const id = gutscheinId(p.promotionId);
+    // Prozent und Grenzen stehen nur in den Einzelheiten (bei Gutscheinen aus dem Verkäufer-Cockpit gibt eBay sie nicht heraus)
+    const d = await gutscheinAbruf(token, 'item_promotion/' + encodeURIComponent(id)).then(x => x.j).catch(() => ({})), r = d.discountRules?.[0] || {};
+    return { id, code: p.couponCode || d.couponConfiguration?.couponCode || p.name || '', prozent: Number(r.discountBenefit?.percentageOffOrder || r.discountBenefit?.percentageOffItem) || null,
+      ab: Number(r.discountSpecification?.minAmount?.value) || 0, max: Number(r.maxDiscountAmount?.value) || null, bis: Date.parse(p.endDate || d.endDate) || null, bald: p.promotionStatus === 'SCHEDULED' };
+  }));
+  return { gutscheine };
+}
+async function gutscheinAnlegen(env, b, bild) {
+  const code = String(b.code || ''), { prozent, ab, max, tage } = b;
+  if (!/^[A-Z0-9]{8,15}$/.test(code) || ![5, 10, 15, 20].includes(prozent) || ![0, 20, 50].includes(ab) || ![10, 20, 50, 100].includes(max) || ![7, 30, 90].includes(tage)) throw new Error('Ungültige Angaben');
+  const eur = n => ({ value: String(n), currency: 'EUR' }), start = Date.now() + 60e3, ende = start + tage * 864e5;
+  const { ort } = await gutscheinAbruf(await zugang(env), 'item_promotion', 'POST', {
+    name: 'Gutschein ' + code, description: `${prozent} % Rabatt mit dem Code ${code}`, marketplaceId: 'EBAY_DE', promotionType: 'CODED_COUPON', promotionStatus: 'SCHEDULED', promotionImageUrl: bild,
+    startDate: new Date(start).toISOString(), endDate: new Date(ende).toISOString(),
+    couponConfiguration: { couponCode: code, couponType: 'PRIVATE_SINGLE_SELLER_COUPON' },
+    discountRules: [{ ruleOrder: 0, discountSpecification: ab ? { minAmount: eur(ab) } : { minQuantity: 1 }, discountBenefit: { percentageOffOrder: String(prozent) }, maxDiscountAmount: eur(max) }],
+    inventoryCriterion: { inventoryCriterionType: 'INVENTORY_ANY', ruleCriteria: { excludeListingIds: [] } },
+  });
+  return { ok: true, gutschein: { id: gutscheinId(decodeURIComponent(ort.split('/').pop() || '')), code, prozent, ab, max, bis: ende, bald: true } };
+}
+async function gutscheinBeenden(env, b) {
+  const id = String(b.id || '');
+  if (!/^\d+@EBAY_DE$/.test(id)) throw new Error('Ungültige Angaben');
+  const token = await zugang(env), pfad = encodeURIComponent(id);
+  // Laufende erst anhalten (gilt sofort), dann löschen. Noch nicht gestartete lassen sich nur löschen.
+  const halt = await gutscheinAbruf(token, `promotion/${pfad}/pause`, 'POST').catch(e => e);
+  try { await gutscheinAbruf(token, 'item_promotion/' + pfad, 'DELETE'); } catch (e) { if (halt instanceof Error) throw e; }
+  return { ok: true };
 }
 
 // ---------- Wächter im Hintergrund: Preise, Saison, Verkäufer-Status, Pakete ----------

@@ -635,7 +635,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -731,6 +731,7 @@ const MEHR = [
   ['nachbestellen', 'Nachbestell-Liste', 'Bestell-Liste nach Lieferanten', '#30b0c7', '<path d="M4 5h16M4 12h16M4 19h10"/>'],
   ['zeiten', 'Beste Verkaufszeiten', 'An welchen Tagen und Uhrzeiten du am meisten verkaufst', '#ff6b35', '<path d="M5 20v-7M12 20V5M19 20v-10"/>'],
   ['saison', 'Saison-Kalender', 'Wann du für Ostern, Weihnachten & Co. bestellen musst', '#ff9f0a', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
+  ['gutschein', 'Gutscheine', 'Rabatt-Codes für deine Kunden', '#00a3a3', '<path d="M3 8h18v3a1.5 1.5 0 0 0 0 3v3H3v-3a1.5 1.5 0 0 0 0-3z"/><path d="M14 8v9"/>'],
   ['quote', 'Rückgabe-Quote', 'Welche Artikel oft zurückkommen und warum', '#e0453a', '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 5 5v2"/>'],
   ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
 ];

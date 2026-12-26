@@ -1,4 +1,4 @@
-// Shop-Cockpit – Preis-Wächter, Saison-Kalender, Verkäufer-Status, Paket-Wächter
+// Shop-Cockpit – Preis-Wächter, Saison-Kalender, Verkäufer-Status, Paket-Wächter, Gutscheine
 'use strict';
 
 const ideenTage = (a, b) => Math.round((new Date(a).setHours(12, 0, 0, 0) - new Date(b).setHours(12, 0, 0, 0)) / 864e5);
@@ -144,4 +144,67 @@ function paketDetail() {
     const t = document.querySelector('#dialog textarea[name=text]');
     if (t) t.value = `Hallo ${v.kaeufer},\n\nIhr Paket ist leider länger unterwegs als geplant. Wir behalten die Sendung im Blick und kümmern uns, falls sie nicht bald ankommt.\n\n${sendungText(v)}\n\n${unterschrift()}`;
   });
+}
+
+// ---------- 5. Gutscheine ----------
+let gsListe = null, gsFehler = null, gsLaedt = false; // echte Gutscheine immer frisch von eBay, nur die Demo wird gespeichert
+const gutscheine = () => live() ? gsListe || [] : S.gutscheine || (S.gutscheine = [{ id: 'demo', code: 'ENBADANKE5', prozent: 5, ab: 0, max: 10, bis: Date.now() + 12 * 864e5 }]);
+const gutscheineSetzen = l => { if (live()) gsListe = l; else { S.gutscheine = l; speichern(); } if (tab === 'gutschein') zeichnen(); };
+async function gutscheineLaden() {
+  if (gsLaedt) return; gsLaedt = true; gsFehler = null;
+  try { gsListe = (await api('/api/gutscheine')).gutscheine; } catch (e) { gsFehler = fehlerText(e); }
+  gsLaedt = false; if (tab === 'gutschein' && !document.querySelector('#dialog[open]')) zeichnen();
+}
+const gsProblem = e => dialog(`<h3>Hat nicht geklappt</h3><p>${esc(fehlerText(e))}</p><div class="zeile rechts"><button class="btn" value="ok">Fertig</button></div>`);
+const gsEuro = n => n + ' €';
+function gutscheinSeite() {
+  if (live() && !gsListe && !gsFehler) gutscheineLaden();
+  const l = gutscheine().filter(g => !g.bis || g.bis > Date.now()).sort((a, b) => (a.bis || 0) - (b.bis || 0));
+  $inhalt.innerHTML = `${mehrKopf('Gutscheine')}
+    ${l.map(g => { const n = Math.max(0, ideenTage(g.bis || Date.now(), Date.now())); return `<div class="gs-schein"><div class="gs-wert">${g.prozent ? g.prozent + ' %' : '🎟️'}</div><div class="gs-text"><b>${esc(g.code)}</b><small>${g.ab ? 'ab ' + gsEuro(g.ab) + ' Einkauf · ' : ''}${g.max ? `höchstens ${gsEuro(g.max)} Rabatt` : ''}</small><small>${g.bald ? 'startet gleich · ' : ''}${g.bis ? `noch ${n} ${n === 1 ? 'Tag' : 'Tage'}` : ''}</small>
+      <div class="zeile" style="gap:6px;margin-top:8px">${g.prozent && g.max ? `<button class="btn klein" data-gskopie="${esc(g.code)}">Text kopieren</button>` : ''}<button class="btn klein ghost" data-gsende="${esc(g.id)}">Beenden</button></div></div></div>`; }).join('') || (gsFehler && live() ? `<div class="karte"><p class="rot-text" style="margin:0 0 10px">${esc(gsFehler)}</p><button class="btn klein ghost" id="gs-nochmal">Nochmal versuchen</button></div>`
+      : `<div class="karte"><div class="leer">${live() && !gsListe ? 'Lade …' : 'Gerade läuft kein Gutschein'}</div></div>`)}
+    <button class="btn" id="gs-neu" style="width:100%;margin-bottom:12px">+ Neuer Gutschein</button>
+    <p class="hinweis">„Text kopieren“ gibt dir einen fertigen Satz für den Chat oder den Zettel im Paket. eBay erlaubt Gutscheine nur mit einem eBay-Shop-Abo.</p>`;
+  $inhalt.querySelectorAll('[data-gskopie]').forEach(b => b.onclick = async () => {
+    const g = l.find(x => x.code === b.dataset.gskopie), t = `Danke für Ihren Einkauf! Mit dem Code ${g.code} sparen Sie ${g.prozent} % beim nächsten Kauf in unserem eBay-Shop (${g.ab ? `ab ${gsEuro(g.ab)}, ` : ''}höchstens ${gsEuro(g.max)}). Gültig bis ${new Date(g.bis).toLocaleDateString('de-DE')}.`;
+    try { await navigator.clipboard.writeText(t); toast('✓ Text kopiert'); } catch { dialog(`<h3>Text zum Kopieren</h3><textarea rows="5">${esc(t)}</textarea><div class="zeile rechts"><button class="btn" value="ok">Fertig</button></div>`); }
+  });
+  $inhalt.querySelectorAll('[data-gsende]').forEach(b => b.onclick = () => {
+    const g = l.find(x => x.id === b.dataset.gsende);
+    bestaetigen(`Gutschein beenden? Der Code <b>${esc(g.code)}</b> gilt dann nicht mehr.`, '', async () => {
+      b.disabled = true; b.textContent = 'Beendet …';
+      try { if (live()) await api('/api/gutschein-ende', { id: g.id }); gutscheineSetzen(gutscheine().filter(x => x.id !== g.id)); toast('✓ Gutschein beendet'); }
+      catch (e) { b.disabled = false; b.textContent = 'Beenden'; gsProblem(e); }
+    });
+  });
+  const nm = document.getElementById('gs-nochmal'); if (nm) nm.onclick = () => { gutscheineLaden(); zeichnen(); };
+  document.getElementById('gs-neu').onclick = gutscheinNeu;
+}
+function gutscheinNeu() {
+  const w = { prozent: 10, tage: 30, ab: 0, max: 20 }, reihe = (art, liste) => `<div class="rabatt-wahl">${liste.map(([v, t]) => `<button type="button" data-gs="${art}" data-w="${v}">${t}</button>`).join('')}</div>`;
+  dialog(`<h3>🎟️ Neuer Gutschein</h3>
+    <label for="gs-code">Code</label><input id="gs-code" name="code" maxlength="15" autocapitalize="characters" autocomplete="off" value="ENBADANKE10">
+    <label>Rabatt</label>${reihe('prozent', [[5, '5 %'], [10, '10 %'], [15, '15 %'], [20, '20 %']])}
+    <label>Ab welchem Einkauf?</label>${reihe('ab', [[0, 'Egal'], [20, 'ab 20 €'], [50, 'ab 50 €']])}
+    <label>Höchstens so viel Rabatt je Einkauf</label>${reihe('max', [[10, '10 €'], [20, '20 €'], [50, '50 €'], [100, '100 €']])}
+    <label>Wie lange?</label>${reihe('tage', [[7, '7 Tage'], [30, '30 Tage'], [90, '90 Tage']])}
+    <div class="rabatt-preis" id="gs-info"></div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja" id="gs-start">Gutschein starten</button></div>`,
+  async () => {
+    const neu = { code: feld.value, prozent: w.prozent, ab: w.ab, max: w.max }, knopf = document.getElementById('gs-neu');
+    if (knopf) { knopf.disabled = true; knopf.textContent = 'Wird bei eBay angelegt …'; }
+    try { const g = live() ? (await api('/api/gutschein', { ...neu, tage: w.tage })).gutschein : { ...neu, id: 'd' + Date.now(), bis: Date.now() + w.tage * 864e5 }; gutscheineSetzen([...gutscheine(), g]); toast('✓ Gutschein läuft'); }
+    catch (e) { if (tab === 'gutschein') zeichnen(); gsProblem(e); }
+  });
+  const d = document.getElementById('dialog'), feld = d.querySelector('#gs-code');
+  const zeige = () => {
+    d.querySelectorAll('[data-gs]').forEach(b => b.classList.toggle('an', w[b.dataset.gs] === +b.dataset.w));
+    const gibt = gutscheine().some(g => g.code === feld.value && (!g.bis || g.bis > Date.now())), ok = /^[A-Z0-9]{8,15}$/.test(feld.value) && !gibt, p = Math.max(50, w.ab);
+    d.querySelector('#gs-start').disabled = !ok;
+    d.querySelector('#gs-info').innerHTML = ok ? `Beispiel: <s>${euro(p)}</s> → <b>${euro(p - Math.min(w.max, p * w.prozent / 100))}</b><br><span class="hinweis">Gilt für alle deine Angebote</span>` : `<span class="hinweis">${gibt ? 'Diesen Code gibt es schon.' : 'Der Code braucht 8 bis 15 Buchstaben oder Zahlen.'}</span>`;
+  };
+  feld.oninput = () => { feld.value = feld.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); zeige(); };
+  d.querySelectorAll('[data-gs]').forEach(b => b.onclick = () => { w[b.dataset.gs] = +b.dataset.w; zeige(); });
+  zeige();
 }
