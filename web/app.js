@@ -134,7 +134,7 @@ async function datenLaden(still) {
     S.daten = d; speichern(); pruefeBestand(); pruefeBestellungen();
     if (still !== true) { zeichnen(); toast('Daten aktualisiert'); }
     // Im Hintergrund nur neu zeichnen, wenn sich etwas geändert hat – und nie mitten in einem Formular
-    else if (['anbieten', 'einstellungen'].includes(tab) || bearbeitenOffen()) zaehlerSetzen();
+    else if (['anbieten', 'einstellungen', 'urlaub'].includes(tab) || bearbeitenOffen()) zaehlerSetzen();
     else if (datenStand() !== vorher) zeichnen();
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
@@ -635,7 +635,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, urlaub: urlaubSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -732,6 +732,7 @@ const MEHR = [
   ['zeiten', 'Beste Verkaufszeiten', 'An welchen Tagen und Uhrzeiten du am meisten verkaufst', '#ff6b35', '<path d="M5 20v-7M12 20V5M19 20v-10"/>'],
   ['saison', 'Saison-Kalender', 'Wann du für Ostern, Weihnachten & Co. bestellen musst', '#ff9f0a', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
   ['gutschein', 'Gutscheine', 'Rabatt-Codes für deine Kunden', '#00a3a3', '<path d="M3 8h18v3a1.5 1.5 0 0 0 0 3v3H3v-3a1.5 1.5 0 0 0 0-3z"/><path d="M14 8v9"/>'],
+  ['urlaub', 'Urlaubs-Modus', 'Was vor dem Urlaub zu tun ist, mit fertigem Antwort-Text', '#ff7a59', '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'],
   ['quote', 'Rückgabe-Quote', 'Welche Artikel oft zurückkommen und warum', '#e0453a', '<path d="M9 7L4 12l5 5"/><path d="M4 12h10a5 5 0 0 1 5 5v2"/>'],
   ['einstellungen', 'Einstellungen', 'Design, Modus, Meldungen', '#8e8e93', '<circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/>'],
 ];
@@ -772,6 +773,7 @@ function uebersicht() {
   const topListe = Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3);
   $inhalt.innerHTML = `
     <h2>Übersicht</h2>${live() ? '<button class="sync-stand" id="sync-stand"></button>' : ''}
+    ${urlaubLeiste()}
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
         ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
@@ -799,7 +801,7 @@ function uebersicht() {
     </table></div>` : ''}
     ${(() => { const ia = S.daten.artikel.filter(a => a.interessenten); return ia.length ? `<div class="karte"><h3>💌 Interessenten (${ia.length})</h3><table>
       ${ia.map(a => `<tr><td>${titelZelle(a.titel, a.bild, `${euro(a.preis)}${a.beobachter ? ` · ★ ${a.beobachter}` : ''}`)}</td>
-        <td class="zahl"><button class="btn klein" data-interessenten="${a.id}">💌 Angebot</button></td></tr>`).join('')}</table></div>` : ''; })()}
+        <td class="zahl"><button class="btn klein" data-interessenten="${a.id}">💌 Angebot</button></td></tr>`).join('')}</table>${ia.length > 1 ? '<button class="btn" id="ia-alle" style="width:100%;margin-top:10px">💌 An alle auf einmal senden</button>' : ''}</div>` : ''; })()}
     <div class="karte"><h3>Meistverkauft</h3>
       ${topListe.length ? `<table>${topListe.map(([t, n]) => `<tr><td>${titelZelle(t, bildVon({ titel: t }))}</td><td class="zahl"><b>${n}×</b></td></tr>`).join('')}</table>` : '<div class="leer">Noch keine Verkäufe</div>'}
     </div>
@@ -807,6 +809,8 @@ function uebersicht() {
       <div class="zeile"><button class="btn" id="sim-verkauf">Testverkauf</button><button class="btn ghost" id="sim-nachricht">Test-Nachricht</button></div></div>` : ''}`;
   monatszielVerbinden();
   geldLaden(); statusLaden();
+  const iaA = document.getElementById('ia-alle'); if (iaA) iaA.onclick = () => { offenesDetail = 'interessenten'; zeichnen(); window.scrollTo(0, 0); };
+  const ul = $inhalt.querySelector('[data-url]'); if (ul) ul.onclick = () => { tab = 'urlaub'; zeichnen(); window.scrollTo(0, 0); };
   const sv = document.getElementById('sim-verkauf'); if (sv) sv.onclick = simVerkauf;
   const sn = document.getElementById('sim-nachricht'); if (sn) sn.onclick = simNachricht;
   $inhalt.querySelectorAll('[data-dtage]').forEach(b => b.onclick = () => { S.einst.diagrammTage = +b.dataset.dtage; speichern(); zeichnen(); });
@@ -844,6 +848,7 @@ function uebersichtDetail(art) {
   if (art === 'gewinn') return gewinnDetail();
   if (art === 'ebaygeld') return geldDetail();
   if (art === 'vstatus') return statusDetail();
+  if (art === 'interessenten') return interessentenSeite();
   if (art === 'versendet') return versendetDetail();
   if (art === 'angebote') return angeboteDetail();
   const tage = Number(art);
@@ -1271,7 +1276,7 @@ function sortKopf(feld, name, cls = '') {
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
 // Bestand: Startseite zeigt nur Kacheln, jede öffnet ihre eigene Seite („Blatt“). offenesDetail = 'b:…' ist ein Blatt, sonst die Artikel-Nr. in „Bearbeiten“.
-const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe', 'b:rabatt': 'Rabatte' };
+const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe', 'b:rabatt': 'Rabatte', 'b:mehrere': 'Mehrere ändern' };
 const bearbeitenOffen = () => tab === 'bestand' && !!offenesDetail && !BLATT[offenesDetail];
 let bearbVon = null, sortVorher = null; // Blatt, aus dem „Bearbeiten“ geöffnet wurde · Sortierung vor „Kaum angeschaut“
 function blattVorbereiten(b) {
@@ -1404,6 +1409,7 @@ function bestand() {
   if (!offenesDetail) return bestandStart();
   if (offenesDetail === 'b:einkauf') return einkaeufeSeite();
   if (offenesDetail === 'b:rabatt') return rabattSeite();
+  if (offenesDetail === 'b:mehrere') return mehrfachSeite();
   if (offenesDetail === 'b:lager' || offenesDetail === 'b:wert') return lagerUebersicht(offenesDetail === 'b:wert' ? 'wert' : 'stueck');
   const alleArtikel = bestandSortiert(), blatt = offenesDetail;
   const l = blatt === 'b:wenig' ? alleArtikel.filter(a => a.bestand <= a.mindest) : blatt === 'b:schwach' ? alleArtikel.filter(schwach) : alleArtikel;
@@ -1422,6 +1428,7 @@ function bestand() {
         </select></label>
     </div>
     ${rabattLeiste()}
+    <button type="button" class="btn ghost" id="b-mehrere" style="width:100%;margin-bottom:10px">☑️ Mehrere auf einmal ändern</button>
     <div class="artikel-liste">
       ${l.map(a => { const knapp = a.bestand <= a.mindest; return `<div class="art${knapp ? ' knapp' : ''}" data-suche="${esc((a.titel + ' ' + a.sku + ' ' + a.id).toLowerCase())}">
         <div class="art-oben">
@@ -1468,6 +1475,7 @@ function bestand() {
     if (w === '') delete k.verp[inp.dataset.verp]; else k.verp[inp.dataset.verp] = Math.max(0, parseFloat(w) || 0);
     kostenGeaendert('verp:' + inp.dataset.verp);
   });
+  document.getElementById('b-mehrere').onclick = () => { mfWahl.clear(); offenesDetail = 'b:mehrere'; zeichnen(); window.scrollTo(0, 0); };
   const such = document.getElementById('b-suche'), weg = document.getElementById('b-suche-weg');
   such.oninput = () => { bestandSuche = such.value; bestandFiltern(); };
   weg.onclick = () => { such.value = ''; bestandSuche = ''; bestandFiltern(); such.focus(); };
@@ -3150,7 +3158,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison', 'urlaub'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
   else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }

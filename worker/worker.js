@@ -137,7 +137,7 @@ export default {
         // Von der KI im Hintergrund vorbereitete Antworten anhängen
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id] && n.status === 'neu') n.kiEntwurf = entwuerfe[n.id].text;
-        const am = await env.SPEICHER.get('automatik', 'json') || {}, waechter = { preisWaechter: am.preisWaechter, saisonMeldung: am.saisonMeldung, saisonWochen: am.saisonWochen };
+        const am = await env.SPEICHER.get('automatik', 'json') || {}, waechter = { preisWaechter: am.preisWaechter, saisonMeldung: am.saisonMeldung, saisonWochen: am.saisonWochen, urlaub: am.urlaub };
         return json({ waechter, artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
@@ -345,6 +345,7 @@ export default {
         if (b.preisWaechter && typeof b.preisWaechter.an === 'boolean') a.preisWaechter = { an: b.preisWaechter.an, ab: [5, 10, 20].includes(b.preisWaechter.ab) ? b.preisWaechter.ab : 5 };
         if (typeof b.saisonMeldung === 'boolean') a.saisonMeldung = b.saisonMeldung;
         if ([2, 4, 6, 10].includes(b.saisonWochen)) a.saisonWochen = b.saisonWochen;
+        if (b.urlaub === null) a.urlaub = null; else if (b.urlaub) { const u = urlaubPruefen(b.urlaub); if (!u) return json({ fehler: 'Bitte das Urlaubs-Datum prüfen' }, 400); a.urlaub = u; }
         if (typeof b.signatur === 'string') a.signatur = b.signatur.slice(0, 200);
         if (typeof b.shopName === 'string') a.shopName = b.shopName.trim().slice(0, 40);
         await env.SPEICHER.put('automatik', JSON.stringify(a));
@@ -756,7 +757,7 @@ async function waechterLauf(env, artikel) {
     // Tag zuerst merken: geht etwas schief, wird morgen wieder geprüft und nicht alle 2 Minuten
     st.tag = j.tag; await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     const meldungen = [];
-    for (const f of [() => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st)])
+    for (const f of [() => urlaubMelden(auto, st, j.tag), () => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st)])
       try { const m = await f(); if (m) meldungen.push(m); } catch (e) { fehler.push(String(e.message || e).slice(0, 80)); }
     await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     for (const m of meldungen) await anAlleSenden(env, m);
@@ -824,6 +825,22 @@ function saisonTermine(j) {
     ['🎃', 'Halloween', Date.UTC(j, 9, 31)], ['🛍️', 'Black Friday', nov1 + ((4 - wt(nov1) + 7) % 7 + 22) * T], ['🎄', 'Weihnachten', Date.UTC(j, 11, 24)]].map(([bild, name, tag]) => ({ bild, name, tag }));
   if (CHINA_NEUJAHR[j]) l.push({ bild: '🏮', name: 'Chinesisches Neujahr', tag: Date.UTC(j, ...CHINA_NEUJAHR[j]), china: true });
   return l;
+}
+// Urlaubs-Modus: Angaben aus der App prüfen; Erinnerung ab 3 Tage vorher und am letzten Tag (je einmal)
+function urlaubPruefen(u) {
+  const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+  if (!ok(u.von) || !ok(u.bis) || u.bis < u.von) return null;
+  return { von: u.von, bis: u.bis, ki: u.ki !== false, erinnern: u.erinnern !== false, erledigt: ['ebay', 'text', 'pakete'].filter(k => (u.erledigt || []).includes(k)) };
+}
+const urlaubTag = (d, dazu = 0) => new Date(Date.parse(d) + dazu * 864e5).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+function urlaubMelden(auto, st, tag) {
+  const u = auto.urlaub; if (!u || u.erinnern === false) return null;
+  const n = Math.round((Date.parse(u.von) - Date.parse(tag)) / 864e5), art = n >= 1 && n <= 3 ? 'vor ' + u.von : tag === u.bis ? 'ende ' + u.bis : null;
+  if (!art || st.urlaub === art) return null;
+  st.urlaub = art;
+  if (art.startsWith('ende')) return { titel: '🏖️ Heute endet dein Urlaub', text: 'Schau kurz bei eBay nach, ob deine Abwesenheit richtig endet.', tag: 'urlaub', ziel: '/#urlaub' };
+  const fehlt = [['ebay', 'bei eBay abwesend melden'], ['text', 'automatische Antwort einrichten']].filter(([k]) => !(u.erledigt || []).includes(k)).map(x => x[1]);
+  return { titel: `🏖️ Dein Urlaub beginnt ${n === 1 ? 'morgen' : `in ${n} Tagen`}`, text: fehlt.length ? 'Noch zu tun: ' + fehlt.join(' und ') + '.' : 'Bei eBay ist alles eingetragen. Verschick noch die offenen Pakete.', tag: 'urlaub', ziel: '/#urlaub' };
 }
 function saisonPruefen(auto, st, tag) {
   if (auto.saisonMeldung === false) return null;
@@ -2344,6 +2361,8 @@ function unterschriftAus(signatur, shop) {
 async function kiEntwurf(env, b) {
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY fehlt im Worker');
   const ton = { 'förmlich': 'förmlich, mit „Sie“', locker: 'locker und freundlich, mit „Du“' }[b.ton] || 'freundlich und professionell, mit „Sie“';
+  const u = (await env.SPEICHER.get('automatik', 'json') || {}).urlaub, jetzt = berlin().tag;
+  const urlaub = u && u.ki !== false && jetzt >= u.von && jetzt <= u.bis ? `\n- Der Shop ist gerade im Urlaub, bis einschließlich ${urlaubTag(u.bis)}. Erwähne das kurz und sage, dass Versand und alles Weitere ab dem ${urlaubTag(u.bis, 1)} wieder weitergehen. Versprich nichts für die Urlaubszeit.` : '';
   const system = `Du schreibst Antwort-Entwürfe für einen eBay-Verkäufer an seine Kunden. Der Verkäufer prüft jeden Entwurf und sendet ihn selbst.
 Regeln:
 - Schreibe auf Deutsch, ${ton}, kurz und hilfreich (meist 2–5 Sätze).
@@ -2355,7 +2374,7 @@ Regeln:
 - Beende die Antwort genau mit diesem Gruß (jede Zeile wie angegeben):
 ${unterschriftAus(b.signatur, b.shopName)}
 - Gib nur den fertigen Antworttext aus.
-- Gibt der Verkäufer eine Vorgabe (<vorgabe>), ist sie das Wichtigste: schreibe genau die Antwort, die er dort beschreibt (Inhalt, Zusagen, Preise, Ton), als fertige, höfliche Nachricht an den Kunden. Nur dort darfst du seine Angaben (z. B. Rabatt, Versandtag) übernehmen. Schreibe die Vorgabe nicht wörtlich ab, wenn sie als Anweisung formuliert ist („sag ihm, dass …“), sondern formuliere sie als Nachricht. Gibt es einen bisherigen Entwurf (<entwurf>), überarbeite ihn nach der Vorgabe (z. B. „kürzer“, „freundlicher“).`;
+- Gibt der Verkäufer eine Vorgabe (<vorgabe>), ist sie das Wichtigste: schreibe genau die Antwort, die er dort beschreibt (Inhalt, Zusagen, Preise, Ton), als fertige, höfliche Nachricht an den Kunden. Nur dort darfst du seine Angaben (z. B. Rabatt, Versandtag) übernehmen. Schreibe die Vorgabe nicht wörtlich ab, wenn sie als Anweisung formuliert ist („sag ihm, dass …“), sondern formuliere sie als Nachricht. Gibt es einen bisherigen Entwurf (<entwurf>), überarbeite ihn nach der Vorgabe (z. B. „kürzer“, „freundlicher“).${urlaub}`;
   const verlauf = (b.verlauf || []).map(m => `${m.von === 'ich' ? 'Verkäufer' : 'Kunde (' + b.kaeufer + ')'}: ${m.text}`).join('\n\n');
   const artikel = b.artikel ? `Artikel: ${b.artikel.titel}\nPreis: ${b.artikel.preis} €\nAuf Lager: ${b.artikel.bestand} Stück` : 'Artikel: unbekannt';
   // Käufe dieses Kunden mit Versandstatus und Sendungsverfolgung (nur echte Daten aus eBay)

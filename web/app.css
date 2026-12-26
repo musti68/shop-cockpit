@@ -1131,3 +1131,22 @@ html.dunkel .vs-balken{background:rgba(255,255,255,.1)}
 .gs-wert{flex:none;width:92px;display:flex;align-items:center;justify-content:center;background:var(--blau);color:#fff;font-size:26px;font-weight:700;border-right:2px dashed var(--bg)}
 .gs-text{padding:14px 16px;min-width:0}.gs-text>b{font-size:19px;letter-spacing:.06em}.gs-text small{display:block;color:var(--grau);font-size:13px}
 html.dunkel .gs-schein{background:rgba(26,29,46,.86)}
+
+/* ---------- Mehrere ändern, Interessenten, Urlaub (mehrfach.js) ---------- */
+.mf-zeile{display:flex;align-items:center;gap:10px;background:var(--karte);color:var(--text);border-radius:14px;padding:10px 12px;margin:0 0 8px;font-size:15px;cursor:pointer;box-shadow:inset 0 0 0 1.5px transparent;transition:box-shadow .15s}
+.mf-zeile.an{box-shadow:inset 0 0 0 1.5px var(--blau)}.mf-zeile input{position:absolute;opacity:0;width:1px;height:1px}
+.mf-zeile>i{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--linie);display:flex;align-items:center;justify-content:center;font-style:normal;color:#fff;font-size:14px;font-weight:700}
+.mf-zeile.an>i{background:var(--blau);border-color:var(--blau)}.mf-zeile.an>i::after{content:'✓'}.mf-zeile input:focus-visible+i{outline:2px solid var(--blau);outline-offset:2px}
+.mf-zeile img,.mf-zeile .lu-leer{width:40px;height:40px;border-radius:9px;object-fit:cover;flex:none}
+.mf-preis{text-align:right;white-space:nowrap;font-size:15px}.mf-preis s{display:block;color:var(--grau);font-size:12.5px}
+.mf-leiste{position:sticky;bottom:96px;z-index:5;background:var(--karte);border-radius:18px;padding:12px 14px;margin-top:12px;box-shadow:0 8px 30px rgba(20,20,60,.22)}
+.mf-leiste>div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.mf-leiste .btn{padding-left:4px;padding-right:4px;white-space:nowrap}
+.mf-vorher{background:var(--fuell);border-radius:12px;padding:10px 12px;margin-top:10px;max-height:190px;overflow:auto;font-size:14px}
+.mf-vorher>div{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.mf-vorher>div>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mf-vorher>div>span:last-child{white-space:nowrap}.mf-vorher s{color:var(--grau)}
+.url-leiste{display:flex;align-items:center;gap:12px;width:100%;border:0;background:var(--karte);color:var(--text);border-radius:var(--r);padding:12px 16px;margin-bottom:12px;font:inherit;font-size:22px;text-align:left;cursor:pointer}
+.url-leiste span{flex:1;font-size:16px}.url-leiste small{display:block;color:var(--grau);font-size:13px}.url-leiste i{color:var(--grau);font-style:normal}
+.url-datum{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.url-datum input{width:100%;min-width:0}
+.url-punkt{display:flex;gap:12px;padding:12px 0;border-bottom:.5px solid var(--linie)}.url-punkt:last-child{border-bottom:0;padding-bottom:0}.url-punkt p{margin:2px 0 8px;color:var(--grau);font-size:14px}
+.url-haken{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--grau);background:none;color:#fff;font-size:15px;font-weight:700;cursor:pointer;padding:0}.url-punkt.fertig .url-haken{background:var(--gruen);border-color:var(--gruen)}.url-punkt.fertig b{color:var(--grau)}
+html.dunkel .mf-leiste{background:#262a3f}
+#ia-text{min-height:0;height:64px}html .suche #mf-suche{background:none;box-shadow:none;border:0}
