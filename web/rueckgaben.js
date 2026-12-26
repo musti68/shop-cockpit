@@ -53,6 +53,8 @@ async function rueckgabenSeite() {
   const monat = alle.filter(r => Date.now() - Date.parse(r.datum) < 30 * 864e5);
   const erstattet = monat.reduce((s, r) => s + (r.erstattet || 0), 0);
   const l = (rgFilter === 'offen' ? offen : rgFilter === 'dran' ? dran : alle).sort((a, b) => String(b.datum).localeCompare(String(a.datum))); // neueste oben
+  // „Du bist dran“ zeigt immer alle, damit keine Frist übersehen wird
+  const kurz = rgFilter === 'dran' ? { liste: l, knopf: '' } : dreiKurz('rueckgabe', l, 'Rückgaben', r => { const n = r.filter(x => x.st[3]).length; return n ? n + '× du bist dran' : ''; });
   const gruende = {}; monat.forEach(r => { const g = rgGrund(r.grund); gruende[g] = (gruende[g] || 0) + 1; });
   const fristText = f => { if (!f) return ''; const h = Math.round((Date.parse(f) - Date.now()) / 36e5); return h < 0 ? '<span class="rot-text">Frist abgelaufen</span>' : h < 48 ? `<span class="rot-text">noch ${h} Std.</span>` : `bis ${datum(f)}`; };
   const fk = (k, t) => `<button class="markt-chip ${rgFilter === k ? 'an' : ''}" data-rgfilter="${k}">${t}</button>`;
@@ -66,7 +68,8 @@ async function rueckgabenSeite() {
     </div>
     ${Object.keys(gruende).length ? `<p class="hinweis" style="margin:-4px 0 10px">Häufigste Gründe (30 Tage): ${Object.entries(gruende).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([g, n]) => `${esc(g)} (${n})`).join(' · ')}</p>` : ''}
     <div class="markt-chips">${fk('dran', `Du bist dran (${dran.length})`)}${fk('offen', `Offen (${offen.length})`)}${fk('alle', `Alle (${alle.length})`)}</div>
-    ${l.length ? l.map(r => `<div class="karte rg-karte ${r.st[3] ? 'dran' : ''}">
+    ${kurz.knopf}
+    ${l.length ? kurz.liste.map(r => `<div class="karte rg-karte ${r.st[3] ? 'dran' : ''}">
       <div class="rg-kopf">${titelZelle(r.v?.titel || 'Artikel ' + (r.artikelNr || ''), r.v ? bildVon(r.v) : '', `${esc(r.kaeufer || 'Käufer')} · ${r.datum ? datum(r.datum) : ''}${r.menge > 1 ? ' · ' + r.menge + ' Stück' : ''}`)}
         <div class="zahl">${r.betrag != null ? `<b>${euro(r.betrag)}</b>` : ''}</div></div>
       <div class="rg-status ${r.st[1]}">${esc(r.st[0])}${r.st[2] && r.frist ? ' · ' + fristText(r.frist) : ''}</div>
@@ -80,6 +83,7 @@ async function rueckgabenSeite() {
       : `<div class="karte"><div class="leer">${rgFilter === 'alle' ? 'Keine Rückgaben in den letzten 90 Tagen 🎉' : rgFilter === 'dran' ? 'Gerade nichts zu tun ✓' : 'Keine offenen Rückgaben ✓'}</div></div>`}
     <p class="hinweis">Annehmen, Etikett schicken und Erstatten machst du bei eBay – hier siehst du alles auf einen Blick.${live() ? ` Stand: ${vorZeit(Date.parse(rgDaten.zeit))}.` : ''}</p>
     ${live() ? '<button class="btn ghost klein" id="rg-neu">↻ Neu laden</button>' : ''}`;
+  dreiKurzVerbinden(box, rueckgabenSeite);
   box.querySelectorAll('[data-rgfilter]').forEach(b => b.onclick = () => { rgFilter = b.dataset.rgfilter; rueckgabenSeite(); });
   box.querySelectorAll('[data-rgverkauf]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.rgverkauf));
   box.querySelectorAll('[data-rgchat]').forEach(b => b.onclick = () => {

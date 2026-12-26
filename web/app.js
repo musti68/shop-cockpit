@@ -2357,6 +2357,14 @@ function chatSuchtext(c) {
 const shopName = () => S.einst.shopName === undefined ? 'Enba Store' : S.einst.shopName;
 function unterschrift() { const g = S.einst.signatur || 'Viele Grüße', n = shopName(); return n && !g.toLowerCase().includes(n.toLowerCase()) ? `${g}\nIhr ${n}` : g; }
 function bewertungsMuster() { return `Hallo Käufername,\n\nvielen Dank für Ihren Einkauf! Ihr Paket mit „Artikel“ sollte inzwischen bei Ihnen angekommen sein. Wir hoffen, Sie sind zufrieden.\n\nFalls etwas nicht passt, schreiben Sie uns bitte einfach – wir kümmern uns gerne darum.\n\nWenn alles in Ordnung ist, würden wir uns sehr über eine Bewertung freuen.\n\n${unterschrift()}`; }
+// Bewertungen und Rückgaben: erst nur die drei neuesten, der Rest auf Knopfdruck (nMehr merkt sich, welche Liste offen ist)
+let nMehr = {};
+function dreiKurz(k, l, wort, rest = () => '') {
+  if (l.length <= 3) return { liste: l, knopf: '' };
+  const offen = nMehr[k], zusatz = offen ? '' : rest(l.slice(3));
+  return { liste: offen ? l : l.slice(0, 3), knopf: `<div class="zeile" style="margin-bottom:8px"><button type="button" class="btn ghost klein" data-nmehr="${k}">${offen ? 'Weniger anzeigen' : `Alle ${l.length} ${wort}${zusatz ? ' · ' + zusatz : ''}`}</button></div>` };
+}
+function dreiKurzVerbinden(box, neu) { box.querySelectorAll('[data-nmehr]').forEach(b => b.onclick = () => { nMehr[b.dataset.nmehr] = !nMehr[b.dataset.nmehr]; neu(); }); }
 let nachrReiter = 'chats';
 function nachrichten() {
   if (offeneNachricht) return nachrichtDetail(offeneNachricht);
@@ -2796,6 +2804,8 @@ function fbErhaltenSeite() {
   const d = fbDaten, symbol = { Positive: '🟢', Neutral: '⚪', Negative: '🔴' };
   const l = d.liste.filter(f => fbFilter === 'alle' || (fbFilter === 'gut' ? f.typ === 'Positive' : f.typ === 'Neutral' || f.typ === 'Negative'));
   const kritisch = d.liste.filter(f => (f.typ === 'Neutral' || f.typ === 'Negative') && !f.antwort).length;
+  // „Kritisch“ zeigt immer alle, damit nichts übersehen wird
+  const kurz = fbFilter === 'kritisch' ? { liste: l, knopf: '' } : dreiKurz('erhalten', l, 'Bewertungen', r => { const n = r.filter(f => f.typ !== 'Positive' && !f.antwort).length; return n ? n + ' kritisch' : ''; });
   const zahl = (n, k, t) => `<span class="fb-zahl ${k}"><b>${n}</b> ${t}</span>`;
   box.innerHTML = `
     <div class="karte fb-kopf">
@@ -2809,7 +2819,8 @@ function fbErhaltenSeite() {
     </div>
     ${kritisch ? `<div class="karte" style="background:rgba(255,59,48,.08)"><b>${kritisch} kritische Bewertung${kritisch > 1 ? 'en' : ''} ohne Antwort</b><p class="hinweis" style="margin:4px 0 0">Eine sachliche Antwort zeigt anderen Käufern, dass du dich kümmerst.</p></div>` : ''}
     <div class="segment">${[['alle', 'Alle'], ['gut', '🟢 Positiv'], ['kritisch', '⚪🔴 Kritisch']].map(([k, t]) => `<button data-fbf="${k}" class="${fbFilter === k ? 'aktiv' : ''}">${t}</button>`).join('')}</div>
-    ${l.map(f => { const v = fbVerkauf(f); return `<div class="karte fb-eintrag ${f.typ}">
+    ${kurz.knopf}
+    ${kurz.liste.map(f => { const v = fbVerkauf(f); return `<div class="karte fb-eintrag ${f.typ}">
       <div class="zeile" style="justify-content:space-between;gap:8px"><b>${symbol[f.typ] || '•'} ${esc(f.von)} <span class="hinweis">(${f.punkteVon})</span></b><span class="hinweis">${datum(f.zeit)}</span></div>
       <p style="margin:6px 0">${esc(f.text)}</p>
       <button type="button" class="fb-artikel" ${v ? `data-fbvk="${esc(v.id)}"` : 'disabled'}>${esc(f.titel || 'Artikel ' + f.itemId)}${f.preis ? ' · ' + euro(f.preis) : ''}${v ? ' ›' : ''}</button>
@@ -2820,6 +2831,7 @@ function fbErhaltenSeite() {
       ${f.typ !== 'Positive' ? `<button class="btn klein ghost" data-fbloesch="${esc(f.id)}" style="margin-top:8px">🛡 Löschung prüfen</button>` : ''}</div>
     </div>`; }).join('') || '<div class="karte"><div class="leer">Keine Bewertungen</div></div>'}
     <button class="btn ghost klein" id="fb-neu">↻ Neu laden</button>`;
+  dreiKurzVerbinden(box, fbErhaltenSeite);
   box.querySelectorAll('[data-fbf]').forEach(b => b.onclick = () => { fbFilter = b.dataset.fbf; fbErhaltenSeite(); });
   box.querySelectorAll('[data-fbvk]').forEach(b => b.onclick = () => verkaufDetails(b.dataset.fbvk));
   box.querySelectorAll('[data-fbantw]').forEach(b => b.onclick = () => fbAntworten(d.liste.find(f => f.id === b.dataset.fbantw)));
@@ -2912,15 +2924,18 @@ function fbAntworten(f) {
 function fbAbgebenSeite() {
   const box = document.getElementById('bew-bereich'); if (!box || !fbBereit(box)) return;
   const l = fbDaten.offen || [];
+  const kurz = dreiKurz('abgeben', l, 'Käufer');
   const text = S.einst.fbText || 'Schnelle Zahlung, gerne wieder. Vielen Dank!';
   box.innerHTML = `
     <div class="karte"><p class="hinweis" style="margin-top:0">Diese Käufer hast du noch nicht bewertet. Als Verkäufer kannst du Käufer nur <b>positiv</b> bewerten. Viele Käufer bewerten zurück, wenn sie selbst eine Bewertung bekommen.</p>
       <label for="fb-text">Bewertungstext (max. 80 Zeichen)</label><input id="fb-text" maxlength="80" value="${esc(text)}">
       ${l.length && live() ? `<button class="btn" id="fb-alle" style="margin-top:10px">🟢 Alle ${l.length} positiv bewerten</button>` : ''}
       ${fbDaten.offenFehler ? `<p class="rot-text">Liste konnte nicht geladen werden: ${esc(fbDaten.offenFehler)}</p>` : ''}</div>
-    ${l.map((t, i) => { const v = fbVerkauf(t); return `<div class="ad-verkauf" style="cursor:default"><span>${esc(t.kaeufer)}<br><small class="hinweis">${esc(t.titel)}</small></span>
+    ${kurz.knopf}
+    ${kurz.liste.map((t, i) => { const v = fbVerkauf(t); return `<div class="ad-verkauf" style="cursor:default"><span>${esc(t.kaeufer)}<br><small class="hinweis">${esc(t.titel)}</small></span>
       <span class="zeile" style="gap:6px;flex-wrap:nowrap">${v ? `<button class="btn klein ghost" data-fbvk="${esc(v.id)}">Verkauf</button>` : ''}${live() ? `<button class="btn klein" data-fbeins="${i}">Bewerten</button>` : ''}</span></div>`; }).join('') || '<div class="karte"><div class="leer">Alle Käufer sind bewertet ✓</div></div>'}
     ${!live() ? '<p class="hinweis">Demo: Bewerten geht nur im Live-Modus.</p>' : ''}`;
+  dreiKurzVerbinden(box, fbAbgebenSeite);
   const tf = document.getElementById('fb-text'); tf.onchange = () => { S.einst.fbText = tf.value.trim(); speichern(); };
   const senden = auswahl => bestaetigen(`${auswahl.length === 1 ? esc(auswahl[0].kaeufer) : auswahl.length + ' Käufer'} positiv bewerten mit „${esc(tf.value.trim())}“?`, '', async () => {
     try { toast('Bewerte …'); const r = await api('/api/bewertung-abgeben', { liste: auswahl, text: tf.value.trim() });
@@ -3096,7 +3111,7 @@ function zeichnenKopf() { const t = tab; zeichnen(); tab = t; }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   // Wie gewohnt: aktiven Reiter nochmal antippen = nach oben scrollen
   if (tab === b.dataset.tab && !offeneNachricht && !offenesDetail && window.scrollY > 0) return window.scrollTo({ top: 0, behavior: 'smooth' });
-  tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; nAlle = false; zeichnen(); window.scrollTo(0, 0);
+  tab = b.dataset.tab; offeneNachricht = null; offenesDetail = null; nAlle = false; nMehr = {}; zeichnen(); window.scrollTo(0, 0);
 });
 document.getElementById('btn-sync').onclick = synchronisieren;
 document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('#sync-stand')) statusZeigen(); });
