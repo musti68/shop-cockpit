@@ -715,8 +715,6 @@ function uebersicht() {
   const h = summe(1), w = summe(7), m = summe(30), g = gewinnRechnung(30);
   const zuVersenden = offeneVerkaeufe(); // dringendste zuerst
   const offen = zuVersenden.length;
-  // In der Karte nur die drei neuesten Bestellungen, alle stehen in der Detailansicht
-  const neueste = [...zuVersenden].sort((a, b) => new Date(b.datum) - new Date(a.datum)).slice(0, 3);
   const neu = S.daten.nachrichten.filter(n => ungelesen(n) && !n.angebot).length;
   const angebote = S.daten.nachrichten.filter(n => n.angebot && n.status === 'neu').sort((a, b) => String(a.angebot.ablauf).localeCompare(String(b.angebot.ablauf)));
   const dTage = [7, 14, 30, 90].includes(S.einst.diagrammTage) ? S.einst.diagrammTage : 14; // sichtbarer Zeitraum im Diagramm (wählbar)
@@ -752,9 +750,6 @@ function uebersicht() {
         return `<button class="kachel ${knapp ? 'warn' : ''}" id="g-kachel"><div class="lbl">Google-Guthaben</div><div class="wert">${g.leer ? 'leer' : r == null ? '?' : 'ca. ' + euro(r)}</div><div class="lbl">${g.leer ? 'bitte aufladen' : r == null ? 'antippen zum Eintragen' : 'für KI-Bilder & Sprache'}</div></button>`; })()}
       <button class="kachel" data-detail="versendet"><div class="lbl">Versendet</div><div class="wert">${S.daten.verkaeufe.filter(v => v.status === 'versendet').length}</div><div class="lbl">letzte 30 Tage</div></button>
     </div>
-    ${zuVersenden.length ? `<div class="karte"><div class="ziel-kopf"><h3 data-detail="versand" role="button" tabindex="0" style="cursor:pointer">📦 Zu versenden (${offen}) ›</h3><button class="btn klein ghost" data-detail="packliste">📋 Packliste</button></div><table>
-      ${neueste.map(v => `<tr class="verkauf-zeile" data-verkauf="${esc(v.id)}"><td>${titelZelle(v.titel + (v.menge > 1 ? ` ×${v.menge}` : ''), bildVon(v), `${S.neu.includes(v.id) ? '<span class="rot-text">neu</span> · ' : ''}${esc(v.kaeufer)} · ${zeit(v.datum)}${marken(v)}`)}</td><td class="zahl">${etikettKnopf(v)}</td></tr>`).join('')}
-    </table>${offen > neueste.length ? `<button class="btn ghost" data-detail="versand" style="width:100%;margin-top:10px;white-space:normal">Alle ${offen} anzeigen</button>${/überfällig|heute/.test(fristKurz(zuVersenden)) ? `<p class="hinweis rot-text" style="margin:8px 0 0;text-align:center">Insgesamt: ${fristKurz(zuVersenden)}</p>` : ''}` : ''}</div>` : ''}
     ${angebote.length ? `<div class="karte"><h3>💶 Preisvorschläge (${angebote.length})</h3><table>
       ${angebote.map(n => `<tr class="angebot-zeile" data-angebot="${esc(n.id)}" style="cursor:pointer"><td>${titelZelle(n.angebot.titel || n.betreff, bildVon({ itemId: n.angebot.itemId, titel: n.angebot.titel }), `${esc(n.kaeufer)}${n.angebot.ablauf ? ' · bis ' + zeit(n.angebot.ablauf) : ''}`)}</td>
         <td class="zahl"><b>${euro(n.angebot.preis)}${n.angebot.menge > 1 ? ' ×' + n.angebot.menge : ''}</b>${n.angebot.sofort ? `<div class="hinweis">statt ${euro(n.angebot.sofort)}</div>` : ''}</td></tr>`).join('')}
