@@ -91,7 +91,7 @@ function bearbeitenSeite() {
   }
   const vari = B.alt.varianten.length > 0;
   const zahlFeld = (attr, wert, einheit, extra) => `<div class="mit-einheit"><input ${attr} type="number" min="0" ${extra} value="${esc(wert)}"><span>${einheit}</span></div>`;
-  const masse = versandMasse().reduce((l, m) => { const o = l.find(x => PAKET.every(([k]) => x[k] === m[k])); if (o) o.name += ' / ' + m.name; else l.push(m); return l; }, []), istMass = m => PAKET.every(([k]) => +N.paket[k] === m[k]);
+  const masse = versandMasse().reduce((l, m) => { const o = l.find(x => PAKET.every(([k]) => x[k] === m[k])); if (o) { o.name += ' / ' + m.name; o.preise.push(m.preis); } else l.push({ ...m, preise: [m.preis] }); return l; }, []), istMass = m => PAKET.every(([k]) => +N.paket[k] === m[k]);
   $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2>
     <p class="hinweis">Bei eBay ändert sich erst etwas, wenn du unten speicherst und bestätigst.</p>
     ${rabattVon(a.id) ? '<p class="hinweis">🏷️ Hier läuft gerade ein Rabatt. Änderst du jetzt den Preis, bleibt dein neuer Preis auch nach dem Rabatt.</p>' : ''}
@@ -103,7 +103,7 @@ function bearbeitenSeite() {
         <div><label for="be-menge">Auf Lager</label>${zahlFeld('id="be-menge"', N.menge, 'Stk.', 'step="1" inputmode="numeric"')}</div></div>`}</div>
     <div class="karte"><h3>📦 Größe & Gewicht</h3>
       <p class="hinweis" style="margin-top:0">Mit Verpackung. Tippe die Größe an, in die es passt.${vari ? ' Gilt für alle Varianten zusammen.' : ''}</p>
-      <div class="be-masse">${masse.map((m, i) => `<button type="button" data-bemass="${i}"><b>${esc(m.name)}</b><span>${m.l} × ${m.b} × ${m.h} cm<br>bis ${m.g < 1000 ? m.g + ' g' : m.g / 1000 + ' kg'}</span></button>`).join('')}<button type="button" data-bemass="eigen"><b>✎ Eigene Maße</b><span>selbst eintragen</span></button></div>
+      <div class="be-masse">${masse.map((m, i) => `<button type="button" data-bemass="${i}"><b>${esc(m.name)}</b><span>${m.l} × ${m.b} × ${m.h} cm<br>bis ${m.g < 1000 ? m.g + ' g' : m.g / 1000 + ' kg'}</span><em>${m.preise.map(p => euro(p)).join(' / ')}</em></button>`).join('')}<button type="button" data-bemass="eigen"><b>✎ Eigene Maße</b><span>selbst eintragen</span></button></div>
       <div id="be-eigen" hidden><div class="raster2">${PAKET.map(([k, n, einheit, max]) => `<div><label for="be-p${k}">${n}</label>${zahlFeld(`id="be-p${k}" data-bep="${k}"`, N.paket[k], einheit, `max="${max}" step="1" inputmode="numeric"`)}</div>`).join('')}</div>
         <div id="be-passt" style="margin-top:10px"></div></div>
       <button type="button" class="btn gruen" id="be-psp" style="margin-top:12px;width:100%" hidden>${live() ? 'Bei eBay speichern …' : 'Speichern …'}</button></div>
