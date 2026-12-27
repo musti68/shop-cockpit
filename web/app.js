@@ -335,7 +335,8 @@ function etikettKaufen(vid, versand) {
   S.neu = S.neu.filter(x => x !== vid); speichern();
   if (!live() || !v.bestellnr) { toast('Demo: Im Live-Modus öffnet sich hier die eBay-Seite zum Etikett-Kauf'); zeichnen(); etikettGeoeffnet(v, versand); return; }
   // Direkt die eBay-Seite „Versandetikett erstellen“ für diese Bestellung (die eBay-App hat dafür keinen Direktlink)
-  window.open('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr), '_blank');
+  // Fenster merken: beim Zurückkommen schließt es die App wieder, sonst liegt eine leere weiße Seite über der nächsten Sendung
+  ebayFensterAuf('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr));
   zeichnen(); etikettGeoeffnet(v, versand);
 }
 const etikettKnopf = v => `<div class="versand-knoepfe"><button class="btn klein" data-etikett="${v.id}">🏷️ Etikett</button><button class="btn klein ghost" data-versand="${v.id}">✓ Verschickt</button></div>`;
@@ -3186,12 +3187,16 @@ let ebayFenster = null, ebaySeit = 0;
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[target="_blank"]');
   if (!a || !/^https:\/\/([a-z0-9-]+\.)*ebay\.(de|com)\//i.test(a.href) || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  const w = window.open(a.href, '_blank');
-  if (!w) return; // Browser lässt es nicht zu → normaler Link
-  e.preventDefault();
+  if (ebayFensterAuf(a.href)) e.preventDefault(); // sonst lässt es der Browser nicht zu → normaler Link
+}, true);
+function ebayFensterAuf(url) {
+  const alt = ebayFenster, w = window.open(url, '_blank');
+  if (!w) return false;
+  if (alt && alt !== w) try { alt.close(); } catch (x) {} // ein altes, noch offenes Fenster nicht liegen lassen
   ebayFenster = w; ebaySeit = Date.now();
   try { localStorage.setItem('ebayLog', 'auf ' + new Date().toLocaleTimeString()); } catch (x) {}
-}, true);
+  return true;
+}
 // Beim Zurückkommen in die App schließen – aber erst nach 3 Sekunden, damit die Weiterleitung zu eBay durchläuft
 function ebayFensterZu(grund) {
   if (!ebayFenster) return;
