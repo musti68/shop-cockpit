@@ -3,6 +3,8 @@
 
 // Preise innerhalb Deutschlands (online) laut deutschepost.de/dhl.de, je [bis 31.12.2026, ab 1.1.2027]; Text ebenso, wenn sich Maße ändern
 const VERSANDARTEN = [
+  { id: 'standard', gruppe: 'Deutsche Post', name: 'Standardbrief', preis: [0.95, 1.15], text: ['bis 20 g · 23 × 12 × 0,5 cm'] },
+  { id: 'kompakt', gruppe: 'Deutsche Post', name: 'Kompaktbrief', preis: [1.10, 1.25], text: ['bis 50 g · 23 × 12 × 1 cm'] },
   { id: 'gross', gruppe: 'Deutsche Post', name: 'Großbrief', preis: [1.80, 2.35], text: ['bis 500 g · 35 × 25 × 2 cm', 'bis 1 kg · 35 × 25 × 3 cm'] },
   { id: 'waren1', gruppe: 'Deutsche Post', name: 'Warensendung', preis: [2.70, 3.10], text: ['bis 1 kg · 35 × 25 × 5 cm'] },
   { id: 'maxi', gruppe: 'Deutsche Post', name: 'Maxibrief', preis: [2.90, 5.00], text: ['bis 1 kg · 35 × 25 × 5 cm', 'bis 2 kg · 38 × 30 × 3 cm'] },

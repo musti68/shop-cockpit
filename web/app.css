@@ -1159,7 +1159,7 @@ html.dunkel .mf-leiste{background:#262a3f}
 .er-karte .tz+.tz{margin-top:10px}
 
 /* Versandpreise (vor dem Etikett-Kauf) */
-.vw-liste{max-height:min(54vh,calc(100dvh - 400px));min-height:200px;overflow-y:auto;overflow-x:hidden;margin-top:10px}
+.vw-liste{outline:none;max-height:min(54vh,calc(100dvh - 400px));min-height:200px;overflow-y:auto;overflow-x:hidden;margin-top:10px}
 .vw-zeile{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 6px;padding:8px 12px;border-radius:14px;background:var(--fuell);border:2px solid transparent;cursor:pointer;color:var(--text);font:inherit;text-align:left}
 .vw-zeile:active{border-color:var(--blau)}
 .vw-zeile i{font-style:normal;font-size:20px;color:var(--grau)}
