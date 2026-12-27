@@ -171,7 +171,7 @@ function syncTakt() {
 // Wird gerade geschrieben, gesprochen oder etwas bestätigt? Dann wartet das stille Aktualisieren.
 function nutzerBeschaeftigt() {
   const f = document.activeElement, zurueck = document.getElementById('ki-zurueck');
-  return !!document.querySelector('dialog[open], .ki-laedt') || sprache.laeuft || sprache.schreibt
+  return (!!document.querySelector('dialog[open]') && !document.querySelector('dialog[open] [data-er]')) || !!document.querySelector('.ki-laedt') || sprache.laeuft || sprache.schreibt
     || (!!f && f.matches('input, textarea, select') && Date.now() - letzteEingabe < 60e3)
     || (!!zurueck && !zurueck.hidden && Date.now() - (syncS().ok || 0) < SYNC_TAKT_LANGSAM);
 }
