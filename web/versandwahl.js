@@ -17,6 +17,19 @@ const VERSANDARTEN = [
 ];
 const versandarten = (am = heute()) => { const i = am >= new Date(2027, 0, 1) ? 1 : 0; return VERSANDARTEN.map(a => ({ ...a, preis: a.preis[i], text: a.text[i] || a.text[0], verfolgt: !!a.verfolgt?.[i] })); };
 
+// Größte erlaubte Maße je Versand (cm absteigend, g) – stehen in den Texten der Liste. Der Standardbrief fehlt: eBay kennt nur ganze cm.
+function versandMasse() {
+  return versandarten().sort((x, y) => x.preis - y.preis).map(a => {
+    const m = a.text.match(/(\d+) × (\d+) × (\d+) cm/), w = (a.text + ' ' + a.name).match(/(\d+) (kg|g)\b/);
+    return m && w && { name: a.name, preis: a.preis, l: +m[1], b: +m[2], h: +m[3], g: w[1] * (w[2] === 'kg' ? 1000 : 1) };
+  }).filter(Boolean);
+}
+// Günstigster Versand, in den das Paket passt
+function versandPasst({ l, b, h, g }) {
+  const s = [l, b, h].map(Number).sort((x, y) => y - x);
+  return versandMasse().find(a => s[0] <= a.l && s[1] <= a.b && s[2] <= a.h && g <= a.g) || null;
+}
+
 // Gewählter Versandpreis einer Bestellung, auf ihre Artikel verteilt (null = nichts gewählt). Der echte Preis von eBay geht immer vor.
 const portoVon = b => { const p = kosten().porto?.[b]; return typeof p === 'number' ? p : null; };
 function versandKosten(v, k = kosten()) {

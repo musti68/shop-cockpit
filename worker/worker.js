@@ -390,7 +390,8 @@ export default {
         const b = await req.json();
         const titel = String(b.titel || '').trim().slice(0, 80);
         if (!/^\d+$/.test(String(b.itemId || '')) || titel.length < 5) return json({ fehler: 'Ungültige Angaben' }, 400);
-        await trading(await zugang(env), 'ReviseFixedPriceItem', `<Item><ItemID>${x(b.itemId)}</ItemID><Title>${x(titel)}</Title></Item>`);
+        const token = await zugang(env);
+        await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(b.itemId)}</ItemID><Title>${x(titel)}</Title>${paketXml(paketVon(await holeAngebot(token, b.itemId)))}</Item>`);
         return json({ ok: true, titel });
       }
 
@@ -1130,6 +1131,16 @@ const nameWerte = t => alle(t, 'NameValueList').map(n => ({ name: entx(wert(n, '
 const nameWertXml = (name, werte) => `<NameValueList><Name>${x(name)}</Name>${werte.map(w => `<Value>${x(w)}</Value>`).join('')}</NameValueList>`;
 // eBay meldet Quantity inkl. verkaufter Stücke, will beim Ändern aber nur die verfügbaren
 const verfuegbar = t => Math.max(0, Number(wert(t, 'Quantity') || 0) - Number(wert(teil(t, 'SellingStatus'), 'QuantitySold') || 0));
+// Paketmaße (ganze cm) und Gewicht. eBay löscht sie beim Ändern anderer Teile, wenn man sie nicht wieder mitschickt.
+function paketVon(item) {
+  const p = teil(item, 'ShippingPackageDetails'), z = n => Math.round(Number(wert(p, n)) || 0);
+  return { l: z('PackageLength'), b: z('PackageWidth'), h: z('PackageDepth'), g: z('WeightMajor') * 1000 + z('WeightMinor'), art: wert(p, 'ShippingPackage'), sperrig: wert(p, 'ShippingIrregular') === 'true' };
+}
+function paketXml(p) {
+  if (!(p.l || p.b || p.h || p.g)) return '';
+  const cm = (n, w) => w ? `<${n}>${w}</${n}>` : '';
+  return `<ShippingPackageDetails><MeasurementUnit>Metric</MeasurementUnit>${cm('PackageDepth', p.h)}${cm('PackageLength', p.l)}${cm('PackageWidth', p.b)}${p.sperrig ? '<ShippingIrregular>true</ShippingIrregular>' : ''}${p.art && p.art !== 'None' ? `<ShippingPackage>${x(p.art)}</ShippingPackage>` : ''}${p.g ? `<WeightMajor>${Math.floor(p.g / 1000)}</WeightMajor><WeightMinor>${p.g % 1000}</WeightMinor>` : ''}</ShippingPackageDetails>`;
+}
 function angebotVarianten(item) {
   const v = teil(item, 'Variations');
   return { namen: nameWerte(teil(v, 'VariationSpecificsSet')), liste: alle(v, 'Variation').map(t => ({ werte: nameWerte(teil(t, 'VariationSpecifics')).map(m => ({ name: m.name, wert: m.werte[0] })),
@@ -1139,12 +1150,16 @@ async function angebotLaden(token, itemId) {
   const item = await holeAngebot(token, itemId), v = angebotVarianten(item), ohne = item.replace(/<Variations>[\s\S]*<\/Variations>/, '');
   return { titel: entx(wert(ohne, 'Title')), beschreibung: entx(teil(ohne, 'Description')), preis: Number(wert(ohne, 'StartPrice') || 0), menge: verfuegbar(ohne),
     merkmale: nameWerte(teil(ohne, 'ItemSpecifics')), bilder: alle(teil(ohne, 'PictureDetails'), 'PictureURL').map(entx),
-    varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
+    paket: paketVon(ohne), varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
 }
 // Schickt nur die geänderten Teile. b: titel, beschreibung, preis, menge, bilder, merkmale, varianten { geaendert, neu, weg }
 async function angebotAendern(token, itemId, b) {
   const preisOk = p => { p = Math.round(Number(p) * 100) / 100; if (!(p >= 0.99 && p <= 100000)) throw new Error('Bitte einen Preis ab 0,99 € angeben'); return `<StartPrice currencyID="EUR">${p.toFixed(2)}</StartPrice>`; };
   const mengeOk = m => { if (!Number.isInteger(m) || m < 0 || m > 100000) throw new Error('Ungültige Stückzahl'); return `<Quantity>${m}</Quantity>`; };
+  if (b.paket !== undefined) {
+    const p = b.paket || {}, gut = (w, max) => Number.isInteger(w) && w > 0 && w <= max;
+    if (![p.l, p.b, p.h].every(w => gut(w, 120)) || !gut(p.g, 31500)) throw new Error('Bitte Länge, Breite, Höhe (cm) und Gewicht (g) als ganze Zahlen angeben');
+  }
   let t = '';
   if (b.titel !== undefined) { const s = String(b.titel).trim(); if (s.length < 5 || s.length > 80) throw new Error('Der Titel braucht 5 bis 80 Zeichen'); t += `<Title>${x(s)}</Title>`; }
   if (b.beschreibung !== undefined) { if (!String(b.beschreibung).trim()) throw new Error('Die Beschreibung ist leer'); t += `<Description>${x(b.beschreibung)}</Description>`; }
@@ -1158,9 +1173,10 @@ async function angebotAendern(token, itemId, b) {
     if (!Array.isArray(b.merkmale)) throw new Error('Ungültige Merkmale');
     t += `<ItemSpecifics>${b.merkmale.map(m => nameWertXml(m.name, m.werte)).join('')}</ItemSpecifics>`;
   }
+  const item = await holeAngebot(token, itemId);
   if (b.varianten) {
     // Stand frisch von eBay: so bleiben Art.-Nr., EAN und zwischendurch verkaufte Stücke richtig
-    const v = angebotVarianten(await holeAngebot(token, itemId)), s = z => JSON.stringify(v.namen.map(n => (z.werte.find(w => w.name === n.name) || {}).wert ?? ''));
+    const v = angebotVarianten(item), s = z => JSON.stringify(v.namen.map(n => (z.werte.find(w => w.name === n.name) || {}).wert ?? ''));
     if (!v.liste.length) throw new Error('eBay erlaubt keine Varianten in einem Angebot, das ohne Varianten eingestellt wurde');
     const da = new Map(v.liste.map(z => [s(z), z])), { geaendert = [], neu = [], weg = [] } = b.varianten;
     const finde = z => { const o = da.get(s(z)); if (!o) throw new Error('Variante nicht gefunden: ' + z.werte.map(w => w.wert).join(' / ') + ' – bitte den Artikel neu öffnen'); return o; };
@@ -1179,7 +1195,8 @@ async function angebotAendern(token, itemId, b) {
     }
     t += `<Variations>${set}${teile}</Variations>`;
   }
-  if (!t) throw new Error('Keine Änderung');
+  if (!t && !b.paket) throw new Error('Keine Änderung');
+  t += paketXml({ ...paketVon(item), ...(b.paket ? { l: b.paket.l, b: b.paket.b, h: b.paket.h, g: b.paket.g } : {}) });
   const xml = await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${itemId}</ItemID>${t}</Item>`);
   return { ok: true, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
 }
@@ -1205,7 +1222,7 @@ async function preisAendern(token, b) {
   for (let i = 0; i < mitSku.length; i += 4)
     await trading(token, 'ReviseInventoryStatus', mitSku.slice(i, i + 4).map(v => `<InventoryStatus><ItemID>${x(itemId)}</ItemID><SKU>${x(v.sku)}</SKU>${geld(v.preis)}</InventoryStatus>`).join(''));
   if (ohneSku.length)
-    await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations></Item>`);
+    await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations>${paketXml(paketVon(await holeAngebot(token, itemId)))}</Item>`);
   return { ok: true, geaendert: liste.length };
 }
 

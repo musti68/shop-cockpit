@@ -2,6 +2,8 @@
 // Titel, Preis, Stückzahl, Fotos, Merkmale, Beschreibung und Varianten. Zu eBay geht nur, was wirklich geändert wurde – und erst nach Bestätigung.
 let bearb = null; // { id, laedt, fehler, alt, neu, beschrOffen } – bleibt beim Wechseln der Seite erhalten
 const bzahl = w => Math.round(parseFloat(String(w).replace(',', '.')) * 100) / 100;
+const PAKET = [['l', 'Länge', 'cm', 120], ['b', 'Breite', 'cm', 120], ['h', 'Höhe', 'cm', 120], ['g', 'Gewicht', 'g', 31500]];
+const paketText = p => PAKET.every(([k]) => +p[k] > 0) ? `${p.l} × ${p.b} × ${p.h} cm, ${p.g} g` : 'keine Angabe';
 const variName = v => v.werte.map(w => w.wert).join(' / ');
 const variSchl = v => v.werte.map(w => w.wert.trim().toLowerCase()).join('|');
 
@@ -18,7 +20,8 @@ async function bearbLaden(a) {
     const d = live() ? await api('/api/bearbeiten-laden', { itemId: a.id })
       : { titel: a.titel, beschreibung: `<p>${esc(a.titel)}</p>`, preis: a.preis, menge: a.bestand, merkmale: [{ name: 'Marke', werte: ['Markenlos'] }], bilder: a.bild ? [a.bild] : [], varNamen: [], varianten: [] };
     B.alt = { ...d, merkmale: d.merkmale.map(m => ({ ...m, text: m.werte.join('; ') })) };
-    B.neu = { ...JSON.parse(JSON.stringify(B.alt)), preis: (+d.preis || 0).toFixed(2), menge: String(d.menge), bilder: d.bilder.map(url => ({ url })) };
+    B.neu = { ...JSON.parse(JSON.stringify(B.alt)), preis: (+d.preis || 0).toFixed(2), menge: String(d.menge), bilder: d.bilder.map(url => ({ url })), paket: Object.fromEntries(PAKET.map(([k]) => [k, String((d.paket || {})[k] || '')])) };
+    B.alt.paket = { ...B.neu.paket };
     B.neu.varianten.forEach(v => { v.preis = (+v.preis || 0).toFixed(2); v.menge = String(v.menge); });
   } catch (e) { B.fehler = e.message; }
   B.laedt = false;
@@ -52,6 +55,11 @@ function bearbAenderungen() {
     if (V.geaendert.length + V.neu.length + V.weg.length) daten.varianten = V;
     if (!neu.varianten.some(v => !v.weg)) fehler.push('mindestens eine Variante muss bleiben');
   }
+  if (PAKET.some(([k]) => String(neu.paket[k]).trim() !== alt.paket[k])) {
+    daten.paket = Object.fromEntries(PAKET.map(([k]) => [k, +neu.paket[k]])); text.push(`Größe & Gewicht: ${paketText(alt.paket)} → ${paketText(neu.paket)}`);
+    if (PAKET.some(([k]) => !/^\d+$/.test(String(neu.paket[k]).trim()) || !(+neu.paket[k] > 0))) fehler.push('Länge, Breite, Höhe und Gewicht (alle vier, ohne Komma)');
+    else PAKET.forEach(([k, n, einheit, max]) => { if (+neu.paket[k] > max) fehler.push(`${n} höchstens ${max} ${einheit}`); });
+  }
   const bAlt = alt.bilder.join('\n'), bNeu = neu.bilder.map(b => b.url || '+').join('\n');
   if (bAlt !== bNeu) { daten.bilder = true; text.push(`Fotos: ${neu.bilder.length} Stück${neu.bilder.some(b => !b.url) ? ', davon ' + neu.bilder.filter(b => !b.url).length + ' neu' : ''}`); if (!neu.bilder.length) fehler.push('mindestens ein Foto'); }
   // Merkmale: eBay ersetzt immer die ganze Liste → unveränderte Werte genau so zurückgeben, wie sie kamen
@@ -83,6 +91,7 @@ function bearbeitenSeite() {
   }
   const vari = B.alt.varianten.length > 0;
   const zahlFeld = (attr, wert, einheit, extra) => `<div class="mit-einheit"><input ${attr} type="number" min="0" ${extra} value="${esc(wert)}"><span>${einheit}</span></div>`;
+  const masse = versandMasse().reduce((l, m) => { const o = l.find(x => PAKET.every(([k]) => x[k] === m[k])); if (o) o.name += ' / ' + m.name; else l.push(m); return l; }, []), istMass = m => PAKET.every(([k]) => +N.paket[k] === m[k]);
   $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2>
     <p class="hinweis">Bei eBay ändert sich erst etwas, wenn du unten speicherst und bestätigst.</p>
     ${rabattVon(a.id) ? '<p class="hinweis">🏷️ Hier läuft gerade ein Rabatt. Änderst du jetzt den Preis, bleibt dein neuer Preis auch nach dem Rabatt.</p>' : ''}
@@ -92,6 +101,12 @@ function bearbeitenSeite() {
       <div class="zeile" style="margin-top:6px"><button type="button" class="btn ghost klein" id="be-ki">✨ KI-Vorschlag</button><span class="hinweis" id="be-tipp"></span></div>
       ${vari ? '' : `<div class="raster2"><div><label for="be-preis">Preis</label>${zahlFeld('id="be-preis"', N.preis, '€', 'step="0.01" inputmode="decimal"')}</div>
         <div><label for="be-menge">Auf Lager</label>${zahlFeld('id="be-menge"', N.menge, 'Stk.', 'step="1" inputmode="numeric"')}</div></div>`}</div>
+    <div class="karte"><h3>📦 Größe & Gewicht</h3>
+      <p class="hinweis" style="margin-top:0">Mit Verpackung. Tippe die Größe an, in die es passt.${vari ? ' Gilt für alle Varianten zusammen.' : ''}</p>
+      <div class="be-masse">${masse.map((m, i) => `<button type="button" data-bemass="${i}"><b>${esc(m.name)}</b><span>${m.l} × ${m.b} × ${m.h} cm<br>bis ${m.g < 1000 ? m.g + ' g' : m.g / 1000 + ' kg'}</span></button>`).join('')}<button type="button" data-bemass="eigen"><b>✎ Eigene Maße</b><span>selbst eintragen</span></button></div>
+      <div id="be-eigen" hidden><div class="raster2">${PAKET.map(([k, n, einheit, max]) => `<div><label for="be-p${k}">${n}</label>${zahlFeld(`id="be-p${k}" data-bep="${k}"`, N.paket[k], einheit, `max="${max}" step="1" inputmode="numeric"`)}</div>`).join('')}</div>
+        <div id="be-passt" style="margin-top:10px"></div></div>
+      <button type="button" class="btn gruen" id="be-psp" style="margin-top:12px;width:100%" hidden>${live() ? 'Bei eBay speichern …' : 'Speichern …'}</button></div>
     <div class="karte"><h3>🎨 Varianten</h3>${vari ? `
       ${N.varianten.map((v, i) => `<div class="be-vari${v.weg ? ' weg' : ''}"><div class="zeile" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(variName(v))}${B.alt.varianten[i] ? '' : ' <span class="tag gruen">neu</span>'}</b>
           <button type="button" class="btn klein ghost" data-bevweg="${i}">${v.weg ? 'Doch behalten' : 'Löschen'}</button></div>
@@ -120,6 +135,11 @@ function bearbeitenSeite() {
   const stand = () => {
     const { text, fehler } = bearbAenderungen();
     $('be-stand').innerHTML = `${text.length ? `<ul class="be-liste">${text.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="hinweis">Noch nichts geändert.</p>'}${fehler.length ? `<p class="rot-text">Bitte prüfen: ${fehler.map(esc).join(', ')}</p>` : ''}`;
+    const ganz = PAKET.every(([k]) => +N.paket[k] > 0), v = ganz && versandPasst(N.paket);
+    $('be-passt').innerHTML = !ganz ? '' : v ? `✅ Passt in: <b>${esc(v.name)}</b> · ${euro(v.preis)}` : '⚠️ Passt in keinen Versand aus deiner Preisliste.';
+    const vor = B.eigen ? -1 : masse.findIndex(istMass), eigen = B.eigen || (vor < 0 && PAKET.some(([k]) => N.paket[k]));
+    alle('[data-bemass]', b => { const an = b.dataset.bemass === 'eigen' ? eigen : +b.dataset.bemass === vor; b.classList.toggle('an', an); b.setAttribute('aria-pressed', an); });
+    $('be-eigen').hidden = !eigen; $('be-psp').hidden = !PAKET.some(([k]) => N.paket[k] !== B.alt.paket[k]); $('be-psp').disabled = !text.length || !!fehler.length;
     $('be-speichern').disabled = !text.length || !!fehler.length; $('be-verwerfen').disabled = !text.length;
   };
   const feld = (el, ziel, k) => { if (el) el.oninput = () => { ziel[k] = el.value; stand(); }; };
@@ -131,6 +151,13 @@ function bearbeitenSeite() {
     catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag';
   };
+  alle('[data-bep]', el => feld(el, N.paket, el.dataset.bep));
+  alle('[data-bemass]', b => b.onclick = () => {
+    const m = masse[b.dataset.bemass]; B.eigen = !m;
+    if (m) PAKET.forEach(([k]) => { N.paket[k] = $('be-p' + k).value = String(m[k]); });
+    stand();
+  });
+  $('be-psp').onclick = () => $('be-speichern').click();
   alle('[data-bev]', el => feld(el, N.varianten[+el.dataset.bev], el.dataset.k));
   alle('[data-bevweg]', b => b.onclick = () => { const i = +b.dataset.bevweg; if (B.alt.varianten[i]) N.varianten[i].weg = !N.varianten[i].weg; else N.varianten.splice(i, 1); bearbeitenSeite(); });
   if ($('be-vneu')) $('be-vneu').onclick = () => {

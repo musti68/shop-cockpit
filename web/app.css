@@ -1167,3 +1167,7 @@ html.dunkel .mf-leiste{background:#262a3f}
 .vw-zeile small.vw-ja{color:var(--gruen);font-weight:600}
 .vw-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:15px}
 .vw-preis{text-align:right;display:flex;flex-direction:column;gap:2px;white-space:nowrap;font-size:17px}
+.be-masse{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.be-masse button{font:inherit;text-align:left;color:inherit;background:rgba(127,127,127,.12);border:2px solid transparent;border-radius:14px;padding:10px 12px;cursor:pointer}
+.be-masse b{display:block}.be-masse span{font-size:13px;opacity:.7}
+.be-masse .an{border-color:#3465f3;background:rgba(52,101,243,.14)}.be-masse .an b::after{content:' ✓';color:#3465f3}
