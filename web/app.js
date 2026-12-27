@@ -328,14 +328,15 @@ ${esc(unterschrift())}</textarea>
       }), 50);
     });
 }
-function etikettOeffnen(vid) {
+// Preis gewählt (versandwahl.js): weiter zum Etikett-Kauf bei eBay
+function etikettKaufen(vid, versand) {
   const v = S.daten.verkaeufe.find(x => x.id === vid);
   if (!v) return;
   S.neu = S.neu.filter(x => x !== vid); speichern();
-  if (!live() || !v.bestellnr) { toast('Demo: Im Live-Modus öffnet sich hier die eBay-Seite zum Etikett-Kauf'); zeichnen(); etikettGeoeffnet(v); return; }
+  if (!live() || !v.bestellnr) { toast('Demo: Im Live-Modus öffnet sich hier die eBay-Seite zum Etikett-Kauf'); zeichnen(); etikettGeoeffnet(v, versand); return; }
   // Direkt die eBay-Seite „Versandetikett erstellen“ für diese Bestellung (die eBay-App hat dafür keinen Direktlink)
   window.open('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr), '_blank');
-  zeichnen(); etikettGeoeffnet(v);
+  zeichnen(); etikettGeoeffnet(v, versand);
 }
 const etikettKnopf = v => `<div class="versand-knoepfe"><button class="btn klein" data-etikett="${v.id}">🏷️ Etikett</button><button class="btn klein ghost" data-versand="${v.id}">✓ Verschickt</button></div>`;
 // Bestellung als verschickt markieren – wird auch bei eBay übernommen (optional mit Sendungsnummer)

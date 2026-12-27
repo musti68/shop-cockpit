@@ -1154,5 +1154,16 @@ html.dunkel .mf-leiste{background:#262a3f}
 /* Nächste Sendung (nach dem Etikett-Kauf) */
 .er-letzte{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin:0 0 14px;border-radius:14px;background:var(--fuell);font-size:15px}
 .er-letzte small{display:block;font-size:12.5px;color:var(--grau);margin-top:2px}
-.er-karte{border:1px solid var(--linie);border-radius:16px;padding:14px;margin:10px 0 14px;max-height:46vh;overflow:auto}
+.er-karte{border:1px solid var(--linie);border-radius:16px;padding:12px 14px;margin:0 0 12px}
+.er-karte p{font-size:14px;margin:8px 0 0}
 .er-karte .tz+.tz{margin-top:10px}
+
+/* Versandpreise (vor dem Etikett-Kauf) */
+.vw-liste{max-height:min(54vh,calc(100dvh - 400px));min-height:200px;overflow-y:auto;overflow-x:hidden;margin-top:10px}
+.vw-zeile{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 6px;padding:8px 12px;border-radius:14px;background:var(--fuell);border:2px solid transparent;cursor:pointer;color:var(--text);font:inherit;text-align:left}
+.vw-zeile:active{border-color:var(--blau)}
+.vw-zeile i{font-style:normal;font-size:20px;color:var(--grau)}
+.vw-zeile small{font-size:12.5px;color:var(--grau)}
+.vw-zeile small.vw-ja{color:var(--gruen);font-weight:600}
+.vw-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:15px}
+.vw-preis{text-align:right;display:flex;flex-direction:column;gap:2px;white-space:nowrap;font-size:17px}

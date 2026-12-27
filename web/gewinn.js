@@ -91,7 +91,7 @@ function gewinnVonVerkauf(v, k = kosten()) {
   const geb = gebuehrVon(v, k);
   const ek = ekVon(v.sku) || 0;
   const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
-  const etik = typeof v.etikett === 'number' ? v.etikett : k.versandProPaket;
+  const etik = versandKosten(v, k);
   return wert + vEin - geb - ek * v.menge - etik - verp;
 }
 // Aufstellung eines Verkaufs mit Herkunft jedes Betrags:
@@ -106,7 +106,7 @@ function gewinnPosten(v, k = kosten()) {
     { name: 'Einkaufspreis', betrag: -(ek || 0) * v.menge, art: ek === null ? 'fehlt' : 'echt', hinweis: ek === null ? 'nicht eingetragen' : 'deine Angabe', ekFehlt: ek === null },
     { name: 'eBay-Gebühren', betrag: -gebuehrVon(v, k), art: gebuehrEcht(v) ? 'echt' : 'geschaetzt', hinweis: gebuehrEcht(v) ? 'laut eBay' : `${String(k.gebuehrProzent).replace('.', ',')} % + ${euro(k.gebuehrFix)} (eBay rechnet noch ab)` },
     ...(werb ? [{ name: 'Anzeigen-Gebühr (Werbung)', betrag: -werb, art: 'echt', hinweis: 'laut eBay' }] : []),
-    { name: 'Versand (Etikett)', betrag: -(typeof v.etikett === 'number' ? v.etikett : k.versandProPaket), art: typeof v.etikett === 'number' ? 'echt' : 'geschaetzt', hinweis: typeof v.etikett === 'number' ? 'laut eBay' : 'Standardwert aus den Kosten' },
+    { name: 'Versand (Etikett)', betrag: -versandKosten(v, k), art: typeof v.etikett === 'number' || portoVon(v.bestellnr || v.id) !== null ? 'echt' : 'geschaetzt', hinweis: typeof v.etikett === 'number' ? 'laut eBay' : portoVon(v.bestellnr || v.id) !== null ? 'von dir ausgewählt' : 'Standardwert aus den Kosten' },
     { name: 'Verpackung', betrag: -(eigeneVerp ? Number(k.verp[v.sku]) : k.verpackung), art: eigeneVerp ? 'echt' : 'geschaetzt', hinweis: eigeneVerp ? 'deine Angabe für diesen Artikel' : 'Standardwert' },
   ];
   const gewinn = posten.reduce((s, p) => s + p.betrag, 0);
@@ -163,7 +163,7 @@ function gewinnRechnung(tage) {
     if (echt) pakete[b] = (pakete[b] || 0) + v.etikett;
     const p = r.proArtikel[v.sku] || (r.proArtikel[v.sku] = { sku: v.sku, titel: v.titel, menge: 0, umsatz: 0, gewinn: 0, ekFehlt: ek === null,
       verkauf: 0, versandEin: 0, geb: 0, gebGeschaetzt: false, etikett: 0, etikettGeschaetzt: false, verp: 0, ek: 0, ust: 0, verkaeufe: [] });
-    const etik = echt ? v.etikett : k.versandProPaket;
+    const etik = versandKosten(v, k);
     p.menge += v.menge; p.umsatz += wert + vEin;
     p.verkauf += wert; p.versandEin += vEin; p.geb += geb; p.etikett += etik; p.verp += verp; p.ek += (ek || 0) * v.menge;
     if (!gebuehrEcht(v)) p.gebGeschaetzt = true;
@@ -181,10 +181,11 @@ function gewinnRechnung(tage) {
     p.werbung = (p.werbung || 0) + g.betrag; p.werbArten = p.werbArten || {};
     p.werbArten[g.art] = (p.werbArten[g.art] || 0) + g.betrag; p.gewinn -= g.betrag;
   });
-  const werte = Object.values(pakete);
+  const werte = Object.values(pakete), gewaehlt = Object.keys(pakete).filter(b => pakete[b] === null && portoVon(b) !== null);
   r.pakete = werte.length;
   r.etikettEcht = werte.filter(x => x !== null).length;
-  r.versand = werte.reduce((s, x) => s + (x === null ? k.versandProPaket : x), 0);
+  r.versand = Object.entries(pakete).reduce((s, [b, x]) => s + (x ?? portoVon(b) ?? k.versandProPaket), 0);
+  r.etikettGewaehlt = gewaehlt.length;
   r.fix = k.fixMonat * tageAnzahl / 30;
   r.ust = k.ust ? (r.umsatz + r.versandEin) * 19 / 119 : 0;
   if (k.ust) Object.values(r.proArtikel).forEach(p => { p.ust = p.umsatz * 19 / 119; p.gewinn -= p.ust; });

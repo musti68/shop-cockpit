@@ -21,7 +21,7 @@ function steuerZeilen(zr) {
     const b = v.bestellnr || v.id;
     let etik = 0;
     if (typeof v.etikett === 'number') etik = v.etikett;
-    else if (!paketGezaehlt.has(b)) etik = k.versandProPaket;
+    else if (!paketGezaehlt.has(b)) etik = portoVon(b) ?? k.versandProPaket;
     paketGezaehlt.add(b);
     const verp = k.verp[v.sku] !== undefined ? Number(k.verp[v.sku]) : k.verpackung;
     const ek = (ekVon(v.sku) || 0) * v.menge;

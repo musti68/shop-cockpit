@@ -353,6 +353,8 @@ function feldName(bereich, f) {
   const i = f.indexOf(':'), art = i > 0 ? f.slice(0, i) : f, sku = i > 0 ? f.slice(i + 1) : '';
   const titel = sku ? (S.daten.artikel.find(a => a.sku === sku)?.titel || sku) : '';
   if (bereich === 'einst') return art === 'mindest' ? `Mindestbestand „${titel}“` : 'Standard-Mindestbestand';
+  if (art === 'porto') return `Versandpreis Bestellung ${sku}`;
+  if (art === 'portoArt') return `Versandart „${titel}“`;
   return ({ ek: 'Einkaufspreis', verp: 'Verpackung', lief: 'Lieferant' }[art] ? `${{ ek: 'Einkaufspreis', verp: 'Verpackung', lief: 'Lieferant' }[art]} „${titel}“` : KOSTEN_NAMEN[f] || f);
 }
 function feldWert(bereich, f, w) {
