@@ -357,7 +357,9 @@ export default {
       if (url.pathname === '/api/automatik' && req.method === 'POST') {
         const b = await req.json();
         const a = await env.SPEICHER.get('automatik', 'json') || {};
-        if (typeof b.bewertungBitte === 'boolean') { a.bewertungBitte = b.bewertungBitte; if (b.bewertungBitte) a.bewertungSeit = new Date().toISOString(); }
+        if (typeof b.bewertungBitte === 'boolean') bitteSchalten(a, b.bewertungBitte);
+        // Käufer der letzten 7 Tage wieder aufnehmen (nur auf ausdrücklichen Wunsch in der App)
+        if (b.bewertungZurueck === true && a.bewertungBitte) a.bewertungSeit = new Date(Math.min(Date.parse(a.bewertungSeit) || Date.now(), Date.now() - 7 * 864e5)).toISOString();
         if (typeof b.kaeuferBewerten === 'boolean') a.kaeuferBewerten = b.kaeuferBewerten;
         if (typeof b.kaeuferText === 'string') a.kaeuferText = b.kaeuferText.trim().slice(0, 80);
         if (b.preisWaechter && typeof b.preisWaechter.an === 'boolean') a.preisWaechter = { an: b.preisWaechter.an, ab: [5, 10, 20].includes(b.preisWaechter.ab) ? b.preisWaechter.ab : 5 };
@@ -3066,6 +3068,14 @@ function mitRueckgabe(verkaeufe, rueckgaben) {
   const paare = new Set(rueckgaben.filter(r => r.kaeufer && r.artikelNr).map(r => schl(r.kaeufer, r.artikelNr)));
   return new Set(verkaeufe.filter(v => nummern.has(v.bestellnr) || (v.kaeufer && paare.has(schl(v.kaeufer, v.artikelNr)))).map(v => v.bestellnr));
 }
+// Schalter der Bewertungs-Bitte: Wer nur kurz aus- und wieder einschaltet (bis 7 Tage), behält die wartenden Käufer.
+function bitteSchalten(a, an) {
+  const jetzt = Date.now();
+  if (an && !a.bewertungBitte && !(a.bewertungSeit && a.bewertungAus && jetzt - Date.parse(a.bewertungAus) < 7 * 864e5)) a.bewertungSeit = new Date(jetzt).toISOString();
+  if (an) delete a.bewertungAus;
+  else if (a.bewertungBitte) a.bewertungAus = new Date(jetzt).toISOString();
+  a.bewertungBitte = an;
+}
 async function bewertungsBitten(env, token, opts = {}) {
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
   if (!auto.bewertungBitte && !opts.vorschau) return 0;
@@ -3090,20 +3100,24 @@ async function bewertungsBitten(env, token, opts = {}) {
   // Immer am 7. Tag nach dem Kauf (ab Tagesbeginn, damit der tägliche Lauf ihn am richtigen Tag erwischt)
   const faelligAb = v => { const d = new Date(Date.parse(v.datum) + 7 * 864e5); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
   const versucht = e => e && typeof e === 'object' ? e : (e ? { zeit: Math.abs(e), ok: e > 0, versuche: 1 } : null);
-  const offen = [], spaeter = [], ohneVersand = [], ausgelassen = [];
+  const offen = [], spaeter = [], ohneVersand = [], ausgelassen = [], verpasst = [];
   const schon = new Set();
   for (const v of verkaeufe) {
-    if (!v.kaeufer || !v.artikelNr || schon.has(v.bestellnr) || Date.parse(v.datum) <= seit) continue;
+    if (!v.kaeufer || !v.artikelNr || schon.has(v.bestellnr)) continue;
     schon.add(v.bestellnr);
     const e = versucht(erledigt[v.bestellnr]);
     if (e && (e.ok || e.versuche >= 3)) continue;
+    if (Date.parse(v.datum) <= seit) { // vor dem Einschalten gekauft: keine Bitte, aber in der App zum Zurückholen anbieten
+      if (Date.now() - Date.parse(v.datum) < 7 * 864e5 && !zurueck.has(v.bestellnr)) verpasst.push({ v, ab: faelligAb(v) });
+      continue;
+    }
     if (v.status !== 'versendet') { ohneVersand.push(v); continue; }
     const ab = faelligAb(v), zugestellt = zustellung[v.bestellnr]?.zugestellt;
     if (Date.now() - Date.parse(v.datum) > 20 * 864e5) continue; // zu alt
     (zurueck.has(v.bestellnr) ? ausgelassen : Date.now() >= ab ? offen : spaeter).push({ v, ab, zugestellt });
   }
   const kurz = ({ v, ab, zugestellt }) => ({ bestellnr: v.bestellnr, kaeufer: v.kaeufer, titel: v.titel, ab: new Date(ab).toISOString(), zugestellt: zugestellt || null });
-  if (opts.vorschau) return { muster: bewertungsText(auto, 'Käufername', 'Artikel'), an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length, ausgelassen: ausgelassen.map(kurz), rueckgabenFehler };
+  if (opts.vorschau) return { muster: bewertungsText(auto, 'Käufername', 'Artikel'), an: !!auto.bewertungBitte, seit: auto.bewertungSeit || null, faellig: offen.map(kurz), spaeter: spaeter.map(kurz).sort((a, b) => a.ab.localeCompare(b.ab)), nichtVersendet: ohneVersand.length, verpasst: verpasst.map(kurz), ausgelassen: ausgelassen.map(kurz), rueckgabenFehler };
   const status = await env.SPEICHER.get('bewertung:status', 'json') || { gesendet: [], fehler: [] };
   let n = 0;
   for (const { v } of offen) {

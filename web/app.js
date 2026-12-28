@@ -3048,7 +3048,9 @@ function bewertungSeite() {
       ${(d.an || bewFrueher) && d.faellig.length && !d.rueckgabenFehler ? `<button class="btn klein" id="bw-senden">Jetzt senden</button>` : ''}</div>
       ${d.faellig.map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'fällig seit ' + datum(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Gerade niemand.</p>'}</div>
     <div class="karte"><h3>Demnächst (${d.spaeter.length})</h3>
-      ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}</div>
+      ${d.spaeter.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, 'ab ' + dz(x.ab), '', x)).join('') || '<p class="hinweis" style="margin-bottom:0">Niemand.</p>'}
+      ${d.an && !bewFrueher && d.verpasst?.length ? `<div style="background:rgba(255,159,10,.12);border-radius:12px;padding:12px;margin-top:10px"><b>${d.verpasst.length === 1 ? '1 Käufer fehlt' : d.verpasst.length + ' Käufer fehlen'} hier</b>
+        <p class="hinweis" style="margin:4px 0 10px">Gekauft in den letzten 7 Tagen, aber bevor du den Haken oben eingeschaltet hast: ${d.verpasst.slice(0, 5).map(x => esc(x.kaeufer)).join(', ')}${d.verpasst.length > 5 ? ' …' : ''}</p><button class="btn klein" id="bw-zurueck">↩️ Zurückholen</button></div>` : ''}</div>
     ${d.ausgelassen?.length ? `<div class="karte"><h3>Keine Bitte wegen Rückgabe (${d.ausgelassen.length})</h3>
       ${d.ausgelassen.slice(0, 20).map(x => zeile(`${esc(x.kaeufer)} · ${esc(x.titel)}`, '↩️ Rückgabe', '', x)).join('')}</div>` : ''}
     <div class="karte"><h3>Gesendet (${gesendet.length})</h3>
@@ -3061,6 +3063,12 @@ function bewertungSeite() {
   document.getElementById('bw-an').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
   const ag = document.getElementById('bw-angleichen');
   if (ag) ag.onclick = async () => { try { await api('/api/automatik', { bewertungBitte: !!S.einst.bewertungBitte, signatur: S.einst.signatur, shopName: shopName() }); toast('✓ Angeglichen'); bewDaten = null; bewertungSeite(); } catch (e) { toast('Fehler: ' + e.message); } };
+  const zh = document.getElementById('bw-zurueck');
+  if (zh) zh.onclick = () => bestaetigen(`${d.verpasst.length} Käufer zurückholen? Die Bitte um Bewertung geht dann automatisch 7 Tage nach dem Kauf raus, nicht sofort.`, '', async () => {
+    if (!live()) { bewDaten = { ...d, spaeter: [...d.spaeter, ...d.verpasst].sort((a, b) => String(a.ab).localeCompare(String(b.ab))), verpasst: [] }; toast('✓ Zurückgeholt'); return bewertungSeite(); }
+    try { await api('/api/automatik', { bewertungZurueck: true }); toast('✓ Zurückgeholt'); bewDaten = null; bewertungSeite(); }
+    catch (e) { toast('Fehler: ' + e.message); }
+  });
   const se = document.getElementById('bw-senden');
   if (se) se.onclick = () => bestaetigen(`Jetzt an ${d.faellig.length} Käufer eine Bitte um Bewertung senden?`, d.faellig.map(x => x.kaeufer).join(', '), async () => {
     if (!live()) return toast('Demo: nichts gesendet');
