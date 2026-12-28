@@ -691,7 +691,7 @@ async function holeVerkaeuferStatus(env, neu) {
   const jetzt = zyklus('CURRENT'), bald = zyklus('PROJECTED'), werte = [];
   for (const [key, name, text] of STATUS_WERTE) {
     const m = (bald || jetzt)?.metrics?.find(x => x.metricKey === key), wert = zahl(m?.value), grenze = zahl(m?.thresholdUpperBound) ?? zahl(m?.thresholdLowerBound);
-    if (wert !== null && grenze > 0) werte.push({ key, name, text, wert, grenze, schlecht: m.level === 'BELOW_STANDARD' });
+    if (wert !== null && grenze > 0) werte.push({ key, name, text, wert, grenze, stufe: m.level, schlecht: m.level === 'BELOW_STANDARD' });
   }
   const aus = { stufe: stufe(jetzt) || stufe(bald), prognose: stufe(bald) || stufe(jetzt), werte, zeit: new Date().toISOString() };
   await env.SPEICHER.put('vstatus', JSON.stringify(aus), { expirationTtl: 3 * 86400 });

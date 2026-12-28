@@ -1167,3 +1167,9 @@ html.dunkel .mf-leiste{background:#262a3f}
 .vw-zeile small.vw-ja{color:var(--gruen);font-weight:600}
 .vw-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:15px}
 .vw-preis{text-align:right;display:flex;flex-direction:column;gap:2px;white-space:nowrap;font-size:17px}
+.vs-stufen{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 6px}
+.vs-stufen>div{--f:var(--rot);position:relative;padding:8px 4px;border-radius:12px;text-align:center;border:2px solid transparent;background:color-mix(in srgb,var(--f) 12%,transparent)}
+.vs-stufen .vs-s1{--f:var(--blau)}.vs-stufen .vs-s2{--f:var(--gruen)}
+.vs-stufen b{display:block;font-size:14px}.vs-stufen span{display:block;font-size:12.5px;opacity:.75}
+.vs-stufen .an{border-color:var(--f)}.vs-stufen em{position:absolute;top:-9px;right:8px;font:700 11px/16px inherit;font-style:normal;font-size:11px;padding:0 7px;border-radius:8px;background:var(--f);color:#fff}
+.vs-liste{margin:0 0 8px;padding-left:20px}.vs-liste li{margin:3px 0}

@@ -91,7 +91,17 @@ async function statusLaden(neu) {
   if (offenesDetail === 'vstatus' && tab === 'uebersicht') statusDetail();
 }
 const statusDemo = () => ({ stufe: 'ABOVE_STANDARD', prognose: 'TOP_RATED', werte: [
-  { name: 'Mängel', text: 'z. B. von dir abgebrochene Verkäufe', wert: 0.3, grenze: 2 }, { name: 'Ungelöste Fälle', text: 'eBay musste für den Käufer entscheiden', wert: 0, grenze: 0.3 }, { name: 'Zu spät verschickt', text: 'nach deiner Versandfrist', wert: 2.4, grenze: 3 }] });
+  { key: 'DEFECTIVE_TRANSACTION_RATE', name: 'Mängel', text: 'z. B. von dir abgebrochene Verkäufe', wert: 0.3, grenze: 2 }, { key: 'CLAIMS_SAF_RATE', name: 'Ungelöste Fälle', text: 'eBay musste für den Käufer entscheiden', wert: 0, grenze: 0.3 }, { key: 'SHIPPING_MISS_RATE', name: 'Zu spät verschickt', text: 'nach deiner Versandfrist', wert: 2.4, grenze: 3 }] });
+// Ab wann schlecht, gut, perfekt – laut eBay-„Grundsatz zu Verkäuferstandards“ (ebay.de, Stand Dezember 2026). top/gut = Obergrenze in %
+const STATUS_GRENZEN = {
+  DEFECTIVE_TRANSACTION_RATE: { top: 0.5, gut: 2, texte: ['über 2 %', 'bis 2 %', 'bis 0,5 %'], info: 'Schlecht erst, wenn mehr als 4 Käufer betroffen sind. Perfekt nur bei höchstens 3 Käufern.' },
+  CLAIMS_SAF_RATE: { top: 0.3, gut: 0.3, texte: ['über 0,3 %', 'bis 0,3 %', 'bis 0,3 %'], info: 'Bis zu 2 Fälle sind immer erlaubt.' },
+  SHIPPING_MISS_RATE: { top: 3, gut: Infinity, texte: ['gibt es nicht', 'über 3 %', 'bis 3 %'], info: 'Bis zu 5 späte Pakete sind immer erlaubt. Zu spät allein macht den Status nicht schlecht.' },
+};
+// 0 schlecht, 1 gut, 2 perfekt: zuerst eBays eigene Einstufung (kennt auch die Zahl der Käufer und Fälle), sonst nach Prozent
+const statusZone = w => { const g = STATUS_GRENZEN[w.key], n = { BELOW_STANDARD: 0, ABOVE_STANDARD: 1, TOP_RATED: 2 }[w.stufe] ?? (w.schlecht ? 0 : w.wert <= g.top ? 2 : w.wert <= g.gut || w.schlecht === false ? 1 : 0);
+  return n === 1 && g.top === g.gut ? 2 : n === 0 && g.gut === Infinity ? 1 : n; };
+const statusStufen = w => !STATUS_GRENZEN[w.key] ? '' : `<div class="vs-stufen">${['Schlecht', 'Gut', 'Perfekt'].map((n, i) => { const an = i === statusZone(w); return `<div class="vs-s${i}${an ? ' an' : ''}"><b>${n}</b><span>${STATUS_GRENZEN[w.key].texte[i]}</span>${an ? '<em>du</em>' : ''}</div>`; }).join('')}</div><small class="hinweis">${STATUS_GRENZEN[w.key].info}</small>`;
 const statusHolen = () => vStatus || (vStatus = live() ? null : statusDemo());
 const wertFarbe = w => w.schlecht || (w.schlecht === undefined && w.wert > w.grenze) ? 'rot' : w.wert > w.grenze ? 'gelb' : w.wert >= w.grenze * 0.7 && w.wert > 0 ? 'gelb' : 'gruen';
 const statusKachel = () => `<button class="kachel" id="vs-kachel" data-detail="vstatus">${statusKachelInhalt()}</button>`;
@@ -111,10 +121,13 @@ function statusDetail() {
   }
   const st = STATUS_STUFE[s.stufe], pr = STATUS_STUFE[s.prognose] || st, jetzt = new Date(), naechste = new Date(jetzt.getFullYear(), jetzt.getMonth() + (jetzt.getDate() >= 20 ? 1 : 0), 20);
   $inhalt.innerHTML = `${zurueckKnopf()}<h2 style="margin-top:12px">Verkäufer-Status</h2>
-    <div class="karte"><div class="hinweis">Aktuell bei eBay</div><div class="eg-gross ${st[1]}-text" style="font-size:26px">${st[2]}</div><p style="margin:4px 0 0">${st[3]}</p>
+    <div class="karte"><div class="hinweis">Aktuell bei eBay · <b>${{ TOP_RATED: 'Perfekt', ABOVE_STANDARD: 'Gut', BELOW_STANDARD: 'Schlecht' }[s.stufe]}</b></div><div class="eg-gross ${st[1]}-text" style="font-size:26px">${st[2]}</div><p style="margin:4px 0 0">${st[3]}</p>
       <p class="vs-prognose">${pr === st ? 'Voraussichtlich bleibt das' : `Voraussichtlich dann: <b class="${pr[1]}-text">${pr[2]}</b>`}<br><small class="hinweis">nächste Prüfung am ${naechste.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })}</small></p></div>
     ${s.werte.length ? '<div class="karte"><h3>Woran eBay dich misst</h3>' : ''}${s.werte.map(w => { const f = wertFarbe(w); return `<div class="vs-wert"><div class="ziel-kopf"><b>${w.name}</b><b class="${f}-text">${z(w.wert)}</b></div>
-      <div class="vs-balken"><i style="width:${Math.max(2, Math.min(100, w.wert / w.grenze * 100))}%;background:var(--${f})"></i></div><small class="hinweis">${w.text} · Grenze ${z(w.grenze)}${f === 'gelb' ? ' · <b class="gelb-text">wird knapp</b>' : ''}</small></div>`; }).join('')}${s.werte.length ? '</div>' : ''}
+      <div class="vs-balken"><i style="width:${Math.max(2, Math.min(100, w.wert / w.grenze * 100))}%;background:var(--${f})"></i></div><small class="hinweis">${w.text}${STATUS_GRENZEN[w.key] ? '' : ' · Grenze ' + z(w.grenze)}${f === 'gelb' ? ' · <b class="gelb-text">wird knapp</b>' : ''}</small>${statusStufen(w)}</div>`; }).join('')}${s.werte.length ? '</div>' : ''}
+    <div class="karte"><h3>⭐ So wird dein Status perfekt</h3><p style="margin:0 0 6px">Alle drei Werte müssen auf „Perfekt“ stehen. Außerdem verlangt eBay:</p>
+      <ul class="vs-liste"><li>gewerblich angemeldet, Konto mindestens 90 Tage alt</li><li>in 12 Monaten mindestens 100 Verkäufe und 1.000 € Umsatz (Käufer aus Deutschland, Österreich, Schweiz)</li></ul>
+      <p class="hinweis" style="margin-bottom:0">Schlecht wird dein Status, sobald Mängel oder ungelöste Fälle auf „Schlecht“ stehen. eBay prüft immer am 20. des Monats.</p></div>
     <p class="hinweis">Kommt direkt von eBay, nur zum Ansehen. Wird ein Wert knapp, bekommst du eine Meldung.</p>`;
   zurueckVerbinden();
 }
