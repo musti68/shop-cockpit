@@ -253,3 +253,34 @@ async function grussWetter() {
     localStorage.wetter = JSON.stringify(neu); zeigen(neu);
   } catch (e) {} // ohne Wetter geht es auch
 }
+
+// ---------- Übersicht: Gewinn und Vergleich beim Umsatz ----------
+// Umsatz im gleich langen Zeitraum davor; „Heute“ wird mit gestern bis zur gleichen Uhrzeit verglichen. null = Daten reichen nicht so weit zurück
+function umsatzVorher(tage) {
+  const von = heute(); von.setHours(0, 0, 0, 0); von.setDate(von.getDate() - tage * 2 + 1);
+  const bis = heute(); if (tage === 1) bis.setDate(bis.getDate() - 1); else { bis.setHours(0, 0, 0, 0); bis.setDate(bis.getDate() - tage + 1); }
+  const ab = live() && jahrDaten ? new Date(heute().getFullYear(), 0, 1) : (() => { const d = heute(); d.setDate(d.getDate() - 29); d.setHours(0, 0, 0, 0); return d; })();
+  if (von < ab) return null;
+  return alleVerkaeufe().filter(v => { const d = new Date(v.datum); return d >= von && d < bis; }).reduce((s, v) => s + v.preis * v.menge, 0);
+}
+function umsatzPfeil(tage, jetzt) {
+  const v = umsatzVorher(tage); if (!v) return '';
+  const p = Math.round((jetzt - v) / v * 100);
+  return ` <i class="${p >= 0 ? 'hoch' : 'runter'}" title="${tage === 1 ? 'gestern um diese Zeit' : `die ${tage} Tage davor`}: ${euro(v)}">${p >= 0 ? '▲' : '▼'}${Math.min(999, Math.abs(p))}%</i>`;
+}
+function umsatzGewinn(tage, tw) {
+  let g = 0; for (let i = 0; i < tage; i++) { const d = heute(); d.setDate(d.getDate() - i); g += (tw.get(d.toDateString()) || { g: 0 }).g; }
+  return `<span class="uf-gewinn ${g < 0 ? 'minus' : ''}"><small>Gewinn</small>${euro(g)}</span>`;
+}
+
+// ---------- Rote Zahl am App-Symbol: offene Pakete + ungelesene Nachrichten ----------
+// Bei geschlossener App zählt sw.js mit jeder Meldung weiter; dafür liegt der Stand im Cache „symbolzahl“.
+let symbolStand = null;
+function symbolZahl(n) {
+  if (!('setAppBadge' in navigator)) return;
+  if (!live()) n = 0; // Demo-Zahlen gehören nicht auf den Startbildschirm
+  // iPhone: klappt nur mit erlaubten Mitteilungen, sonst passiert einfach nichts
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  if (!('caches' in window)) return;
+  symbolStand = (symbolStand || Promise.resolve()).then(() => caches.open('symbolzahl')).then(c => c.put('/symbolzahl', new Response(JSON.stringify({ n, tags: [] })))).catch(() => {});
+}

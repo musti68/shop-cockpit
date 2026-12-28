@@ -1173,3 +1173,5 @@ html.dunkel .mf-leiste{background:#262a3f}
 .vs-stufen b{display:block;font-size:14px}.vs-stufen span{display:block;font-size:12.5px;opacity:.75}
 .vs-stufen .an{border-color:var(--f)}.vs-stufen em{position:absolute;top:-9px;right:8px;font:700 11px/16px inherit;font-style:normal;font-size:11px;padding:0 7px;border-radius:8px;background:var(--f);color:#fff}
 .vs-liste{margin:0 0 8px;padding-left:20px}.vs-liste li{margin:3px 0}
+.uf-kopf{display:flex;justify-content:space-between;gap:2px;white-space:nowrap}.uf-kopf i{font-style:normal;font-weight:700;font-size:11px}.uf-kopf .hoch{color:var(--gruen)}.uf-kopf .runter{color:var(--rot)}
+.uf-gewinn{margin-top:5px;padding-top:5px;border-top:1px solid var(--linie);font-size:13.5px;font-weight:700;color:var(--gruen)}.uf-gewinn.minus{color:var(--rot)}.uf-gewinn small{display:block;font-size:11.5px;font-weight:400;color:var(--grau)}

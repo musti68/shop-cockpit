@@ -136,6 +136,7 @@ async function datenLaden(still) {
     // Im Hintergrund nur neu zeichnen, wenn sich etwas geändert hat – und nie mitten in einem Formular
     else if (['anbieten', 'einstellungen', 'urlaub'].includes(tab) || bearbeitenOffen()) zaehlerSetzen();
     else if (datenStand() !== vorher) zeichnen();
+    else zaehlerSetzen(); // Zahl am App-Symbol geraderücken
     if (!jahrDaten || Date.now() - jahrDaten.zeit > 36e5) jahrLaden();
     syncS().versuche = 0; clearTimeout(syncWiederTimer); syncOk('daten');
     sicherungPruefen(); nachholen(); zustandLaden(); geldLaden(still !== true);
@@ -497,6 +498,7 @@ function toastAktion(text, knopf, fn) {
 function zaehlerSetzen() {
   const neu = S.daten.nachrichten.filter(ungelesen).length;
   const z = document.getElementById('nachr-zahl'); z.textContent = neu; z.classList.toggle('hidden', !neu);
+  symbolZahl(neu + offeneVerkaeufe().length);
   grussZahlen();
 }
 // Animation beim Seitenwechsel: neuer Reiter = einblenden, Detail öffnen = von rechts, zurück = von links.
@@ -778,7 +780,7 @@ function uebersicht() {
     ${urlaubLeiste()}
     <div class="karte umsatz-karte"><h3>💶 Umsatz</h3>
       <div class="umsatz-reihe">
-        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl">${t}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span></button>`).join('')}
+        ${[['1', 'Heute', h], ['7', '7 Tage', w], ['30', '30 Tage', m]].map(([d, t, x]) => `<button class="umsatz-feld" data-detail="${d}"><span class="lbl uf-kopf">${t}${umsatzPfeil(+d, x.umsatz)}</span><b class="${euro(x.umsatz).length > 9 ? 'lang' : ''}">${euro(x.umsatz)}</b><span class="lbl">${x.anzahl} ${x.anzahl === 1 ? 'Verkauf' : 'Verkäufe'}</span>${umsatzGewinn(+d, tw)}</button>`).join('')}
       </div>
       <div class="umsatz-diagramm">
         <div class="tage-wahl">${[7, 14, 30, 90].map(n => `<button data-dtage="${n}" class="${n === dTage ? 'an' : ''}">${n} T.</button>`).join('')}</div>
