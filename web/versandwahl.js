@@ -24,6 +24,14 @@ function versandMasse() {
     return m && w && { name: a.name, preis: a.preis, l: +m[1], b: +m[2], h: +m[3], g: w[1] * (w[2] === 'kg' ? 1000 : 1) };
   }).filter(Boolean);
 }
+// Passende eBay-Versandart zu einem Namen aus der Liste oben (liste = [{ code, name }] von eBay); undefined, wenn eBay keine eindeutige hat
+const VERSAND_EBAY = { Standardbrief: /brief.*standard|standardbrief/, Kompaktbrief: /brief.*kompakt|kompaktbrief/, Großbrief: /brief.*gross|grossbrief/, Maxibrief: /brief.*maxi|maxibrief/,
+  Warensendung: /warensendung(?!.*\b2 ?(kg|000))/, 'Warensendung 2 kg': /warensendung.*\b2 ?(kg|000)/, 'Päckchen S': /packchen.*\bs\b/, 'Päckchen M': /packchen.*\bm\b/,
+  'Paket 2 kg': /dhl.*paket.*\b2 ?kg/, 'Paket 5 kg': /dhl.*paket.*\b5 ?kg/, 'Paket 10 kg': /dhl.*paket.*\b10 ?kg/ };
+function versandDienst(liste, name) {
+  const glatt = s => s.toLowerCase().replace(/ß/g, 'ss').replace(/ä|ae/g, 'a');
+  return liste.filter(v => { const n = glatt(v.name); return VERSAND_EBAY[name]?.test(n) && !/international|einschreib|express|nachnahme|versichert|sperrgut|abhol|ausland/.test(n); }).sort((a, b) => a.name.length - b.name.length)[0];
+}
 // Günstigster Versand, in den das Paket passt
 function versandPasst({ l, b, h, g }) {
   const s = [l, b, h].map(Number).sort((x, y) => y - x);

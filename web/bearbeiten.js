@@ -4,6 +4,7 @@ let bearb = null; // { id, laedt, fehler, alt, neu, beschrOffen } – bleibt bei
 const bzahl = w => Math.round(parseFloat(String(w).replace(',', '.')) * 100) / 100;
 const PAKET = [['l', 'Länge', 'cm', 120], ['b', 'Breite', 'cm', 120], ['h', 'Höhe', 'cm', 120], ['g', 'Gewicht', 'g', 31500]];
 const paketText = p => PAKET.every(([k]) => +p[k] > 0) ? `${p.l} × ${p.b} × ${p.h} cm, ${p.g} g` : 'keine Angabe';
+const dienstName = c => ((bearb.dienste || []).find(v => v.code === c) || { name: c }).name;
 const variName = v => v.werte.map(w => w.wert).join(' / ');
 const variSchl = v => v.werte.map(w => w.wert.trim().toLowerCase()).join('|');
 
@@ -18,10 +19,11 @@ async function bearbLaden(a) {
   const B = bearb = { id: a.id, laedt: true };
   try {
     const d = live() ? await api('/api/bearbeiten-laden', { itemId: a.id })
-      : { titel: a.titel, beschreibung: `<p>${esc(a.titel)}</p>`, preis: a.preis, menge: a.bestand, merkmale: [{ name: 'Marke', werte: ['Markenlos'] }], bilder: a.bild ? [a.bild] : [], versand: { kosten: 1.1, anzahl: 1 }, varNamen: [], varianten: [] };
+      : { titel: a.titel, beschreibung: `<p>${esc(a.titel)}</p>`, preis: a.preis, menge: a.bestand, merkmale: [{ name: 'Marke', werte: ['Markenlos'] }], bilder: a.bild ? [a.bild] : [], versand: { kosten: 0, anzahl: 1, dienst: 'Demo_Kompakt', frei: true }, varNamen: [], varianten: [] };
+    B.dienste = d.versand && d.versand.dienst ? await versandListeLaden().catch(() => []) : [];
     B.alt = { ...d, merkmale: d.merkmale.map(m => ({ ...m, text: m.werte.join('; ') })) };
     B.neu = { ...JSON.parse(JSON.stringify(B.alt)), preis: (+d.preis || 0).toFixed(2), menge: String(d.menge), bilder: d.bilder.map(url => ({ url })), paket: Object.fromEntries(PAKET.map(([k]) => [k, String((d.paket || {})[k] || '')])) };
-    B.alt.paket = { ...B.neu.paket }; B.alt.porto = d.versand && typeof d.versand.kosten === 'number' ? d.versand.kosten : null; B.neu.porto = B.alt.porto === null ? '' : B.alt.porto.toFixed(2);
+    B.alt.paket = { ...B.neu.paket }; B.alt.porto = d.versand && typeof d.versand.kosten === 'number' ? d.versand.kosten : null; B.neu.porto = B.alt.porto === null ? '' : B.alt.porto.toFixed(2); B.alt.art = B.neu.art = (d.versand && d.versand.dienst) || '';
     B.neu.varianten.forEach(v => { v.preis = (+v.preis || 0).toFixed(2); v.menge = String(v.menge); });
   } catch (e) { B.fehler = e.message; }
   B.laedt = false;
@@ -60,6 +62,7 @@ function bearbAenderungen() {
     if (PAKET.some(([k]) => !/^\d+$/.test(String(neu.paket[k]).trim()) || !(+neu.paket[k] > 0))) fehler.push('Länge, Breite, Höhe und Gewicht (alle vier, ohne Komma)');
     else PAKET.forEach(([k, n, einheit, max]) => { if (+neu.paket[k] > max) fehler.push(`${n} höchstens ${max} ${einheit}`); });
   }
+  if (neu.art !== alt.art) { daten.versandart = neu.art; text.push(`Versandart: ${dienstName(alt.art)} → ${dienstName(neu.art)}${alt.porto === 0 && bzahl(neu.porto) === 0 ? ' (für Käufer weiter kostenlos)' : ''}`); }
   if (alt.porto !== null && bzahl(neu.porto) !== alt.porto) {
     const p = bzahl(neu.porto); daten.versand = p; text.push(`Käufer zahlt Versand: ${euro(alt.porto)} → ${p >= 0 ? euro(p) : '?'}`);
     if (!(p >= 0 && p <= 200)) fehler.push('Versandpreis (0 = kostenlos)');
@@ -110,6 +113,9 @@ function bearbeitenSeite() {
       <div class="be-masse">${masse.map((m, i) => `<button type="button" data-bemass="${i}"><b>${esc(m.name)}</b><span>${m.l} × ${m.b} × ${m.h} cm<br>bis ${m.g < 1000 ? m.g + ' g' : m.g / 1000 + ' kg'}</span><em>${m.preise.map(p => euro(p)).join(' / ')}</em></button>`).join('')}<button type="button" data-bemass="eigen"><b>✎ Eigene Maße</b><span>selbst eintragen</span></button></div>
       <div id="be-eigen" hidden><div class="raster2">${PAKET.map(([k, n, einheit, max]) => `<div><label for="be-p${k}">${n}</label>${zahlFeld(`id="be-p${k}" data-bep="${k}"`, N.paket[k], einheit, `max="${max}" step="1" inputmode="numeric"`)}</div>`).join('')}</div>
         <div id="be-passt" style="margin-top:10px"></div></div>
+      ${!B.alt.art ? '' : !B.dienste.length ? '<p class="hinweis">Die Versandarten konnten nicht von eBay geladen werden. Öffne den Artikel später noch einmal.</p>' : `<div style="margin-top:12px"><label for="be-art">Versandart bei eBay</label>
+        <select id="be-art">${(B.dienste.some(v => v.code === B.alt.art) ? B.dienste : [{ code: B.alt.art, name: B.alt.art }, ...B.dienste]).map(v => `<option value="${esc(v.code)}"${v.code === N.art ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+        <p class="hinweis" id="be-arth">Wechselt mit, wenn du oben eine Größe antippst. Danach richtet sich, was du laut eBay für den Versand zahlst.</p></div>`}
       ${B.alt.porto === null ? '<p class="hinweis">Den Versandpreis für Käufer kannst du bei diesem Angebot nur direkt bei eBay ändern.</p>' : `<div style="margin-top:12px"><label for="be-porto">Käufer zahlt Versand</label>${zahlFeld('id="be-porto"', N.porto, '€', 'max="200" step="0.01" inputmode="decimal"')}
         <p class="hinweis">${B.alt.porto ? 'Tippst du oben eine Größe an, wird ihr Preis hier eingetragen.' : 'Der Versand ist hier kostenlos. Das bleibt so, bis du einen Preis einträgst.'}${B.alt.versand.anzahl > 1 ? ' Gilt für die erste Versandart im Angebot.' : ''}</p></div>`}
       <button type="button" class="btn gruen" id="be-psp" style="margin-top:12px;width:100%" hidden>${live() ? 'Bei eBay speichern …' : 'Speichern …'}</button></div>
@@ -145,7 +151,7 @@ function bearbeitenSeite() {
     $('be-passt').innerHTML = !ganz ? '' : v ? `✅ Passt in: <b>${esc(v.name)}</b> · ${euro(v.preis)}` : '⚠️ Passt in keinen Versand aus deiner Preisliste.';
     const vor = B.eigen ? -1 : masse.findIndex(istMass), eigen = B.eigen || (vor < 0 && PAKET.some(([k]) => N.paket[k]));
     alle('[data-bemass]', b => { const an = b.dataset.bemass === 'eigen' ? eigen : +b.dataset.bemass === vor; b.classList.toggle('an', an); b.setAttribute('aria-pressed', an); });
-    $('be-eigen').hidden = !eigen; $('be-psp').hidden = !PAKET.some(([k]) => N.paket[k] !== B.alt.paket[k]) && (B.alt.porto === null || bzahl(N.porto) === B.alt.porto); $('be-psp').disabled = !text.length || !!fehler.length;
+    $('be-eigen').hidden = !eigen; $('be-psp').hidden = !PAKET.some(([k]) => N.paket[k] !== B.alt.paket[k]) && N.art === B.alt.art && (B.alt.porto === null || bzahl(N.porto) === B.alt.porto); $('be-psp').disabled = !text.length || !!fehler.length;
     $('be-speichern').disabled = !text.length || !!fehler.length; $('be-verwerfen').disabled = !text.length;
   };
   const feld = (el, ziel, k) => { if (el) el.oninput = () => { ziel[k] = el.value; stand(); }; };
@@ -157,12 +163,17 @@ function bearbeitenSeite() {
     catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag';
   };
-  feld($('be-porto'), N, 'porto');
+  feld($('be-porto'), N, 'porto'); if ($('be-art')) $('be-art').onchange = e => { N.art = e.target.value; stand(); };
   alle('[data-bep]', el => feld(el, N.paket, el.dataset.bep));
   alle('[data-bemass]', b => b.onclick = () => {
     const m = masse[b.dataset.bemass]; B.eigen = !m;
     if (m) PAKET.forEach(([k]) => { N.paket[k] = $('be-p' + k).value = String(m[k]); });
     if (m && B.alt.porto) N.porto = $('be-porto').value = m.preise[0].toFixed(2); // kostenloser Versand bleibt kostenlos
+    if (m && $('be-art')) {
+      const d = m.name.split(' / ').map(n => versandDienst(B.dienste, n)).find(Boolean);
+      if (d) N.art = $('be-art').value = d.code;
+      $('be-arth').textContent = d ? 'Passend zur Größe ausgewählt.' : `⚠️ „${m.name}“ habe ich bei eBay nicht gefunden. Bitte wähle die Versandart hier selbst aus.`;
+    }
     stand();
   });
   $('be-psp').onclick = () => $('be-speichern').click();
