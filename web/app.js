@@ -658,7 +658,8 @@ function zeichnen() {
 // ---------- Wie in anderen Apps gewohnt (Jakob's Law) ----------
 // 1) Zurück-Taste (Android) und Wischen vom linken Rand (iPhone) gehen eine Ansicht zurück
 let verlaufStapel = [], verlaufIntern = false, verlaufWiederher = false;
-const ansichtHash = () => '#' + (offeneNachricht ? 'chat=' + encodeURIComponent(offeneNachricht) : tab);
+// Die Ansicht steht nicht in der Adresse: Das iPhone öffnet sonst nach dem Schließen wieder die letzte Seite statt der Übersicht
+const ansichtHash = () => location.pathname + location.search;
 function verlaufMerken() {
   if (verlaufWiederher) return;
   const s = ansichtSchluessel(), oben = verlaufStapel.length - 1;
