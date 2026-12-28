@@ -2363,7 +2363,7 @@ function chatKnopf(c, w = []) {
   // Oben Name und Zeit, darunter was der Käufer schreibt, unten klein der Artikel und ob noch eine Antwort fehlt
   return `<button class="nachr n-zeile ${c.ungelesen ? 'neu' : ''} ${kategorie(s)}" data-id="${c.start.id}">${nBild(n, a)}<span class="n-text">
       <span class="kopf"><b>${hl(n.kaeufer, w)}</b><span class="hinweis">${nZeit(n.datum)}</span></span>
-      <span class="n-vorschau">${letzte?.von === 'ich' ? '<i>Du:</i> ' : ''}${hl(letzte?.text || s.betreff || '', w)}</span>
+      <span class="n-vorschau">${letzte?.von === 'ich' ? '<i>Du:</i> ' : ''}${hl((letzte?.von === 'ebay' && !w.length ? ebayKurz(letzte.text, s.betreff).text : letzte?.text) || s.betreff || '', w)}</span>
       <span class="n-fuss"><span>${a && !s.vonEbay && !w.length ? esc(a.titel) : hl(s.betreff, w)}</span>${stand}</span>${ausschnitt}</span></button>`;
 }
 // Artikel, um den es geht, sein Foto (sonst der Anfangsbuchstabe) und die Zeit so kurz wie möglich
@@ -2482,6 +2482,38 @@ function nachrichten() {
   $inhalt.querySelectorAll('[data-nfilter]').forEach(b => b.onclick = () => { nFilter = b.dataset.nfilter; $inhalt.querySelectorAll('[data-nfilter]').forEach(x => x.classList.toggle('an', x === b)); listeZeichnen(); });
 }
 
+// Meldung von eBay auf das Wichtige kürzen: Überschrift, Text, Nummern. Kleingedrucktes fällt weg, der ganze Text bleibt auf Knopfdruck da.
+function ebayKurz(text, betreff) {
+  const ganz = String(text || '').trim(), ende = ganz.search(/E-Mail-Referenz|Bitte beachten Sie unsere\s+(Nutzungsbedingungen|AGB)|E-Mail-Einstellungen|Unser Kundenservice\s?,|eBay\s+S\s?\.\s?à|(©\s*)?1995\s?[-–]\s?20\d\d/i);
+  const gleich = s => normal(s).replace(/[^a-z0-9]/g, ''), zeilen = (ende > 0 ? ganz.slice(0, ende) : ganz).split(/\n+/).map(z => z.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const titel = String(betreff || '').trim() || zeilen[0] || 'Meldung von eBay', fakten = [], rest = [];
+  for (let i = 0; i < zeilen.length; i++) {
+    const z = zeilen[i], einzeilig = z.match(/^([A-ZÄÖÜ][^:.!?]{2,34}):\s+(\S.{0,80})$/), nur = /^[A-ZÄÖÜ][^:.!?]{2,34}:$/.test(z) && zeilen[i + 1] && zeilen[i + 1].length <= 80 && !/:$/.test(zeilen[i + 1]);
+    if (nur || einzeilig) {
+      // Steht direkt vor den Nummern eine Zeile ohne Satzzeichen, ist das der Artikel
+      if (!fakten.length && rest.length > 1 && !/[.!?:,]$/.test(rest[rest.length - 1])) fakten.push(['Artikel', rest.pop()]);
+      const [n, w] = nur ? [z.slice(0, -1), zeilen[++i]] : [einzeilig[1], einzeilig[2]];
+      if (!/^nutzername/i.test(n)) fakten.push([n, w]); // steht schon oben im Chat
+      continue;
+    }
+    if (/^(hallo|guten tag|hi|liebe[rs]?)\b.{0,50}[,!]$/i.test(z) || gleich(z) === gleich(titel) || (z.length < 50 && /(ansehen|anzeigen|aufrufen)$/i.test(z))) continue;
+    rest.push(z);
+  }
+  return { titel, text: rest.join('\n'), fakten, ganz };
+}
+const ebayAuf = new Set(); // aufgeklappte eBay-Meldungen (bleiben beim Neuzeichnen offen)
+// Nur die neueste Meldung ist offen, ältere sind eine Zeile zum Antippen
+function ebayMeldung(m, neueste) {
+  const k = ebayKurz(m.text, m.thema), s = String(m.datum) + k.titel, voll = s + '|ganz';
+  const bild = /geschlossen|abgeschlossen|erledigt/i.test(k.titel) ? '✅' : /erstatt/i.test(k.titel) ? '💶' : /r(ü|ue)ckgabe|r(ü|ue)cksend|zur(ü|ue)ckgeben/i.test(k.titel) ? '↩️' : '📦';
+  const inhalt = `${k.text ? `<p>${esc(k.text)}</p>` : ''}${k.fakten.length ? `<dl>${k.fakten.map(([n, w]) => `<div><dt>${esc(n)}</dt><dd>${esc(w)}</dd></div>`).join('')}</dl>` : ''}
+    <details class="eb-ganz" data-ebauf="${esc(voll)}"${ebayAuf.has(voll) ? ' open' : ''}><summary>Ganzer Text von eBay</summary><div>${esc(k.ganz)}</div></details>`;
+  const kopf = `<span class="eb-bild">${bild}</span><span class="eb-titel"><b>${esc(k.titel)}</b><small class="hinweis">eBay · ${nUhr(m.datum)}</small></span>`;
+  return neueste ? `<div class="blase ebay"><div class="eb-kopf">${kopf}</div>${inhalt}</div>`
+    : `<details class="blase ebay" data-ebauf="${esc(s)}"${ebayAuf.has(s) ? ' open' : ''}><summary class="eb-kopf">${kopf}</summary>${inhalt}</details>`;
+}
+// „… hat eine Frage zu Artikel Nr. 123456789012: Titel“ → nur der Titel
+const themaKurz = s => String(s || '').replace(/^.*Artikel\s*(?:Nr\.?)?\s*#?\d{9,}\s*[:,–-]?\s*/, '') || String(s || '');
 let nKaeufeAuf = null; // bei welchem Käufer die Käufe aufgeklappt sind
 function nachrichtDetail(nid) {
   const offen = S.daten.nachrichten.find(x => x.id === nid);
@@ -2494,15 +2526,17 @@ function nachrichtDetail(nid) {
   const alle = gruppe.flatMap(g => g.verlauf.map(m => ({ ...m, thema: g.betreff }))).sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
   let thema = '', tagVorher = '';
   // Tag nur einmal als Trenner, in der Blase steht nur die Uhrzeit. Wer schreibt, sieht man an Seite und Farbe.
+  const letzteMeldung = [...alle].reverse().find(m => m.von === 'ebay');
   const blasen = alle.map(m => {
     const tag = nTag(m.datum), neuerTag = tag !== tagVorher ? `<div class="chat-tag">${tagVorher = tag}</div>` : '';
-    const trenner = gruppe.length > 1 && m.thema !== thema ? `<div class="chat-thema">${esc(thema = m.thema)}</div>` : '';
-    return neuerTag + trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : m.von === 'ebay' ? 'ebay' : ''}">${m.von === 'ebay' ? '<div class="hinweis">📦 eBay</div>' : ''}${esc(String(m.text || '').trim())}<span class="chat-uhr">${nUhr(m.datum)}</span></div>`;
+    if (m.von === 'ebay') return neuerTag + ebayMeldung(m, m === letzteMeldung);
+    const trenner = gruppe.length > 1 && m.thema !== thema ? `<div class="chat-thema">${esc(themaKurz(thema = m.thema))}</div>` : '';
+    return neuerTag + trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : ''}">${esc(String(m.text || '').trim())}<span class="chat-uhr">${nUhr(m.datum)}</span></div>`;
   }).join('');
   $inhalt.innerHTML = `
     <div class="zeile chat-leiste"><button class="btn ghost klein" id="zurueck">← Zurück</button>
       <span class="zeile" style="gap:6px"><button type="button" class="btn ghost klein" id="n-ungelesen" title="Als ungelesen markieren">● Ungelesen</button><button type="button" class="btn ghost klein rot-text" id="n-loeschen" title="Chat löschen">🗑 Löschen</button></span></div>
-    <div class="n-kopf">${nBild(n, a)}<div><h2>${esc(offen.kaeufer)}</h2><p class="hinweis">${a ? `${esc(a.titel)}<br><b>${euro(a.preis)}</b> · ${a.bestand} auf Lager` : gruppe.length > 1 ? `${gruppe.length} Unterhaltungen` : esc(n.betreff)}</p></div></div>
+    <div class="n-kopf">${nBild(n, a)}<div><h2>${esc(offen.kaeufer)}</h2><p class="hinweis">${a ? `${esc(a.titel)}<br><b>${euro(a.preis)}</b> · ${a.bestand} auf Lager` : gruppe.length > 1 ? `${gruppe.length} ${gruppe.every(x => x.vonEbay) ? 'Meldungen von eBay' : 'Unterhaltungen'}` : n.vonEbay ? 'Meldung von eBay' : esc(themaKurz(n.betreff))}</p></div></div>
     ${(() => { // Verknüpfung zu den Käufen dieses Kunden
       const kaeufe = alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === (offen.kaeufer || '').toLowerCase()).sort((x, y) => y.datum.localeCompare(x.datum));
       if (!kaeufe.length) return '';
@@ -2515,7 +2549,7 @@ function nachrichtDetail(nid) {
     ${gruppe.some(x => x.vonEbay && /r(ü|ue)ckgabe|r(ü|ue)cksend/i.test(x.betreff || '')) ? '<button type="button" class="btn ghost klein" id="n-zur-rueckgabe" style="margin-bottom:10px">↩️ Zur Rückgabe</button>' : ''}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
-    ${n.vonEbay ? `<div class="karte"><p style="margin:0 0 8px">📦 Das ist eine Meldung von eBay – darauf kann man hier nicht antworten. Rückgaben bearbeitest du bei eBay.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
+    ${n.vonEbay ? `<div class="karte"><p class="hinweis" style="margin:0 0 10px">Auf Meldungen von eBay kann man nicht antworten.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
       <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder diktieren, z. B. „Bedank dich, geht morgen raus“">${esc(n.entwurf || '')}</textarea>
@@ -2526,6 +2560,7 @@ function nachrichtDetail(nid) {
     </div>`;
   // Beim Öffnen gleich zur neuesten Nachricht springen (nicht bei jedem Neuzeichnen)
   if (chatGescrollt !== nid) { chatGescrollt = nid; setTimeout(() => { const b = [...$inhalt.querySelectorAll('.chat .blase')].pop(); if (b && offeneNachricht === nid) b.scrollIntoView({ block: 'center' }); }, 60); }
+  $inhalt.querySelectorAll('[data-ebauf]').forEach(d => d.ontoggle = () => { ebayAuf[d.open ? 'add' : 'delete'](d.dataset.ebauf); });
   const kd = document.getElementById('n-kaeufe'); if (kd) kd.ontoggle = () => { nKaeufeAuf = kd.open ? offen.kaeufer : null; };
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
