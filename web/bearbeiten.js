@@ -18,10 +18,10 @@ async function bearbLaden(a) {
   const B = bearb = { id: a.id, laedt: true };
   try {
     const d = live() ? await api('/api/bearbeiten-laden', { itemId: a.id })
-      : { titel: a.titel, beschreibung: `<p>${esc(a.titel)}</p>`, preis: a.preis, menge: a.bestand, merkmale: [{ name: 'Marke', werte: ['Markenlos'] }], bilder: a.bild ? [a.bild] : [], varNamen: [], varianten: [] };
+      : { titel: a.titel, beschreibung: `<p>${esc(a.titel)}</p>`, preis: a.preis, menge: a.bestand, merkmale: [{ name: 'Marke', werte: ['Markenlos'] }], bilder: a.bild ? [a.bild] : [], versand: { kosten: 1.1, anzahl: 1 }, varNamen: [], varianten: [] };
     B.alt = { ...d, merkmale: d.merkmale.map(m => ({ ...m, text: m.werte.join('; ') })) };
     B.neu = { ...JSON.parse(JSON.stringify(B.alt)), preis: (+d.preis || 0).toFixed(2), menge: String(d.menge), bilder: d.bilder.map(url => ({ url })), paket: Object.fromEntries(PAKET.map(([k]) => [k, String((d.paket || {})[k] || '')])) };
-    B.alt.paket = { ...B.neu.paket };
+    B.alt.paket = { ...B.neu.paket }; B.alt.porto = d.versand && typeof d.versand.kosten === 'number' ? d.versand.kosten : null; B.neu.porto = B.alt.porto === null ? '' : B.alt.porto.toFixed(2);
     B.neu.varianten.forEach(v => { v.preis = (+v.preis || 0).toFixed(2); v.menge = String(v.menge); });
   } catch (e) { B.fehler = e.message; }
   B.laedt = false;
@@ -59,6 +59,10 @@ function bearbAenderungen() {
     daten.paket = Object.fromEntries(PAKET.map(([k]) => [k, +neu.paket[k]])); text.push(`Größe & Gewicht: ${paketText(alt.paket)} → ${paketText(neu.paket)}`);
     if (PAKET.some(([k]) => !/^\d+$/.test(String(neu.paket[k]).trim()) || !(+neu.paket[k] > 0))) fehler.push('Länge, Breite, Höhe und Gewicht (alle vier, ohne Komma)');
     else PAKET.forEach(([k, n, einheit, max]) => { if (+neu.paket[k] > max) fehler.push(`${n} höchstens ${max} ${einheit}`); });
+  }
+  if (alt.porto !== null && bzahl(neu.porto) !== alt.porto) {
+    const p = bzahl(neu.porto); daten.versand = p; text.push(`Käufer zahlt Versand: ${euro(alt.porto)} → ${p >= 0 ? euro(p) : '?'}`);
+    if (!(p >= 0 && p <= 200)) fehler.push('Versandpreis (0 = kostenlos)');
   }
   const bAlt = alt.bilder.join('\n'), bNeu = neu.bilder.map(b => b.url || '+').join('\n');
   if (bAlt !== bNeu) { daten.bilder = true; text.push(`Fotos: ${neu.bilder.length} Stück${neu.bilder.some(b => !b.url) ? ', davon ' + neu.bilder.filter(b => !b.url).length + ' neu' : ''}`); if (!neu.bilder.length) fehler.push('mindestens ein Foto'); }
@@ -106,6 +110,8 @@ function bearbeitenSeite() {
       <div class="be-masse">${masse.map((m, i) => `<button type="button" data-bemass="${i}"><b>${esc(m.name)}</b><span>${m.l} × ${m.b} × ${m.h} cm<br>bis ${m.g < 1000 ? m.g + ' g' : m.g / 1000 + ' kg'}</span><em>${m.preise.map(p => euro(p)).join(' / ')}</em></button>`).join('')}<button type="button" data-bemass="eigen"><b>✎ Eigene Maße</b><span>selbst eintragen</span></button></div>
       <div id="be-eigen" hidden><div class="raster2">${PAKET.map(([k, n, einheit, max]) => `<div><label for="be-p${k}">${n}</label>${zahlFeld(`id="be-p${k}" data-bep="${k}"`, N.paket[k], einheit, `max="${max}" step="1" inputmode="numeric"`)}</div>`).join('')}</div>
         <div id="be-passt" style="margin-top:10px"></div></div>
+      ${B.alt.porto === null ? '<p class="hinweis">Den Versandpreis für Käufer kannst du bei diesem Angebot nur direkt bei eBay ändern.</p>' : `<div style="margin-top:12px"><label for="be-porto">Käufer zahlt Versand</label>${zahlFeld('id="be-porto"', N.porto, '€', 'max="200" step="0.01" inputmode="decimal"')}
+        <p class="hinweis">${B.alt.porto ? 'Tippst du oben eine Größe an, wird ihr Preis hier eingetragen.' : 'Der Versand ist hier kostenlos. Das bleibt so, bis du einen Preis einträgst.'}${B.alt.versand.anzahl > 1 ? ' Gilt für die erste Versandart im Angebot.' : ''}</p></div>`}
       <button type="button" class="btn gruen" id="be-psp" style="margin-top:12px;width:100%" hidden>${live() ? 'Bei eBay speichern …' : 'Speichern …'}</button></div>
     <div class="karte"><h3>🎨 Varianten</h3>${vari ? `
       ${N.varianten.map((v, i) => `<div class="be-vari${v.weg ? ' weg' : ''}"><div class="zeile" style="justify-content:space-between;flex-wrap:nowrap"><b>${esc(variName(v))}${B.alt.varianten[i] ? '' : ' <span class="tag gruen">neu</span>'}</b>
@@ -139,7 +145,7 @@ function bearbeitenSeite() {
     $('be-passt').innerHTML = !ganz ? '' : v ? `✅ Passt in: <b>${esc(v.name)}</b> · ${euro(v.preis)}` : '⚠️ Passt in keinen Versand aus deiner Preisliste.';
     const vor = B.eigen ? -1 : masse.findIndex(istMass), eigen = B.eigen || (vor < 0 && PAKET.some(([k]) => N.paket[k]));
     alle('[data-bemass]', b => { const an = b.dataset.bemass === 'eigen' ? eigen : +b.dataset.bemass === vor; b.classList.toggle('an', an); b.setAttribute('aria-pressed', an); });
-    $('be-eigen').hidden = !eigen; $('be-psp').hidden = !PAKET.some(([k]) => N.paket[k] !== B.alt.paket[k]); $('be-psp').disabled = !text.length || !!fehler.length;
+    $('be-eigen').hidden = !eigen; $('be-psp').hidden = !PAKET.some(([k]) => N.paket[k] !== B.alt.paket[k]) && (B.alt.porto === null || bzahl(N.porto) === B.alt.porto); $('be-psp').disabled = !text.length || !!fehler.length;
     $('be-speichern').disabled = !text.length || !!fehler.length; $('be-verwerfen').disabled = !text.length;
   };
   const feld = (el, ziel, k) => { if (el) el.oninput = () => { ziel[k] = el.value; stand(); }; };
@@ -151,10 +157,12 @@ function bearbeitenSeite() {
     catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag';
   };
+  feld($('be-porto'), N, 'porto');
   alle('[data-bep]', el => feld(el, N.paket, el.dataset.bep));
   alle('[data-bemass]', b => b.onclick = () => {
     const m = masse[b.dataset.bemass]; B.eigen = !m;
     if (m) PAKET.forEach(([k]) => { N.paket[k] = $('be-p' + k).value = String(m[k]); });
+    if (m && B.alt.porto) N.porto = $('be-porto').value = m.preise[0].toFixed(2); // kostenloser Versand bleibt kostenlos
     stand();
   });
   $('be-psp').onclick = () => $('be-speichern').click();
@@ -221,7 +229,8 @@ async function bearbSpeichern(a) {
     speichern(); pruefeBestand();
     if (tab === 'bestand' && offenesDetail === a.id) { offenesDetail = bearbVon; zeichnen(); }
     toast(live() ? '✓ Bei eBay gespeichert' : '✓ Gespeichert (Demo)');
-    if ((r.hinweise || []).length) dialog(`<h3>✓ Gespeichert</h3><p>eBay hat dazu einen Hinweis:</p><p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
+    if ((r.offen || []).length) dialog(`<h3>⚠️ Bitte nachsehen</h3><p>eBay hat das Speichern bestätigt, zeigt aber noch den alten Wert bei: <b>${r.offen.map(esc).join(', ')}</b>.</p><p class="hinweis">Das kann ein paar Minuten dauern. Öffne den Artikel später noch einmal.${(r.hinweise || []).length ? '<br><br>Hinweis von eBay: ' + r.hinweise.map(esc).join('<br>') : ''}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
+    else if ((r.hinweise || []).length) dialog(`<h3>✓ Gespeichert</h3><p>eBay hat dazu einen Hinweis:</p><p class="hinweis">${r.hinweise.map(esc).join('<br>')}</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);
   } catch (e) {
     if (tab === 'bestand' && offenesDetail === a.id) bearbeitenSeite();
     dialog(`<h3>Nicht gespeichert</h3><p>${esc(e.message)}</p><p class="hinweis">Deine Eingaben sind noch da.</p><div class="zeile rechts"><button class="btn" value="ok">OK</button></div>`);

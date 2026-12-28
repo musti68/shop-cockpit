@@ -391,7 +391,7 @@ export default {
         const titel = String(b.titel || '').trim().slice(0, 80);
         if (!/^\d+$/.test(String(b.itemId || '')) || titel.length < 5) return json({ fehler: 'Ungültige Angaben' }, 400);
         const token = await zugang(env);
-        await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(b.itemId)}</ItemID><Title>${x(titel)}</Title>${paketXml(paketVon(await holeAngebot(token, b.itemId)))}</Item>`);
+        await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(b.itemId)}</ItemID><Title>${x(titel)}</Title>${behalten(await holeAngebot(token, b.itemId))}</Item>`);
         return json({ ok: true, titel });
       }
 
@@ -1141,6 +1141,41 @@ function paketXml(p) {
   const cm = (n, w) => w ? `<${n}>${w}</${n}>` : '';
   return `<ShippingPackageDetails><MeasurementUnit>Metric</MeasurementUnit>${cm('PackageDepth', p.h)}${cm('PackageLength', p.l)}${cm('PackageWidth', p.b)}${p.sperrig ? '<ShippingIrregular>true</ShippingIrregular>' : ''}${p.art && p.art !== 'None' ? `<ShippingPackage>${x(p.art)}</ShippingPackage>` : ''}${p.g ? `<WeightMajor>${Math.floor(p.g / 1000)}</WeightMajor><WeightMinor>${p.g % 1000}</WeightMinor>` : ''}</ShippingPackageDetails>`;
 }
+// Was eBay beim Ändern sonst löschen würde
+const behalten = item => paketXml(paketVon(item)) + versandXml(item);
+// Versandkosten für den Käufer: die erste Versandart im Inland. kosten = null → hier nicht änderbar (z. B. nach Gewicht berechnet)
+const versandArtVon = (o, i) => ({ dienst: wert(o, 'ShippingService'), kosten: Number(wert(o, 'ShippingServiceCost') || 0), weitere: wert(o, 'ShippingServiceAdditionalCost') === '' ? null : Number(wert(o, 'ShippingServiceAdditionalCost')),
+  rang: parseInt(wert(o, 'ShippingServicePriority'), 10) || i + 1, orte: alle(o, 'ShipToLocation') });
+function versandVon(item) {
+  const d = teil(item, 'ShippingDetails'), inland = alle(d, 'ShippingServiceOptions').map(versandArtVon).sort((a, b) => a.rang - b.rang), fest = ['', 'Flat'].includes(wert(d, 'ShippingType'));
+  const eigen = inland.length && alle(teil(item, 'ShippingServiceCostOverrideList'), 'ShippingServiceCostOverride').find(o => wert(o, 'ShippingServiceType') !== 'International' && versandArtVon(o, 0).rang === inland[0].rang);
+  return { kosten: fest && inland.length && !/pickup|abholung/i.test(inland[0].dienst) ? (eigen ? versandArtVon(eigen, 0).kosten : inland[0].kosten) : null, anzahl: inland.length };
+}
+// neu = neuer Preis (sonst undefined). Mit Geschäftsrichtlinien gilt der Preis nur für dieses Angebot, die Richtlinie bleibt unverändert.
+// eBay verlangt, den abweichenden Preis bei jeder Änderung wieder mitzuschicken – deshalb auch ohne neuen Preis aufrufen.
+function versandXml(item, neu) {
+  const d = teil(item, 'ShippingDetails'), geld = (n, w) => w === null ? '' : `<${n} currencyID="EUR">${w.toFixed(2)}</${n}>`;
+  const inland = alle(d, 'ShippingServiceOptions').map(versandArtVon).sort((a, b) => a.rang - b.rang), eins = inland[0];
+  if (neu !== undefined && versandVon(item).kosten === null) throw new Error('Die Versandkosten dieses Angebots lassen sich hier nicht ändern – bitte direkt bei eBay');
+  const preise = z => geld('ShippingServiceCost', z.kosten) + geld('ShippingServiceAdditionalCost', z.weitere);
+  const setze = z => ({ ...z, weitere: z.weitere === null ? null : z.weitere === z.kosten ? neu : Math.min(z.weitere, neu), kosten: neu });
+  const p = teil(item, 'SellerProfiles'), id = n => wert(p, n);
+  if (id('ShippingProfileID')) {
+    const liste = alle(teil(item, 'ShippingServiceCostOverrideList'), 'ShippingServiceCostOverride').map(o => ({ ...versandArtVon(o, 0), typ: wert(o, 'ShippingServiceType') || 'Domestic' }));
+    if (neu !== undefined) {
+      const i = liste.findIndex(z => z.typ === 'Domestic' && z.rang === eins.rang), z = { ...setze(eins), typ: 'Domestic' };
+      if (i < 0) liste.push(z); else liste[i] = z;
+    }
+    if (!liste.length) return '';
+    return `<SellerProfiles><SellerShippingProfile><ShippingProfileID>${id('ShippingProfileID')}</ShippingProfileID></SellerShippingProfile><SellerReturnProfile><ReturnProfileID>${id('ReturnProfileID')}</ReturnProfileID></SellerReturnProfile><SellerPaymentProfile><PaymentProfileID>${id('PaymentProfileID')}</PaymentProfileID></SellerPaymentProfile></SellerProfiles>
+      <ShippingServiceCostOverrideList>${liste.map(z => `<ShippingServiceCostOverride>${preise(z)}<ShippingServicePriority>${z.rang}</ShippingServicePriority><ShippingServiceType>${z.typ}</ShippingServiceType></ShippingServiceCostOverride>`).join('')}</ShippingServiceCostOverrideList>`;
+  }
+  if (neu === undefined) return '';
+  // Ohne Richtlinien: eBay ersetzt den ganzen Versandteil → alles andere so zurückgeben, wie es kam
+  inland[0] = setze(eins);
+  const kopf = z => `<ShippingService>${z.dienst}</ShippingService>${preise(z)}<ShippingServicePriority>${z.rang}</ShippingServicePriority>`;
+  return `<ShippingDetails><ShippingType>Flat</ShippingType>${wert(d, 'SellerExcludeShipToLocationsPreference') === 'true' ? '' : alle(d, 'ExcludeShipToLocation').map(o => `<ExcludeShipToLocation>${o}</ExcludeShipToLocation>`).join('')}${inland.map((z, i) => `<ShippingServiceOptions>${kopf(z)}${!i && z.kosten === 0 ? '<FreeShipping>true</FreeShipping>' : ''}</ShippingServiceOptions>`).join('')}${alle(d, 'InternationalShippingServiceOption').map(versandArtVon).map(z => `<InternationalShippingServiceOption>${kopf(z)}${z.orte.map(o => `<ShipToLocation>${o}</ShipToLocation>`).join('')}</InternationalShippingServiceOption>`).join('')}</ShippingDetails>`;
+}
 function angebotVarianten(item) {
   const v = teil(item, 'Variations');
   return { namen: nameWerte(teil(v, 'VariationSpecificsSet')), liste: alle(v, 'Variation').map(t => ({ werte: nameWerte(teil(t, 'VariationSpecifics')).map(m => ({ name: m.name, wert: m.werte[0] })),
@@ -1150,7 +1185,7 @@ async function angebotLaden(token, itemId) {
   const item = await holeAngebot(token, itemId), v = angebotVarianten(item), ohne = item.replace(/<Variations>[\s\S]*<\/Variations>/, '');
   return { titel: entx(wert(ohne, 'Title')), beschreibung: entx(teil(ohne, 'Description')), preis: Number(wert(ohne, 'StartPrice') || 0), menge: verfuegbar(ohne),
     merkmale: nameWerte(teil(ohne, 'ItemSpecifics')), bilder: alle(teil(ohne, 'PictureDetails'), 'PictureURL').map(entx),
-    paket: paketVon(ohne), varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
+    paket: paketVon(ohne), versand: versandVon(ohne), varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
 }
 // Schickt nur die geänderten Teile. b: titel, beschreibung, preis, menge, bilder, merkmale, varianten { geaendert, neu, weg }
 async function angebotAendern(token, itemId, b) {
@@ -1160,6 +1195,7 @@ async function angebotAendern(token, itemId, b) {
     const p = b.paket || {}, gut = (w, max) => Number.isInteger(w) && w > 0 && w <= max;
     if (![p.l, p.b, p.h].every(w => gut(w, 120)) || !gut(p.g, 31500)) throw new Error('Bitte Länge, Breite, Höhe (cm) und Gewicht (g) als ganze Zahlen angeben');
   }
+  if (b.versand !== undefined && !(typeof b.versand === 'number' && b.versand >= 0 && b.versand <= 200)) throw new Error('Bitte Versandkosten zwischen 0 und 200 € angeben');
   let t = '';
   if (b.titel !== undefined) { const s = String(b.titel).trim(); if (s.length < 5 || s.length > 80) throw new Error('Der Titel braucht 5 bis 80 Zeichen'); t += `<Title>${x(s)}</Title>`; }
   if (b.beschreibung !== undefined) { if (!String(b.beschreibung).trim()) throw new Error('Die Beschreibung ist leer'); t += `<Description>${x(b.beschreibung)}</Description>`; }
@@ -1195,10 +1231,17 @@ async function angebotAendern(token, itemId, b) {
     }
     t += `<Variations>${set}${teile}</Variations>`;
   }
-  if (!t && !b.paket) throw new Error('Keine Änderung');
-  t += paketXml({ ...paketVon(item), ...(b.paket ? { l: b.paket.l, b: b.paket.b, h: b.paket.h, g: b.paket.g } : {}) });
+  if (!t && !b.paket && b.versand === undefined) throw new Error('Keine Änderung');
+  t += paketXml({ ...paketVon(item), ...(b.paket ? { l: b.paket.l, b: b.paket.b, h: b.paket.h, g: b.paket.g } : {}) }) + versandXml(item, b.versand === undefined ? undefined : Math.round(b.versand * 100) / 100);
   const xml = await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${itemId}</ItemID>${t}</Item>`);
-  return { ok: true, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
+  // Nachsehen, ob eBay Größe und Versandpreis wirklich übernommen hat (Fehler dabei stören das Speichern nicht)
+  const offen = [];
+  if (b.paket || b.versand !== undefined) try {
+    const jetzt = await holeAngebot(token, itemId), p = paketVon(jetzt), v = versandVon(jetzt).kosten;
+    if (b.paket && ['l', 'b', 'h', 'g'].some(k => p[k] !== b.paket[k])) offen.push('Größe & Gewicht');
+    if (b.versand !== undefined && (v === null || Math.abs(v - b.versand) > 0.004)) offen.push('Versandpreis für Käufer');
+  } catch (e) {}
+  return { ok: true, offen, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
 }
 
 // Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),
@@ -1222,7 +1265,7 @@ async function preisAendern(token, b) {
   for (let i = 0; i < mitSku.length; i += 4)
     await trading(token, 'ReviseInventoryStatus', mitSku.slice(i, i + 4).map(v => `<InventoryStatus><ItemID>${x(itemId)}</ItemID><SKU>${x(v.sku)}</SKU>${geld(v.preis)}</InventoryStatus>`).join(''));
   if (ohneSku.length)
-    await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations>${paketXml(paketVon(await holeAngebot(token, itemId)))}</Item>`);
+    await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID><Variations>${ohneSku.map(v => `<Variation>${geld(v.preis)}<Quantity>${v.menge}</Quantity><VariationSpecifics>${v.werte.map(w => `<NameValueList><Name>${x(w.name)}</Name><Value>${x(w.wert)}</Value></NameValueList>`).join('')}</VariationSpecifics></Variation>`).join('')}</Variations>${behalten(await holeAngebot(token, itemId))}</Item>`);
   return { ok: true, geaendert: liste.length };
 }
 
