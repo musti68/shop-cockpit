@@ -128,8 +128,42 @@ function einkaufBearbeiten(eid) {
 function einkaufDa(eid) {
   const e = einkaufSpeicher()[eid]; if (!e) return;
   einkaufSpeichern([{ ...e, status: 'da', daAm: new Date().toISOString() }]); zeichnen(); toast('✓ Als angekommen markiert');
-  const a = e.sku && S.daten.artikel.find(x => x.sku === e.sku);
-  if (a) bestandAendern(a.id, e.menge);
+  if (S.daten.artikel.length) einkaufInBestand(eid);
+}
+// Passenden eBay-Artikel vorschlagen: zugeordnet, sonst die meisten gemeinsamen Wörter im Titel (mindestens zwei)
+function einkaufArtikel(e) {
+  const fest = e.sku && S.daten.artikel.find(a => a.sku === e.sku); if (fest) return fest;
+  const worte = t => new Set(String(t || '').toLowerCase().split(/[^a-z0-9äöüß]+/).filter(w => w.length > 2)), w = worte(e.artikel);
+  const l = S.daten.artikel.map(a => ({ a, n: [...worte(a.titel)].filter(x => w.has(x)).length })).sort((x, y) => y.n - x.n);
+  return l[0]?.n >= 2 && l[0].n > (l[1]?.n || 0) ? l[0].a : null;
+}
+function einkaufInBestand(eid) {
+  const e = einkaufSpeicher()[eid], vor = einkaufArtikel(e);
+  dialog(`<h3>📦 Ware ist da – in den Bestand?</h3><p class="hinweis" style="margin-top:0">${esc(e.artikel || 'Einkauf')}</p>
+    <label>Welcher Artikel bei eBay?</label><select name="aid" id="eb-artikel"><option value="">– bitte wählen –</option>${S.daten.artikel.map(a => `<option value="${esc(a.id)}"${a === vor ? ' selected' : ''}>${esc(a.titel)}</option>`).join('')}</select>
+    ${vor && !e.sku ? '<p class="hinweis" style="margin:4px 0 0">Vorschlag nach dem Namen – bitte kurz prüfen.</p>' : ''}
+    <div id="eb-menge"><label>Wie viele kommen dazu?</label><input name="dazu" id="eb-dazu" type="number" min="1" step="1" inputmode="numeric" value="${e.menge || ''}" placeholder="z. B. 50"></div>
+    <div class="eb-rechnung" id="eb-rechnung"></div>
+    <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Nicht jetzt</button><button class="btn gruen" value="ja" id="eb-ja">Bei eBay erhöhen</button></div>`,
+  async f => {
+    const a = S.daten.artikel.find(x => x.id === f.aid), n = parseInt(f.dazu, 10); if (!a) return;
+    if (a.sku !== e.sku) einkaufSpeichern([{ ...einkaufSpeicher()[eid], sku: a.sku }]); // Zuordnung merken
+    if (a.varianten?.length) return setTimeout(() => variantenBestandAendern(a), 60);
+    if (!(n > 0)) return;
+    const menge = a.bestand + n;
+    try {
+      toast('Ändere Bestand bei eBay …');
+      if (live()) await api('/api/bestand', { itemId: a.id, menge });
+      a.bestand = menge; speichern(); pruefeBestand(); if (tab === 'bestand' || tab === 'einkaeufe') zeichnen();
+      toast(`✓ Bestand bei eBay jetzt ${menge} Stück`);
+    } catch (x) { toast('Nicht geändert: ' + x.message); }
+  });
+  const el = i => document.getElementById(i), zeig = () => {
+    const a = S.daten.artikel.find(x => x.id === el('eb-artikel').value), n = parseInt(el('eb-dazu').value, 10), v = !!a?.varianten?.length;
+    el('eb-menge').classList.toggle('hidden', v); el('eb-ja').disabled = !a || (!v && !(n > 0)); el('eb-ja').textContent = v ? 'Weiter zu den Varianten' : 'Bei eBay erhöhen';
+    el('eb-rechnung').innerHTML = !a ? '' : v ? `Hat ${a.varianten.length} Varianten – im nächsten Schritt trägst du die Stückzahlen ein.` : n > 0 ? `Bestand: ${a.bestand} + ${n} = <b>${a.bestand + n} Stück</b>` : '';
+  };
+  el('eb-artikel').onchange = zeig; el('eb-dazu').oninput = zeig; zeig();
 }
 
 // ---------- Ganze Liste einfügen ----------

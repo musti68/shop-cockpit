@@ -1184,3 +1184,6 @@ html.dunkel .mf-leiste{background:#262a3f}
 .paketweg b{display:block;font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;font-weight:600;color:var(--grau)}.paketweg .war b{color:inherit}.paketweg span{display:block;font-size:12px;color:var(--grau)}
 @media(max-width:350px){.paketweg b{font-size:9px;letter-spacing:-.02em}.paketweg span{font-size:11px}}
 .paketweg .spaet b,.paketweg .spaet span{color:var(--rot)}
+.vp-zahl{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1;color:var(--gruen)}.vp-karte.knapp .vp-zahl{color:var(--rot)}
+.vp-zu{margin-top:14px}.vp-zu summary{font-weight:600;cursor:pointer;padding:6px 0}
+.eb-rechnung{margin-top:12px;padding:12px 14px;border-radius:14px;font-size:16px;background:color-mix(in srgb,var(--gruen) 12%,transparent)}.eb-rechnung:empty{display:none}

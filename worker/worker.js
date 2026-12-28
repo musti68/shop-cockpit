@@ -280,6 +280,24 @@ export default {
         return json({ ok: true, einkaeufe: l });
       }
 
+      // Verpackung (Kartons, Taschen): ein Stand für alle Geräte, der neueste gewinnt
+      if (url.pathname === '/api/verpackung') {
+        const alt = await env.SPEICHER.get('verpackung', 'json');
+        if (req.method !== 'POST') return json({ verpackung: alt });
+        const neu = verpackungGeprueft((await req.json()).verpackung);
+        if (!neu) return json({ fehler: 'Ungültige Angaben' }, 400);
+        if (alt?.t >= neu.t) return json({ ok: true, verpackung: alt });
+        await env.SPEICHER.put('verpackung', JSON.stringify(neu));
+        return json({ ok: true, verpackung: neu });
+      }
+      // Beendete Angebote der letzten 90 Tage (nur lesen) und Wiedereinstellen (erst nach Bestätigung in der App)
+      if (url.pathname === '/api/beendet') return json({ liste: await holeBeendete(await zugang(env)) });
+      if (url.pathname === '/api/wieder-einstellen' && req.method === 'POST') {
+        const b = await req.json(), einfach = b.menge != null || b.preis != null, menge = Math.floor(Number(b.menge)), preis = Number(b.preis);
+        if (!/^\d+$/.test(String(b.itemId || '')) || (einfach && !(menge >= 1 && menge <= 9999 && preis >= 1 && preis <= 100000))) return json({ fehler: 'Ungültige Angaben' }, 400);
+        return json(await wiederEinstellen(await zugang(env), String(b.itemId), einfach ? { menge, preis } : null));
+      }
+
       if (url.pathname === '/api/verbessern' && req.method === 'POST') return json({ text: await kiVerbessern(env, await req.json()) });
       if (url.pathname === '/api/entwurf' && req.method === 'POST') return json({ text: await kiEntwurf(env, await req.json()) });
 
@@ -758,7 +776,7 @@ async function waechterLauf(env, artikel) {
     // Tag zuerst merken: geht etwas schief, wird morgen wieder geprüft und nicht alle 2 Minuten
     st.tag = j.tag; await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     const meldungen = [];
-    for (const f of [() => urlaubMelden(auto, st, j.tag), () => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st)])
+    for (const f of [() => urlaubMelden(auto, st, j.tag), () => saisonPruefen(auto, st, j.tag), () => statusPruefen(env, st), () => verpackungPruefen(env, st)])
       try { const m = await f(); if (m) meldungen.push(m); } catch (e) { fehler.push(String(e.message || e).slice(0, 80)); }
     await env.SPEICHER.put('waechter:stand', JSON.stringify(st));
     for (const m of meldungen) await anAlleSenden(env, m);
@@ -768,6 +786,23 @@ async function waechterLauf(env, artikel) {
     if (m) await anAlleSenden(env, m);
   }
   if (fehler.length) throw new Error(fehler.join(' · '));
+}
+
+// ---------- Verpackung: gleiche Rechnung wie in der App (web/lager.js), 1× am Tag ----------
+function verpackungGeprueft(d) {
+  if (!d || !(d.t > 0) || !Array.isArray(d.arten)) return null;
+  const k = s => String(s || '').slice(0, 80), zahl = n => Math.min(1e6, Math.max(0, Math.floor(Number(n)) || 0));
+  return { t: Number(d.t), std: k(d.std), zu: Object.fromEntries(Object.entries(d.zu || {}).slice(0, 3000).map(([s, a]) => [k(s), k(a)])),
+    arten: d.arten.filter(a => a && a.id && a.name && !isNaN(Date.parse(a.ab))).slice(0, 30).map(a => ({ id: k(a.id), name: k(a.name), menge: zahl(a.menge), warn: zahl(a.warn), ab: a.ab })) };
+}
+async function verpackungPruefen(env, st) {
+  const d = await env.SPEICHER.get('verpackung', 'json'); if (!d?.arten?.length) return null;
+  const ab = Math.max(Date.now() - 120 * 864e5, Math.min(...d.arten.map(a => Date.parse(a.ab)))), b = new Map();
+  for (const v of await holeVerkaeufe(await zugang(env), new Date(ab))) { const s = v.bestellnr || v.id, x = b.get(s); if (!x) b.set(s, { datum: v.datum, art: d.zu[v.sku] }); else if (!x.art) x.art = d.zu[v.sku]; }
+  const knapp = d.arten.map(a => ({ ...a, rest: Math.max(0, a.menge - [...b.values()].filter(x => (x.art || d.std) === a.id && Date.parse(x.datum) > Date.parse(a.ab)).length) })).filter(a => a.rest <= a.warn);
+  const alt = st.verpackung || [], neu = knapp.filter(a => !alt.includes(a.id));
+  st.verpackung = knapp.map(a => a.id); // einmal melden, erst nach dem Nachfüllen wieder
+  return neu.length ? { titel: '📦 Verpackung geht zu Ende', text: neu.map(a => `${a.name}: noch ${a.rest} Stück`).join('\n'), tag: 'verpackung', ziel: '/#verpackung' } : null;
 }
 
 const geld = n => n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
@@ -1079,6 +1114,28 @@ function artikelAus(it) {
     bild: entx(wert(teil(kopf, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
     ...(varianten.length ? { varianten } : {}),
   };
+}
+
+// Beendete Festpreis-Angebote der letzten 90 Tage, neueste zuerst; schon wieder eingestellte fallen weg
+async function holeBeendete(token) {
+  const liste = [], jetzt = Date.now();
+  for (let seite = 1; seite <= 5; seite++) {
+    const xml = await trading(token, 'GetSellerList', `<EndTimeFrom>${new Date(jetzt - 89 * 864e5).toISOString()}</EndTimeFrom><EndTimeTo>${new Date(jetzt).toISOString()}</EndTimeTo><GranularityLevel>Fine</GranularityLevel><IncludeVariations>true</IncludeVariations><Pagination><EntriesPerPage>100</EntriesPerPage><PageNumber>${seite}</PageNumber></Pagination>`);
+    for (const it of alle(teil(xml, 'ItemArray'), 'Item')) {
+      const kopf = it.replace(/<Variations>[\s\S]*<\/Variations>/, ''), ende = wert(teil(kopf, 'ListingDetails'), 'EndTime'), status = wert(teil(kopf, 'SellingStatus'), 'ListingStatus'), a = artikelAus(it);
+      if (!a.id || !ende || Date.parse(ende) > jetzt || status === 'Active' || !/^(FixedPriceItem|StoresFixedPrice)$/.test(wert(kopf, 'ListingType')) || Number(wert(kopf, 'RelistedItemID')) > 0) continue;
+      liste.push({ id: a.id, titel: a.titel, bild: a.bild, preis: a.preis, rest: a.bestand, verkauft: Number(wert(teil(kopf, 'SellingStatus'), 'QuantitySold') || 0), ende, varianten: a.varianten?.length || undefined });
+    }
+    if (wert(xml, 'HasMoreItems') !== 'true') break;
+  }
+  return liste.sort((a, b) => b.ende.localeCompare(a.ende));
+}
+// UUID aus der Artikelnummer: dieselbe Anfrage (Doppeltipp, Wiederholung) legt bei eBay kein zweites Angebot an
+async function wiederEinstellen(token, itemId, neu) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('wieder:' + itemId))), uuid = [...h].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const xml = await trading(token, 'RelistFixedPriceItem', `<Item><ItemID>${x(itemId)}</ItemID>${neu ? `<Quantity>${neu.menge}</Quantity><StartPrice currencyID="EUR">${neu.preis.toFixed(2)}</StartPrice>` : ''}<UUID>${uuid}</UUID></Item>`);
+  const g = xml.match(/<Name>ListingFee<\/Name>\s*<Fee[^>]*>([\d.]+)/);
+  return { ok: true, itemId: wert(xml, 'ItemID'), gebuehr: g ? Number(g[1]) || 0 : 0 };
 }
 
 // Preise eines Angebots (bei Varianten: jede Variante mit Preis, Bestand und Merkmalen)

@@ -638,7 +638,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, urlaub: urlaubSeite, einkaeufe: einkaeufeSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, urlaub: urlaubSeite, einkaeufe: einkaeufeSeite, verpackung: verpackungSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -727,6 +727,7 @@ document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (typeo
 const MEHR = [
   ['verkaeufe', 'Verkäufe', 'Alle Bestellungen der letzten 30 Tage', '#ff9500', '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>'],
   ['einkaeufe', 'Einkäufe', 'Alibaba & Co.: was unterwegs ist, mit Sendungsverfolgung', '#ff6a00', '<path d="M3 5h2.5l2 11h10l2-8H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="16" cy="19.5" r="1.3"/>'],
+  ['verpackung', 'Verpackung', 'Wie viele Kartons und Taschen noch da sind', '#a2743b', '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
   ['markt', 'Gut verkauft', 'Was bei eBay in den letzten 30 Tagen gut lief – Ideen für neue Artikel', '#34c759', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
@@ -1279,7 +1280,7 @@ function sortKopf(feld, name, cls = '') {
 
 // Filter über die Kacheln: alle | wenig (wenig Bestand) | schwach (kaum angeschaut)
 // Bestand: Startseite zeigt nur Kacheln, jede öffnet ihre eigene Seite („Blatt“). offenesDetail = 'b:…' ist ein Blatt, sonst die Artikel-Nr. in „Bearbeiten“.
-const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe', 'b:rabatt': 'Rabatte', 'b:mehrere': 'Mehrere ändern' };
+const BLATT = { 'b:alle': 'Artikel im Verkauf', 'b:lager': 'Stück auf Lager', 'b:wenig': 'Wenig Bestand', 'b:wert': 'Warenwert', 'b:schwach': 'Kaum angeschaut', 'b:einkauf': 'Einkäufe', 'b:beendet': 'Beendete Angebote', 'b:verpackung': 'Verpackung', 'b:rabatt': 'Rabatte', 'b:mehrere': 'Mehrere ändern' };
 const bearbeitenOffen = () => tab === 'bestand' && !!offenesDetail && !BLATT[offenesDetail];
 let bearbVon = null, sortVorher = null; // Blatt, aus dem „Bearbeiten“ geöffnet wurde · Sortierung vor „Kaum angeschaut“
 function blattVorbereiten(b) {
@@ -1385,7 +1386,7 @@ function lagerUebersicht(art) {
 // Startseite „Bestand“: nur die Kacheln
 function bestandStart() {
   const alleArtikel = bestandSortiert();
-  einkaufAuffrischen();
+  einkaufAuffrischen(); beendetLaden(); vpLaden();
   $inhalt.innerHTML = `
     <div class="zeile" style="justify-content:space-between"><h2>Bestand</h2>${!live() ? '<button class="btn klein" id="neu-artikel">+ Artikel</button>' : ''}</div>
     <div class="kacheln">
@@ -1395,6 +1396,8 @@ function bestandStart() {
       <button class="kachel" data-blatt="b:wert"><div class="lbl">Warenwert (Einkauf)</div><div class="wert">${euro(alleArtikel.reduce((s, a) => s + (ekVon(a.sku) || 0) * a.bestand, 0))}</div><div class="lbl">${alleArtikel.filter(a => ekVon(a.sku) === null).length ? 'EK fehlt bei ' + alleArtikel.filter(a => ekVon(a.sku) === null).length : 'alle EK eingetragen'}</div></button>
       ${alleArtikel.some(a => typeof a.aufrufe === 'number') ? `<button class="kachel ${alleArtikel.filter(schwach).length ? 'warn' : ''}" data-blatt="b:schwach"><div class="lbl">Kaum angeschaut</div><div class="wert">${alleArtikel.filter(schwach).length}</div><div class="lbl">unter 10 Aufrufe / 30 Tage</div></button>` : ''}
       ${einkaufKachel()}
+      ${beendetKachel()}
+      ${verpackungKachel()}
     </div>
     ${artikelAbrufInfo()}
     ${live() && S.daten.aufrufeFehler === 'zugriff' ? '<div class="karte"><b>👁 Aufrufe anzeigen</b><p class="hinweis">Damit die App die Aufrufe deiner Angebote sehen darf, verbinde eBay einmal neu und stimme zu.</p><button class="btn" id="b-neu-verbinden">eBay neu verbinden</button></div>' : ''}
@@ -1411,6 +1414,8 @@ function bestand() {
   rabattDemo();
   if (!offenesDetail) return bestandStart();
   if (offenesDetail === 'b:einkauf') return einkaeufeSeite();
+  if (offenesDetail === 'b:beendet') return beendetSeite();
+  if (offenesDetail === 'b:verpackung') return verpackungSeite();
   if (offenesDetail === 'b:rabatt') return rabattSeite();
   if (offenesDetail === 'b:mehrere') return mehrfachSeite();
   if (offenesDetail === 'b:lager' || offenesDetail === 'b:wert') return lagerUebersicht(offenesDetail === 'b:wert' ? 'wert' : 'stueck');
@@ -3161,7 +3166,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison', 'urlaub'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison', 'urlaub', 'verpackung'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
   else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }
