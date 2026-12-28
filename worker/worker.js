@@ -310,7 +310,7 @@ export default {
         const kritisch = erhalten.liste.filter(f => f.typ !== 'Positive');
         const pr = await Promise.all(kritisch.map(f => env.SPEICHER.get('fbpruef:' + f.id, 'json')));
         kritisch.forEach((f, i) => { if (pr[i]) f.pruefung = pr[i]; });
-        if (Array.isArray(offen)) offen.forEach(t => { t.vonKaeufer = bewertungZumKauf(t, erhalten.liste); });
+        if (Array.isArray(offen)) offen.forEach(t => { const f = bewertungZumKauf(t, erhalten.liste); t.vonKaeufer = f ? f.typ : null; t.zurueckAb = zurueckAb(f); });
         const am = await env.SPEICHER.get('automatik', 'json') || {}, ks = await env.SPEICHER.get('kaeuferbew:status', 'json') || {};
         const kaeuferAuto = { an: !!am.kaeuferBewerten, lauf: ks.lauf || null, laufFehler: ks.laufFehler || null, bewertet: ks.bewertet || [], fehler: ks.fehler || [] };
         return json({ kaeuferAuto, ...erhalten, offen: Array.isArray(offen) ? offen : [], offenFehler: offen.fehler || null });
@@ -3015,14 +3015,17 @@ async function kaeuferPositivBewerten(token, t, text) {
   }
   return { ok: false, fehler };
 }
-// Welche Bewertung hat der Käufer zu genau diesem Kauf abgegeben? (Positive / Neutral / Negative / null)
+// Welche Bewertung hat der Käufer zu genau diesem Kauf abgegeben? (Eintrag mit typ und zeit, sonst null)
 function bewertungZumKauf(t, erhalten) {
   const genau = erhalten.find(f => (t.bestellposten && f.bestellposten === t.bestellposten) || (t.transaktion && t.transaktion !== '0' && f.transaktion === t.transaktion && f.itemId === t.itemId));
   // Nur wenn eBay zur Bewertung keine Kaufnummer liefert: über Käufer + Artikel
   const f = genau || erhalten.find(f => !f.bestellposten && !(f.transaktion && f.transaktion !== '0') && f.itemId === t.itemId && String(f.von).toLowerCase() === String(t.kaeufer).toLowerCase());
-  return f ? f.typ : null;
+  return f || null;
 }
-// Automatik (Schalter in der App): Käufer, die uns positiv bewertet haben, ebenfalls positiv bewerten – höchstens 1× pro Stunde
+// Zurück bewertet wird erst 7 Tage nach der positiven Bewertung. Ändert der Käufer sie bis dahin, zählt der neue Stand.
+const BEWERTEN_NACH = 7 * 864e5;
+const zurueckAb = f => f?.typ === 'Positive' && !isNaN(Date.parse(f.zeit)) ? Date.parse(f.zeit) + BEWERTEN_NACH : null;
+// Automatik (Schalter in der App): Käufer, die uns positiv bewertet haben, ebenfalls positiv bewerten – höchstens 1× pro Stunde geprüft
 async function kaeuferBewertenLauf(env) {
   const auto = await env.SPEICHER.get('automatik', 'json') || {};
   if (!auto.kaeuferBewerten) return 0;
@@ -3036,7 +3039,7 @@ async function kaeuferBewertenLauf(env) {
     const token = await zugang(env);
     const [{ liste }, offen] = await Promise.all([holeBewertungen(token), holeOffeneBewertungen(token)]);
     const schl = t => t.bestellposten || t.itemId + '-' + t.transaktion;
-    const dran = offen.filter(t => bewertungZumKauf(t, liste) === 'Positive' && (versuche[schl(t)]?.n || 0) < 3).slice(0, 10);
+    const dran = offen.filter(t => { const ab = zurueckAb(bewertungZumKauf(t, liste)); return ab !== null && ab <= Date.now() && (versuche[schl(t)]?.n || 0) < 3; }).slice(0, 10);
     let folge = 0;
     for (const t of dran) {
       const { ok, fehler } = await kaeuferPositivBewerten(token, t, auto.kaeuferText || 'Schnelle Zahlung, gerne wieder. Vielen Dank!');

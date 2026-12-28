@@ -2816,7 +2816,7 @@ function fbDemo() {
   return { punkte: 248, prozent: 98.9, monat: { pos: 14, neu: 1, neg: 0 }, jahr: { pos: 176, neu: 3, neg: 2 },
     sterne: { ItemAsDescribed: { wert: 4.9, anzahl: 160 }, Communication: { wert: 5, anzahl: 158 }, ShippingTime: { wert: 4.8, anzahl: 161 }, ShippingAndHandlingCharges: { wert: 4.9, anzahl: 150 } },
     liste: texte.map(([typ, text], i) => { const x = v[i % v.length]; return { id: 'fb' + i, von: x.kaeufer, punkteVon: 12 + i * 7, text, zeit: t(i * 2 + 1), typ, typDe: { Positive: 'positiv', Neutral: 'neutral', Negative: 'negativ' }[typ], itemId: x.artikelNr || x.sku, titel: x.titel, preis: x.preis, antwort: i === 4 ? null : null }; }),
-    offen: v.slice(0, 4).map(x => ({ itemId: x.artikelNr || x.sku, titel: x.titel, kaeufer: x.kaeufer, transaktion: '1', vonKaeufer: ['Positive', null, 'Neutral', 'Positive'][v.indexOf(x)] })),
+    offen: v.slice(0, 4).map(x => ({ itemId: x.artikelNr || x.sku, titel: x.titel, kaeufer: x.kaeufer, transaktion: '1', vonKaeufer: ['Positive', null, 'Neutral', 'Positive'][v.indexOf(x)], zurueckAb: [Date.now() + 2 * 864e5, null, null, Date.now() + 5 * 864e5][v.indexOf(x)] })),
     kaeuferAuto: { an: false, lauf: null, bewertet: v.slice(4, 6).map((x, i) => ({ kaeufer: x.kaeufer, titel: x.titel, zeit: t(i + 1) })), fehler: [] } };
 }
 async function fbLaden(neu) {
@@ -2957,15 +2957,15 @@ function fbAntworten(f) {
 function fbAbgebenSeite() {
   const box = document.getElementById('bew-bereich'); if (!box || !fbBereit(box)) return;
   // Käufer, die dich positiv bewertet haben, zuerst
-  const l = [...(fbDaten.offen || [])].sort((a, b) => (b.vonKaeufer === 'Positive') - (a.vonKaeufer === 'Positive')), ka = fbDaten.kaeuferAuto || {}, positiv = l.filter(t => t.vonKaeufer === 'Positive').length;
-  const vonK = t => t.vonKaeufer === 'Positive' ? '<br><small class="gruen-text">⭐ hat dich positiv bewertet</small>' : t.vonKaeufer ? `<br><small class="gelb-text">hat dich ${t.vonKaeufer === 'Negative' ? 'negativ' : 'neutral'} bewertet</small>` : '';
+  const l = [...(fbDaten.offen || [])].sort((a, b) => (b.vonKaeufer === 'Positive') - (a.vonKaeufer === 'Positive') || (a.zurueckAb || 0) - (b.zurueckAb || 0)), ka = fbDaten.kaeuferAuto || {}, positiv = l.filter(t => t.vonKaeufer === 'Positive').length;
+  const vonK = t => t.vonKaeufer === 'Positive' ? '<br><small class="gruen-text">⭐ hat dich positiv bewertet</small>' + (ka.an && t.zurueckAb ? `<br><small class="hinweis">🕐 ${t.zurueckAb <= Date.now() ? 'wird gleich automatisch bewertet' : 'wird am ' + datum(new Date(t.zurueckAb).toISOString()) + ' automatisch bewertet'}</small>` : '') : t.vonKaeufer ? `<br><small class="gelb-text">hat dich ${t.vonKaeufer === 'Negative' ? 'negativ' : 'neutral'} bewertet</small>` : '';
   const kurz = dreiKurz('abgeben', l, 'Käufer');
   const text = S.einst.fbText || 'Schnelle Zahlung, gerne wieder. Vielen Dank!';
   box.innerHTML = `
     <div class="karte">
       <label style="display:flex;gap:10px;align-items:center;color:var(--text);margin:0;font-weight:600"><input type="checkbox" id="fb-auto" ${ka.an ? 'checked' : ''} style="width:auto"> Automatisch zurück bewerten</label>
-      <p class="hinweis" style="margin:8px 0 0">Wer dich <b>positiv</b> bewertet, bekommt von dir automatisch auch eine positive Bewertung mit dem Text unten. Wer dich nicht, neutral oder negativ bewertet, wird ausgelassen.</p>
-      ${ka.an ? `<p class="hinweis" style="margin:8px 0 0">${ka.lauf ? 'Zuletzt geprüft: ' + zeit(ka.lauf) : 'Prüft gleich zum ersten Mal'}${positiv ? ` · ${positiv} ${positiv === 1 ? 'wird' : 'werden'} als Nächstes bewertet` : ''}</p>` : ''}
+      <p class="hinweis" style="margin:8px 0 0">Wer dich <b>positiv</b> bewertet, bekommt von dir <b>7 Tage später</b> automatisch auch eine positive Bewertung mit dem Text unten. Ändert er seine Bewertung bis dahin, zählt die neue. Wer dich nicht, neutral oder negativ bewertet, wird ausgelassen.</p>
+      ${ka.an ? `<p class="hinweis" style="margin:8px 0 0">${ka.lauf ? 'Zuletzt geprüft: ' + zeit(ka.lauf) : 'Prüft gleich zum ersten Mal'}${positiv ? ` · ${positiv} ${positiv === 1 ? 'wartet' : 'warten'} auf deine Bewertung` : ''}</p>` : ''}
       ${ka.an && ka.laufFehler ? `<p class="rot-text" style="margin:8px 0 0">Letzte Prüfung fehlgeschlagen: ${esc(ka.laufFehler)}</p>` : ''}</div>
     <div class="karte"><p class="hinweis" style="margin-top:0">Diese Käufer hast du noch nicht bewertet. Als Verkäufer kannst du Käufer nur <b>positiv</b> bewerten. Viele Käufer bewerten zurück, wenn sie selbst eine Bewertung bekommen.</p>
       <label for="fb-text">Bewertungstext (max. 80 Zeichen)</label><input id="fb-text" maxlength="80" value="${esc(text)}">
@@ -2981,7 +2981,7 @@ function fbAbgebenSeite() {
   const tf = document.getElementById('fb-text'); tf.onchange = () => { S.einst.fbText = tf.value.trim(); speichern(); if (live() && ka.an) api('/api/automatik', { kaeuferText: tf.value.trim() }).catch(e => toast('Text nicht gespeichert: ' + e.message)); };
   document.getElementById('fb-auto').onchange = async ev => {
     const f = ev.target, an = f.checked;
-    if (an && !confirm(`Ab jetzt wird jeder Käufer, der dich positiv bewertet, automatisch positiv bewertet${positiv ? ` – auch die ${positiv}, die dich schon bewertet haben` : ''}. Abgegebene Bewertungen kann man bei eBay nicht einfach zurücknehmen. Einverstanden?`)) { f.checked = false; return; }
+    if (an && !confirm(`Ab jetzt wird jeder Käufer, der dich positiv bewertet, 7 Tage später automatisch positiv bewertet${positiv ? ` – auch die ${positiv}, die dich schon bewertet haben` : ''}. Abgegebene Bewertungen kann man bei eBay nicht einfach zurücknehmen. Einverstanden?`)) { f.checked = false; return; }
     try { if (live()) await api('/api/automatik', { kaeuferBewerten: an, kaeuferText: tf.value.trim() }); fbDaten.kaeuferAuto = { ...ka, an }; toast(an ? 'Automatisch bewerten ist an' : 'Automatisch bewerten ist aus'); }
     catch (e) { toast('Speichern fehlgeschlagen: ' + e.message); }
     fbAbgebenSeite();
