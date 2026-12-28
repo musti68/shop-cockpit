@@ -44,7 +44,7 @@ const zrName = zr => zr === 'jahr' ? 'Jahr ' + heute().getFullYear() : new Date(
 function steuerSeite() {
   if (!steuerZeitraum) { const d = heute(); d.setDate(0); steuerZeitraum = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; if (d.getFullYear() !== heute().getFullYear()) steuerZeitraum = 'jahr'; }
   if (live() && !jahrDaten) {
-    $inhalt.innerHTML = mehrKopf('Steuer-Export') + `<div class="karte"><span class="hinweis">${steuerVersucht ? 'Verkäufe konnten nicht geladen werden.' : 'Lade Verkäufe seit 1. Januar …'}</span></div>`; mehrKopfVerbinden();
+    $inhalt.innerHTML = mehrKopf('Steuer-Export') + (steuerVersucht ? '<div class="karte"><span class="hinweis">Verkäufe konnten nicht geladen werden.</span></div>' : geruest('Lade Verkäufe seit 1. Januar …')); mehrKopfVerbinden();
     if (!steuerVersucht) { steuerVersucht = true; jahrLaden().then(() => { if (tab === 'steuer') zeichnen(); }); }
     return;
   }

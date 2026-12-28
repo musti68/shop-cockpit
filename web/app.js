@@ -574,7 +574,8 @@ function ansichtAnimieren() {
   const tiefe = ansichtTiefe();
   const ansicht = { tab, schluessel: ansichtSchluessel(), tiefe };
   const alt = letzteAnsicht; letzteAnsicht = ansicht;
-  if (!alt || alt.schluessel === ansicht.schluessel) return;
+  if (!alt) return erstesZaehlen();
+  if (alt.schluessel === ansicht.schluessel) return;
   if (ohneAnimation) { if (tiefe < alt.tiefe) window.scrollTo(0, scrollMerk[ansicht.schluessel] || 0); $inhalt.classList.remove('anim-tab', 'anim-vor', 'anim-zurueck'); return; }
   const art = alt.tab !== tab ? 'anim-tab' : tiefe > alt.tiefe ? 'anim-vor' : 'anim-zurueck';
   // Zurück: an die gemerkte Stelle springen, sonst nach oben
@@ -600,10 +601,16 @@ function staffeln() {
 }
 const wenigBewegung = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Zahlen in Kacheln kurz hochzählen lassen (z. B. „1.234,50 €“)
+// Beim Öffnen der App: erst zählen, wenn die Begrüßung weg ist
+function erstesZaehlen() {
+  const g = document.getElementById('begruessung'); if (!g) return zahlenHochzaehlen();
+  const w = new MutationObserver(() => { if (!g.isConnected) { w.disconnect(); if (tab === 'uebersicht' && !offenesDetail) zahlenHochzaehlen(); } }); w.observe(document.body, { childList: true });
+}
 function zahlenHochzaehlen() {
   if (wenigBewegung()) return;
-  $inhalt.querySelectorAll('.kachel .wert').forEach(el => {
-    if (el.children.length) return;
+  $inhalt.querySelectorAll('.kachel .wert,.umsatz-feld>b,.uf-gewinn').forEach(el => {
+    if (el.classList.contains('uf-gewinn')) el = el.lastChild; // nur die Zahl, nicht das Wort „Gewinn“
+    if (el.children?.length) return;
     const t = el.textContent, m = t.match(/-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:,\d+)?/); if (!m) return;
     const ziel = Number(m[0].replace(/\./g, '').replace(',', '.')); if (!ziel || Math.abs(ziel) < 2) return;
     const nk = (m[0].split(',')[1] || '').length, vor = t.slice(0, m.index), nach = t.slice(m.index + m[0].length);
@@ -645,7 +652,7 @@ function zeichnen() {
   if (MEHR.some(m => m[0] === tab)) {
     $inhalt.insertAdjacentHTML('afterbegin', '<button class="zurueck-mehr" id="zurueck-mehr">‹ Mehr</button>');
     document.getElementById('zurueck-mehr').onclick = () => { tab = 'mehr'; zeichnen(); window.scrollTo(0, 0); };
-  }  verlaufMerken();
+  }  verlaufMerken(); schimmerZahlen();
 }
 
 // ---------- Wie in anderen Apps gewohnt (Jakob's Law) ----------
@@ -1305,7 +1312,7 @@ async function artikelDetails(aid) {
   const proStueck = a.preis - geb - (ek || 0) - verp - etik;
   const marge = a.preis ? Math.round(proStueck / a.preis * 100) : 0;
   const farbe = w => ` style="color:${w < 0 ? 'var(--rot)' : 'var(--gruen)'}"`;
-  dialog(`<div class="ad-kopf">${a.bild ? `<img class="ad-bild" src="${esc(a.bild.replace(/s-l\d+\./, 's-l500.'))}" alt="" onerror="this.src='${esc(a.bild)}'">` : '<div class="ad-bild leer-bild">📦</div>'}
+  dialog(`<div class="ad-kopf gross">${a.bild ? `<img class="ad-bild" src="${esc(a.bild.replace(/s-l\d+\./, 's-l500.'))}" alt="" onerror="this.src='${esc(a.bild)}'">` : '<div class="ad-bild leer-bild">📦</div>'}
       <div><h3 style="margin:0 0 4px">${esc(a.titel)}</h3>
       <p class="hinweis" style="margin:0">${a.sku && a.sku !== a.id ? 'Art.-Nr. ' + esc(a.sku) + ' · ' : ''}${live() ? 'eBay-Nr. ' + esc(a.id) : 'Demo-Artikel'}</p></div></div>
     <div class="ad-werte">
@@ -1336,6 +1343,7 @@ async function artikelDetails(aid) {
       <button type="button" class="btn klein ghost" id="ad-vorlage">📋 Als Vorlage</button>
       ${live() ? `<a class="btn klein ghost" href="https://www.ebay.de/itm/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
       <button class="btn" value="nein" style="margin-left:auto">Schließen</button></div>`);
+  fotoFliegt();
   const zu = () => document.getElementById('dialog').close();
   const knopf = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { zu(); setTimeout(f, 50); }; };
   knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id)); knopf('ad-bearb', () => bearbeitenOeffnen(a.id));
@@ -2818,7 +2826,7 @@ async function fbLaden(neu) {
   if (tab === 'nachrichten' && nachrReiter === 'bewertung' && bewUnter !== 'bitten' && !offeneNachricht) nachrichten();
 }
 function fbBereit(box) {
-  if (!fbDaten || (Date.now() - (fbDaten.zeit || 0) > 30 * 6e4 && !fbLaedt)) { if (!fbDaten) box.innerHTML = '<div class="karte"><span class="hinweis">Lade Bewertungen von eBay …</span></div>'; fbLaden(); if (!fbDaten) return false; }
+  if (!fbDaten || (Date.now() - (fbDaten.zeit || 0) > 30 * 6e4 && !fbLaedt)) { if (!fbDaten) box.innerHTML = geruest('Lade Bewertungen von eBay …'); fbLaden(); if (!fbDaten) return false; }
   if (fbDaten.fehlerText) { box.innerHTML = `<div class="karte"><p class="rot-text">Bewertungen konnten nicht geladen werden: ${esc(fbDaten.fehlerText)}</p><button class="btn ghost klein" id="fb-nochmal">Nochmal</button></div>`; document.getElementById('fb-nochmal').onclick = () => { fbDaten = null; nachrichten(); }; return false; }
   return true;
 }
@@ -3015,7 +3023,7 @@ async function bewertungLaden() {
 }
 function bewertungSeite() {
   const box = document.getElementById('bew-bereich'); if (!box) return;
-  if (!bewDaten || bewDaten.frueher !== bewFrueher) { box.innerHTML = '<div class="karte"><span class="hinweis">Lade …</span></div>'; return bewertungLaden(); }
+  if (!bewDaten || bewDaten.frueher !== bewFrueher) { box.innerHTML = geruest('Lade …'); return bewertungLaden(); }
   const d = bewDaten;
   if (d.fehlerText) { box.innerHTML = `<div class="karte"><p class="rot-text">Konnte nicht geladen werden: ${esc(d.fehlerText)}</p><button class="btn ghost klein" id="bw-neu">Nochmal</button></div>`; document.getElementById('bw-neu').onclick = () => { bewDaten = null; bewertungSeite(); }; return; }
   const dz = t => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });

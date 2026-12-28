@@ -29,7 +29,7 @@ function beendetSeite() {
     ${alle.length > 6 ? `<input id="be-suche" type="search" placeholder="Suchen" value="${esc(beSuche)}" style="margin-bottom:12px">` : ''}
     ${alle.map(e => { const t = beRest(e); return `<div class="karte be-karte" data-betitel="${esc(e.titel.toLowerCase())}">${titelZelle(e.titel, e.bild, `beendet ${datum(e.ende)} · ${euro(e.preis)}${e.verkauft ? ` · ${e.verkauft}× verkauft` : ''}`)}
       <div class="zeile" style="justify-content:space-between;margin-top:10px;gap:8px"><span class="hinweis">${t <= 14 ? `<b class="gelb-text">nur noch ${t <= 1 ? 'heute' : t + ' Tage'} möglich</b>` : e.rest ? `${e.rest} Stück waren übrig` : 'war ausverkauft'}</span><button class="btn klein" data-beneu="${esc(e.id)}">↻ Wieder einstellen</button></div></div>`; }).join('')}
-    ${alle.length || beDaten?.fehler ? '' : `<div class="karte"><div class="leer">${beDaten ? 'Keine beendeten Angebote' : 'Lade von eBay …'}</div></div>`}`;
+    ${alle.length || beDaten?.fehler ? '' : (beDaten ? '<div class="karte"><div class="leer">Keine beendeten Angebote</div></div>' : geruest('Lade von eBay …', 4))}`;
   zurueckVerbinden();
   const n = document.getElementById('be-neu'); if (n) n.onclick = () => { toast('Lade von eBay …'); beendetLaden(true); };
   const filtern = () => $inhalt.querySelectorAll('.be-karte').forEach(k => k.classList.toggle('hidden', !k.dataset.betitel.includes(beSuche.toLowerCase())));

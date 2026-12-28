@@ -113,7 +113,7 @@ function statusKachelInhalt() {
 function statusDetail() {
   const s = statusHolen(), z = n => String(n).replace('.', ',') + '\u00a0%';
   statusLaden();
-  const leer = !s ? (vStatusFehler ? `<p class="rot-text" style="margin:0 0 10px">${esc(vStatusFehler)}</p><button class="btn klein ghost" id="vs-neu">Nochmal versuchen</button>` : 'Lade …') : !STATUS_STUFE[s.stufe] ? 'eBay hat für dein Konto noch keinen Status berechnet.' : '';
+  const leer = !s ? (vStatusFehler ? `<p class="rot-text" style="margin:0 0 10px">${esc(vStatusFehler)}</p><button class="btn klein ghost" id="vs-neu">Nochmal versuchen</button>` : geruest('Lade …', 2)) : !STATUS_STUFE[s.stufe] ? 'eBay hat für dein Konto noch keinen Status berechnet.' : '';
   if (leer) {
     $inhalt.innerHTML = `${zurueckKnopf()}<h2 style="margin-top:12px">Verkäufer-Status</h2><div class="karte">${leer}</div>`;
     const n = document.getElementById('vs-neu'); if (n) n.onclick = () => { vStatusFehler = null; statusLaden(true); statusDetail(); };
@@ -149,7 +149,7 @@ function gutscheinSeite() {
   $inhalt.innerHTML = `${mehrKopf('Gutscheine')}
     ${l.map(g => { const n = Math.max(0, ideenTage(g.bis || Date.now(), Date.now())); return `<div class="gs-schein"><div class="gs-wert">${g.prozent ? g.prozent + ' %' : '🎟️'}</div><div class="gs-text"><b>${esc(g.code)}</b><small>${g.ab ? 'ab ' + gsEuro(g.ab) + ' Einkauf · ' : ''}${g.max ? `höchstens ${gsEuro(g.max)} Rabatt` : ''}</small><small>${g.bald ? 'startet gleich · ' : ''}${g.bis ? `noch ${n} ${n === 1 ? 'Tag' : 'Tage'}` : ''}</small>
       <div class="zeile" style="gap:6px;margin-top:8px">${g.prozent && g.max ? `<button class="btn klein" data-gskopie="${esc(g.code)}">Text kopieren</button>` : ''}<button class="btn klein ghost" data-gsende="${esc(g.id)}">Beenden</button></div></div></div>`; }).join('') || (gsFehler && live() ? `<div class="karte"><p class="rot-text" style="margin:0 0 10px">${esc(gsFehler)}</p><button class="btn klein ghost" id="gs-nochmal">Nochmal versuchen</button></div>`
-      : `<div class="karte"><div class="leer">${live() && !gsListe ? 'Lade …' : 'Gerade läuft kein Gutschein'}</div></div>`)}
+      : (live() && !gsListe ? geruest('Lade …', 2) : '<div class="karte"><div class="leer">Gerade läuft kein Gutschein</div></div>'))}
     <button class="btn" id="gs-neu" style="width:100%;margin-bottom:12px">+ Neuer Gutschein</button>
     <p class="hinweis">„Text kopieren“ gibt dir einen fertigen Satz für den Chat oder den Zettel im Paket. eBay erlaubt Gutscheine nur mit einem eBay-Shop-Abo.</p>`;
   $inhalt.querySelectorAll('[data-gskopie]').forEach(b => b.onclick = async () => {

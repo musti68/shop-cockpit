@@ -41,7 +41,7 @@ function geldDetail() {
   const reihe = (t, u, b) => `<tr><td>${t}<br><small class="hinweis">${u}</small></td><td class="zahl"><b>${euro(b)}</b></td></tr>`;
   $inhalt.innerHTML = `${zurueckKnopf()}<h2 style="margin-top:12px">eBay-Guthaben</h2>
     ${g?.fehler ? `<div class="karte" style="background:rgba(255,159,10,.1)"><b>⚠️ Guthaben konnte nicht geladen werden</b><p class="hinweis" style="margin:4px 0 0">${esc(g.fehler)}</p></div>` : ''}
-    ${!da ? (g?.fehler ? '' : '<div class="karte"><span class="hinweis">Lade Guthaben von eBay …</span></div>') : `
+    ${!da ? (g?.fehler ? '' : geruest('Lade Guthaben von eBay …')) : `
     <div class="karte"><div class="hinweis">Gesamt</div><div class="eg-gross ${g.gesamt < 0 ? 'rot-text' : 'gruen-text'}">${euro(g.gesamt)}</div>
       <table>${reihe('Verfügbar', 'wird mit der nächsten Auszahlung überwiesen', g.verfuegbar)}${reihe('In Auszahlung', 'ist auf dem Weg zu deiner Bank', g.auszahlung)}${reihe('Einbehalten', 'gibt eBay später frei', g.einbehalten)}</table>
       <a class="btn ${g.verfuegbar > 0 ? 'gruen' : 'ghost'}" id="eg-auszahlen" href="https://www.ebay.de/sh/fin" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:14px">💶 ${g.verfuegbar > 0 ? `${euro(g.verfuegbar)} auszahlen` : 'Auszahlungen'} bei eBay ↗</a>
@@ -236,7 +236,7 @@ function gewinnDetail() {
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Gewinn</h2>
     <div class="segment">${[[1, 'Heute'], [7, '7 Tage'], [30, '30 Tage'], ['jahr', String(heute().getFullYear())]].map(([t, n]) => `<button data-tage="${t}" class="${gewinnTage === t ? 'aktiv' : ''}">${n}</button>`).join('')}</div>
-    ${gewinnTage === 'jahr' && live() && !jahrDaten ? '<div class="karte"><span class="hinweis">Lade alle Verkäufe seit 1. Januar von eBay …</span></div>' : ''}
+    ${gewinnTage === 'jahr' && live() && !jahrDaten ? geruest('Lade alle Verkäufe seit 1. Januar von eBay …', 1) : ''}
     <div class="kacheln">
       <button class="kachel" data-ziel="g-zusammen"><div class="lbl">Gewinn nach allen Abzügen</div><div class="wert" style="color:${r.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${euro(r.gewinn)}</div><div class="lbl">${marge} % vom Umsatz</div></button>
       <button class="kachel" data-ziel="g-artikel"><div class="lbl">Ø Gewinn pro Verkauf</div><div class="wert">${euro(r.anzahl ? r.gewinn / r.anzahl : 0)}</div><div class="lbl">${r.anzahl} Verkäufe</div></button>

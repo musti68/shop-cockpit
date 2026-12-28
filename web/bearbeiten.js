@@ -76,7 +76,7 @@ function bearbeitenSeite() {
   if (!bearb || bearb.id !== a.id) bearbLaden(a);
   const B = bearb, N = B.neu, zurueck = '<button class="btn ghost klein" id="zurueck">‹ ' + (BLATT[bearbVon] || 'Bestand') + '</button>';
   if (!N) {
-    $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2><div class="karte">${B.fehler ? `<p>⚠️ Nicht geladen: ${esc(B.fehler)}</p><button class="btn klein" id="be-nochmal">Nochmal versuchen</button>` : '<div class="leer">Lade Angebot von eBay …</div>'}</div>`;
+    $inhalt.innerHTML = `${zurueck}<h2>Artikel bearbeiten</h2><div class="karte">${B.fehler ? `<p>⚠️ Nicht geladen: ${esc(B.fehler)}</p><button class="btn klein" id="be-nochmal">Nochmal versuchen</button>` : geruest('Lade Angebot von eBay …', 4)}</div>`;
     document.getElementById('zurueck').onclick = () => { offenesDetail = bearbVon; zeichnen(); };
     const n = document.getElementById('be-nochmal'); if (n) n.onclick = () => { bearb = null; bearbeitenSeite(); };
     return;

@@ -1187,3 +1187,30 @@ html.dunkel .mf-leiste{background:#262a3f}
 .vp-zahl{font-size:34px;font-weight:800;letter-spacing:-.03em;line-height:1;color:var(--gruen)}.vp-karte.knapp .vp-zahl{color:var(--rot)}
 .vp-zu{margin-top:14px}.vp-zu summary{font-weight:600;cursor:pointer;padding:6px 0}
 .eb-rechnung{margin-top:12px;padding:12px 14px;border-radius:14px;font-size:16px;background:color-mix(in srgb,var(--gruen) 12%,transparent)}.eb-rechnung:empty{display:none}
+/* Gesten und Bewegungen (gesten.js) */
+.tabs{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.tabs button svg{transition:transform .28s var(--feder)}
+.tabs.gleitet .tab-pille{transition:transform .09s linear;box-shadow:0 10px 26px -8px rgba(30,40,110,.45),inset 0 1px 0 rgba(255,255,255,.75),inset 0 0 0 1px rgba(255,255,255,.4)!important;-webkit-backdrop-filter:blur(6px) saturate(170%);backdrop-filter:blur(6px) saturate(170%)}
+html.dunkel .tabs.gleitet .tab-pille{box-shadow:0 10px 26px -8px #000,inset 0 1px 0 rgba(255,255,255,.3),inset 0 0 0 1px rgba(255,255,255,.14)!important}
+.tabs.gleitet button.aktiv:not(.unter-finger){color:var(--grau)}.tabs.gleitet .unter-finger{color:var(--blau)}
+.tabs.gleitet .unter-finger svg{transform:translateY(-3px) scale(1.2)}
+#inhalt .kachel,#inhalt .umsatz-feld,.blick{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#inhalt .gehalten{transform:scale(.955);transition:transform .4s ease-out}
+.blick{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(20,22,40,.32);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);animation:blendeEin .22s}
+.blick.zu{animation:blendeAus .2s forwards}
+.blick-karte{width:100%;max-width:360px;background:var(--karte);border-radius:26px;padding:18px;box-shadow:0 30px 80px -20px rgba(0,0,0,.55)}
+.blick-kopf{padding:0!important;background:none!important;box-shadow:none!important}.blick-kopf .lbl{color:var(--grau);font-size:13px}.blick-kopf .wert,.blick-kopf.umsatz-feld b{font-size:32px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.blick-titel{margin:14px 0 2px;font-size:13px;font-weight:700;color:var(--grau)}
+.blick-zeile{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--linie)}.blick-zeile .tz{min-width:0;flex:1}.blick-zeile>b{white-space:nowrap}
+.ad-kopf.gross{flex-direction:column}.ad-kopf.gross .ad-bild{width:100%;height:190px;border-radius:18px;object-fit:contain;font-size:70px}.ad-kopf.gross>div:last-child{width:100%}
+.foto-flug{position:fixed;margin:0;padding:0;border:0;inset:auto;border-radius:18px;object-fit:contain;overflow:hidden;background:var(--fuell);transform-origin:0 0;box-shadow:0 18px 50px -18px rgba(0,0,0,.45);pointer-events:none}
+.foto-flug.leer-bild{display:flex;align-items:center;justify-content:center;font-size:70px}
+.wisch-name{position:fixed;top:46%;z-index:4;display:flex;flex-direction:column;align-items:center;gap:4px;width:92px;font-size:12px;font-weight:700;color:var(--grau);opacity:0;pointer-events:none;transition:opacity .15s,color .15s,transform .2s var(--feder)}.wisch-name.links{left:6px}.wisch-name.rechts{right:6px}.wisch-name.bereit{color:var(--blau);transform:scale(1.14)}
+.wisch-name svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.nur-vorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.geruest{position:relative}.geruest .karte{display:flex;gap:12px;align-items:center;margin-bottom:12px}.geruest .karte>span{flex:1}
+.geruest i,.kachel .wert.laedt{display:block;height:13px;border-radius:7px;background:linear-gradient(100deg,rgba(128,136,170,.16) 35%,rgba(128,136,170,.36) 50%,rgba(128,136,170,.16) 65%) 0 0/300% 100%;animation:schimmer 1.4s linear infinite}
+.geruest span i+i{margin-top:10px}.geruest .g-bild{width:52px;height:52px;border-radius:13px;flex:none}
+.kachel .wert.laedt{width:64%;height:24px;margin:5px 0;color:transparent!important;-webkit-text-fill-color:transparent}
+.karte>.geruest .karte,.karte .geruest .karte{padding:8px 0;margin:0;box-shadow:none;background:none;border:0}
+@keyframes schimmer{from{background-position:100% 0}to{background-position:0 0}}

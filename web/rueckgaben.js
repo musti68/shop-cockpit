@@ -47,7 +47,7 @@ const rgAusNachrichten = () => S.daten.nachrichten.filter(n => n.vonEbay && /r(�
 
 async function rueckgabenSeite() {
   const box = document.getElementById('rg-bereich'); if (!box) return;
-  if (!rgDaten) { box.innerHTML = '<div class="karte"><span class="hinweis">Lade Rückgaben von eBay …</span></div>'; await rgLaden(); if (document.getElementById('rg-bereich')) nachrichten(); return; } // neu zeichnen, damit die Zahl im Reiter stimmt
+  if (!rgDaten) { box.innerHTML = geruest('Lade Rückgaben von eBay …'); await rgLaden(); if (document.getElementById('rg-bereich')) nachrichten(); return; } // neu zeichnen, damit die Zahl im Reiter stimmt
   const alle = rgDaten.liste.map(r => ({ ...r, st: rgStatus(r), v: rgVerkauf(r) }));
   const offen = alle.filter(r => r.st[2]), dran = offen.filter(r => r.st[3]);
   const monat = alle.filter(r => Date.now() - Date.parse(r.datum) < 30 * 864e5);

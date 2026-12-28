@@ -158,7 +158,7 @@ function monatszielFragen() {
 function aelteLaden() { if (live() && !jahrDaten) jahrLaden(); }
 const aelteHinweis = () => !live() || jahrDaten ? '' : jahrFehler && !jahrLaedt
   ? '<div class="karte"><b>⚠️ Ältere Verkäufe konnten nicht geladen werden</b><p style="margin:8px 0 0"><button class="btn klein" data-aelter>Nochmal versuchen</button></p></div>'
-  : '<div class="karte"><span class="hinweis">Lade ältere Verkäufe von eBay …</span></div>';
+  : geruest('Lade ältere Verkäufe von eBay …');
 function aelteVerbinden() { $inhalt.querySelectorAll('[data-aelter]').forEach(b => b.onclick = () => { jahrFehler = 0; zeichnen(); }); }
 
 // ---------- Rückgabe-Quote pro Artikel (90 Tage) ----------
@@ -182,7 +182,7 @@ function quoteSeite() {
   const auffaellig = x => x.zurueck >= 2 && x.quote >= 10;
   $inhalt.innerHTML = `${mehrKopf('Rückgabe-Quote')}
     ${aelteHinweis()}
-    ${!rgDaten ? '<div class="karte"><span class="hinweis">Lade Rückgaben von eBay …</span></div>' : rgDaten.fehler ? `<div class="karte"><b>⚠️ Rückgaben konnten nicht geladen werden</b><p class="hinweis" style="margin:4px 0 8px">${esc(rgDaten.fehler)}</p><button class="btn klein" id="q-neu">Nochmal versuchen</button></div>` : ''}
+    ${!rgDaten ? geruest('Lade Rückgaben von eBay …') : rgDaten.fehler ? `<div class="karte"><b>⚠️ Rückgaben konnten nicht geladen werden</b><p class="hinweis" style="margin:4px 0 8px">${esc(rgDaten.fehler)}</p><button class="btn klein" id="q-neu">Nochmal versuchen</button></div>` : ''}
     ${bereit && !rgDaten.fehler ? `<div class="kacheln">
       <div class="kachel"><div class="lbl">Quote gesamt</div><div class="wert">${pz(verk ? zur / verk * 100 : null)}</div><div class="lbl">letzte 90 Tage</div></div>
       <div class="kachel"><div class="lbl">Zurückgegeben</div><div class="wert">${zur}</div><div class="lbl">von ${verk} verkauften Stück${geld ? ' · ' + euro(geld) + ' erstattet' : ''}</div></div></div>
