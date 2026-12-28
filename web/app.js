@@ -335,9 +335,9 @@ function etikettKaufen(vid, versand) {
   S.neu = S.neu.filter(x => x !== vid); speichern();
   if (!live() || !v.bestellnr) { toast('Demo: Im Live-Modus öffnet sich hier die eBay-Seite zum Etikett-Kauf'); zeichnen(); etikettGeoeffnet(v, versand); return; }
   // Direkt die eBay-Seite „Versandetikett erstellen“ für diese Bestellung (die eBay-App hat dafür keinen Direktlink)
-  // Fenster merken: beim Zurückkommen schließt es die App wieder, sonst liegt eine leere weiße Seite über der nächsten Sendung
-  ebayFensterAuf('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr));
+  // Erst alles merken, dann zu eBay wechseln (beim Zurückkommen liegt die nächste Sendung bereit)
   zeichnen(); etikettGeoeffnet(v, versand);
+  ebayFensterAuf('https://www.ebay.de/ship/single/' + encodeURIComponent(v.bestellnr));
 }
 const etikettKnopf = v => `<div class="versand-knoepfe"><button class="btn klein" data-etikett="${v.id}">🏷️ Etikett</button><button class="btn klein ghost" data-versand="${v.id}">✓ Verschickt</button></div>`;
 // Bestellung als verschickt markieren – wird auch bei eBay übernommen (optional mit Sendungsnummer)
@@ -3213,10 +3213,20 @@ setInterval(syncLeiste, 60e3); // „vor X Min.“ aktuell halten
 let ebayFenster = null, ebaySeit = 0;
 document.addEventListener('click', e => {
   const a = e.target.closest && e.target.closest('a[target="_blank"]');
+  if (a && direktOeffnen(a.href)) return e.preventDefault();
   if (!a || !/^https:\/\/([a-z0-9-]+\.)*ebay\.(de|com)\//i.test(a.href) || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (ebayFensterAuf(a.href)) e.preventDefault(); // sonst lässt es der Browser nicht zu → normaler Link
 }, true);
+// iPhone: Links nach draußen im selben Fenster öffnen. Gehört die Seite zu einer App (eBay, DHL …), springt das iPhone direkt
+// dorthin; in einem neuen Fenster bliebe dabei eine leere weiße Seite mit X über der App liegen. Webseiten legt es wie gewohnt darüber.
+function direktOeffnen(url) {
+  if (!istIOS() || !istHomeApp() || !/^https:/i.test(url) || new URL(url).host === location.host) return false;
+  // Bestell-Details: diese Adresse öffnet laut eBays Link-Liste die eBay-App, die normale nur die Webseite
+  window.open(url.replace(/^(https:\/\/www\.ebay\.de)\/sh\/ord\/details\?/i, '$1/mesh/ord/details?'), '_top');
+  return true;
+}
 function ebayFensterAuf(url) {
+  if (direktOeffnen(url)) return true;
   const alt = ebayFenster, w = window.open(url, '_blank');
   if (!w) return false;
   if (alt && alt !== w) try { alt.close(); } catch (x) {} // ein altes, noch offenes Fenster nicht liegen lassen
