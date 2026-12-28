@@ -265,7 +265,6 @@ function verkaufDetails(vid) {
   const alle = quelle.filter(x => v.bestellnr ? x.bestellnr === v.bestellnr : x.id === v.id);
   const k = kosten(), zeile = (n, w, extra = '') => `<tr><td>${n}</td><td class="zahl"${extra}>${w}</td></tr>`;
   const datumZeit = iso => new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  const status = v.zugestellt ? `✅ Zugestellt (${datum(v.zugestellt)})` : v.status === 'versendet' ? `🚚 Unterwegs${v.lieferungBis ? ' · Ankunft bis ' + datum(v.lieferungBis) : ''}` : '📦 Bezahlt – noch zu versenden';
   const chat = S.daten.nachrichten.find(n => (n.kaeufer || '').toLowerCase() === (v.kaeufer || '').toLowerCase() && !n.angebot);
   const posten = alle.map(x => {
     const gp = gewinnPosten(x, k), g = gp.gewinn;
@@ -275,7 +274,7 @@ function verkaufDetails(vid) {
   }).join('') + herkunftLegende();
   dialog(`<h3>Verkauf an ${esc(v.kaeufer || 'Käufer')}</h3>
     <p class="hinweis" style="margin-top:0">${datumZeit(v.datum)}${v.bestellnr ? ' · Bestellung ' + esc(v.bestellnr) : ''}</p>
-    <p style="margin:6px 0"><b>${status}</b></p>${marken(v)}
+    ${paketWeg(v)}${marken(v)}
     ${v.sendungsnr ? `<div class="sendung-box"><span><small class="hinweis">${esc(sendungLink(v).name)} · Sendungsnummer</small><b id="vd-nr">${esc(v.sendungsnr)}</b></span>
       <span class="zeile" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost klein" id="vd-nr-kopie" aria-label="Nummer kopieren">📋</button>${sendungKnopf(v, false)}</span></div>`
       : v.status === 'versendet' && live() ? '<p class="hinweis" style="margin:0 0 6px">Keine Sendungsnummer bei eBay hinterlegt.</p>' : ''}
@@ -498,7 +497,7 @@ function toastAktion(text, knopf, fn) {
 function zaehlerSetzen() {
   const neu = S.daten.nachrichten.filter(ungelesen).length;
   const z = document.getElementById('nachr-zahl'); z.textContent = neu; z.classList.toggle('hidden', !neu);
-  symbolZahl(neu + offeneVerkaeufe().length);
+  symbolZahl(offeneVerkaeufe().length);
   grussZahlen();
 }
 // Animation beim Seitenwechsel: neuer Reiter = einblenden, Detail öffnen = von rechts, zurück = von links.

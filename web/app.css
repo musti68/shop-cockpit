@@ -1175,3 +1175,12 @@ html.dunkel .mf-leiste{background:#262a3f}
 .vs-liste{margin:0 0 8px;padding-left:20px}.vs-liste li{margin:3px 0}
 .uf-kopf{display:flex;justify-content:space-between;gap:2px;white-space:nowrap}.uf-kopf i{font-style:normal;font-weight:700;font-size:11px}.uf-kopf .hoch{color:var(--gruen)}.uf-kopf .runter{color:var(--rot)}
 .uf-gewinn{margin-top:5px;padding-top:5px;border-top:1px solid var(--linie);font-size:13.5px;font-weight:700;color:var(--gruen)}.uf-gewinn.minus{color:var(--rot)}.uf-gewinn small{display:block;font-size:11.5px;font-weight:400;color:var(--grau)}
+.paketweg{display:grid;grid-template-columns:repeat(4,1fr);margin:14px 0 12px;padding:0;list-style:none;text-align:center}
+.paketweg li{position:relative;min-width:0}.paketweg li+li::before{content:'';position:absolute;top:17px;right:calc(50% + 20px);left:calc(-50% + 20px);height:3px;border-radius:2px;background:rgba(120,120,128,.25)}
+.paketweg li.war+li.war::before{background:var(--gruen)}
+.paketweg i{display:grid;place-items:center;width:36px;height:36px;margin:0 auto 5px;border-radius:50%;background:rgba(120,120,128,.14);font-style:normal;font-size:17px}
+.paketweg i{filter:grayscale(1);opacity:.55}.paketweg .war i{filter:none;opacity:1;background:color-mix(in srgb,var(--gruen) 20%,transparent)}
+.paketweg .jetzt i{box-shadow:0 0 0 2.5px var(--gruen)}
+.paketweg b{display:block;font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;font-weight:600;color:var(--grau)}.paketweg .war b{color:inherit}.paketweg span{display:block;font-size:12px;color:var(--grau)}
+@media(max-width:350px){.paketweg b{font-size:9px;letter-spacing:-.02em}.paketweg span{font-size:11px}}
+.paketweg .spaet b,.paketweg .spaet span{color:var(--rot)}

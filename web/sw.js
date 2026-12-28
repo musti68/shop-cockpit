@@ -2,10 +2,10 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-// Rote Zahl am App-Symbol: neue Bestellung oder Nachricht = eins mehr. Beim Öffnen setzt die App die genaue Zahl (helfer.js, symbolZahl).
+// Rote Zahl am App-Symbol: neue Bestellung = eins mehr. Beim Öffnen setzt die App die genaue Zahl (helfer.js, symbolZahl).
 let zahlKette = Promise.resolve();
 function symbolPlusEins(tag) {
-  if (!('setAppBadge' in self.navigator) || !/^(verkauf|bestellung|nachricht)-/.test(tag || '')) return Promise.resolve();
+  if (!('setAppBadge' in self.navigator) || !/^(verkauf|bestellung)-/.test(tag || '')) return Promise.resolve();
   return zahlKette = zahlKette.then(async () => {
     const c = await caches.open('symbolzahl'), alt = await c.match('/symbolzahl'), s = alt ? await alt.json() : { n: 0, tags: [] };
     if (s.tags.includes(tag)) return; // dieselbe Meldung nur einmal zählen

@@ -273,8 +273,8 @@ function umsatzGewinn(tage, tw) {
   return `<span class="uf-gewinn ${g < 0 ? 'minus' : ''}"><small>Gewinn</small>${euro(g)}</span>`;
 }
 
-// ---------- Rote Zahl am App-Symbol: offene Pakete + ungelesene Nachrichten ----------
-// Bei geschlossener App zählt sw.js mit jeder Meldung weiter; dafür liegt der Stand im Cache „symbolzahl“.
+// ---------- Rote Zahl am App-Symbol: nur offene Pakete ----------
+// Bei geschlossener App zählt sw.js mit jeder neuen Bestellung weiter; dafür liegt der Stand im Cache „symbolzahl“.
 let symbolStand = null;
 function symbolZahl(n) {
   if (!('setAppBadge' in navigator)) return;
@@ -283,4 +283,20 @@ function symbolZahl(n) {
   (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   if (!('caches' in window)) return;
   symbolStand = (symbolStand || Promise.resolve()).then(() => caches.open('symbolzahl')).then(c => c.put('/symbolzahl', new Response(JSON.stringify({ n, tags: [] })))).catch(() => {});
+}
+
+// ---------- Paketweg in den Verkaufs-Details: Bestellt → Verschickt → Unterwegs → Angekommen ----------
+// Daten kommen von eBay. Für „Unterwegs“ gibt es kein eigenes Datum; Bestellungen älter als 30 Tage haben keine Versand-Daten mehr.
+function paketWeg(v) {
+  const tag = iso => new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  const da = !!v.zugestellt, weg = da || v.status === 'versendet', spaet = !weg && v.versandBis && Date.parse(v.versandBis) < Date.now();
+  const unklar = weg && !da && !v.versendetAm && Date.now() - Date.parse(v.datum) > 30 * 864e5;
+  const jetzt = da ? 3 : unklar ? 1 : weg ? 2 : 0;
+  const l = [
+    ['🛒', 'Bestellt', tag(v.datum)],
+    ['📦', 'Verschickt', weg ? (v.versendetAm ? tag(v.versendetAm) : 'ja') : v.versandBis ? 'bis ' + tag(v.versandBis) : 'noch offen'],
+    ['🚚', 'Unterwegs', jetzt === 2 ? 'jetzt' : ''],
+    ['🏠', 'Angekommen', da ? tag(v.zugestellt) : unklar ? 'unbekannt' : weg && v.lieferungBis ? 'bis ' + tag(v.lieferungBis) : ''],
+  ];
+  return `<ol class="paketweg" aria-label="Paketweg: ${l[jetzt][1]}">${l.map(([s, n, d], i) => `<li class="${i <= jetzt ? 'war' : ''}${i === jetzt ? ' jetzt' : ''}${spaet && i === 1 ? ' spaet' : ''}"><i>${s}</i><b>${n}</b><span>${d || '&nbsp;'}</span></li>`).join('')}</ol>`;
 }
