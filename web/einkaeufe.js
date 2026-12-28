@@ -101,7 +101,7 @@ function einkaeufeSeite() {
 function einkaufBearbeiten(eid) {
   const alt = eid ? einkaufSpeicher()[eid] : null, e = alt || { waehrung: 'USD', status: 'bestellt', datum: new Date().toLocaleDateString('sv-SE') };
   const feld = (n, name, extra = '') => `<label>${name}</label><input name="${n}" value="${esc(e[n] ?? '')}" autocomplete="off" ${extra}>`;
-  dialog(`<h3>${alt ? 'Einkauf bearbeiten' : '+ Einkauf'}</h3><div style="max-height:62vh;overflow:auto">
+  dialog(`<h3>${alt ? 'Einkauf bearbeiten' : '+ Einkauf'}</h3><div>
     ${feld('artikel', 'Was hast du gekauft?', 'required maxlength="200" placeholder="z. B. USB-C Kabel 2 m"')}
     ${feld('lieferant', 'Lieferant', 'maxlength="120"')}
     ${feld('nr', 'Sendungsnummer (mehrere mit Komma trennen)', 'maxlength="300"')}

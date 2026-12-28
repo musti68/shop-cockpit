@@ -278,7 +278,7 @@ function verkaufDetails(vid) {
     ${v.sendungsnr ? `<div class="sendung-box"><span><small class="hinweis">${esc(sendungLink(v).name)} · Sendungsnummer</small><b id="vd-nr">${esc(v.sendungsnr)}</b></span>
       <span class="zeile" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn ghost klein" id="vd-nr-kopie" aria-label="Nummer kopieren">📋</button>${sendungKnopf(v, false)}</span></div>`
       : v.status === 'versendet' && live() ? '<p class="hinweis" style="margin:0 0 6px">Keine Sendungsnummer bei eBay hinterlegt.</p>' : ''}
-    <div class="vd-liste" style="max-height:52vh;overflow:auto;outline:none">${posten}
+    <div class="vd-liste">${posten}
       ${alle.length > 1 ? `<p style="margin:4px 0"><b>Bestellung gesamt: ${euro(alle.reduce((s, x) => s + x.preis * x.menge + Number(x.versandEin || 0), 0))}</b></p>` : ''}
       ${v.adresse ? `<h4 class="vari-h">📍 Lieferadresse</h4><p style="white-space:pre-line;margin:4px 0 8px">${esc(v.adresse)}</p>` : ''}
       ${v.versandart ? `<p class="hinweis" style="margin:0 0 6px">Versandart: ${esc(v.versandart)}</p>` : ''}
@@ -912,7 +912,7 @@ function uebersichtDetail(art) {
     const liste = Object.entries(pro).sort((a, b) => b[1].u - a[1].u);
     dialog(`<h3>👥 Käufer – ${tage === 1 ? 'heute' : `letzte ${tage} Tage`}</h3>
       <p class="hinweis" style="margin-top:0">${liste.length} Käufer · ${liste.filter(([, p]) => p.n > 1).length} haben mehrmals gekauft</p>
-      <div class="vd-liste" style="max-height:52vh;overflow:auto;outline:none">${liste.map(([k, p]) => `<button type="button" class="ad-verkauf" data-kvk="${esc(p.letzte.id)}"><span>${esc(k)}${p.n > 1 ? ` <span class="tag">${p.n}×</span>` : ''}</span><b>${euro(p.u)}</b></button>`).join('') || '<div class="leer">Keine Käufer</div>'}</div>
+      <div class="vd-liste">${liste.map(([k, p]) => `<button type="button" class="ad-verkauf" data-kvk="${esc(p.letzte.id)}"><span>${esc(k)}${p.n > 1 ? ` <span class="tag">${p.n}×</span>` : ''}</span><b>${euro(p.u)}</b></button>`).join('') || '<div class="leer">Keine Käufer</div>'}</div>
       <div class="zeile rechts" style="margin-top:12px"><button class="btn" value="nein">Schließen</button></div>`);
     document.querySelectorAll('[data-kvk]').forEach(b => b.onclick = () => { document.getElementById('dialog').close(); setTimeout(() => verkaufDetails(b.dataset.kvk), 50); });
   };
@@ -1324,7 +1324,7 @@ async function artikelDetails(aid) {
       <div><small>Beobachter</small><b>★ ${a.beobachter || 0}</b></div>
       <div><small>Online seit</small><b>${tage === null ? '–' : tage + ' Tagen'}</b></div>
     </div>
-    <div class="vd-liste" style="max-height:38vh;overflow:auto;outline:none">
+    <div class="vd-liste">
     <h4 class="vari-h">📈 Verkäufe</h4>
     <table>${zeile('Letzte 30 Tage', `${stueck(vk30)} Stk. · ${euro(umsatz(vk30))}`)}
       ${zeile(live() && jahrDaten && heute().getMonth() > 3 ? 'Seit 1. Januar' : 'Insgesamt bekannt', `${stueck(vk)} Stk. · ${euro(umsatz(vk))}`)}
@@ -3145,6 +3145,10 @@ function dialog(html, beiJa) {
   if (d.classList.contains('zu')) { clearTimeout(d._zuT); d.classList.remove('zu'); echtSchliessen.call(d); return setTimeout(() => dialog(html, beiJa), 30); }
   if (d.open) { echtSchliessen.call(d); return setTimeout(() => dialog(html, beiJa), 30); }
   f.innerHTML = html; d.returnValue = ''; d.showModal();
+  // Immer oben anfangen: Das Handy springt sonst zum ersten Knopf, und der steht oft ganz unten
+  d.scrollTop = 0; f.tabIndex = -1;
+  const aktiv = document.activeElement;
+  if (!aktiv?.matches('input,textarea,select') || aktiv.getBoundingClientRect().bottom > d.getBoundingClientRect().bottom) { f.focus({ preventScroll: true }); d.scrollTop = 0; }
   const anfang = [...f.querySelectorAll('input,textarea,select')].map(x => x.type === 'checkbox' ? x.checked : x.value).join('\u0001');
   d.onclick = ev => {
     if (ev.target !== d) return; // nur Klick auf den abgedunkelten Rand
