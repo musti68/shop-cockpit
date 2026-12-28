@@ -17,27 +17,6 @@ const VERSANDARTEN = [
 ];
 const versandarten = (am = heute()) => { const i = am >= new Date(2027, 0, 1) ? 1 : 0; return VERSANDARTEN.map(a => ({ ...a, preis: a.preis[i], text: a.text[i] || a.text[0], verfolgt: !!a.verfolgt?.[i] })); };
 
-// Größte erlaubte Maße je Versand (cm absteigend, g) – stehen in den Texten der Liste. Der Standardbrief fehlt: eBay kennt nur ganze cm.
-function versandMasse() {
-  return versandarten().sort((x, y) => x.preis - y.preis).map(a => {
-    const m = a.text.match(/(\d+) × (\d+) × (\d+) cm/), w = (a.text + ' ' + a.name).match(/(\d+) (kg|g)\b/);
-    return m && w && { name: a.name, preis: a.preis, l: +m[1], b: +m[2], h: +m[3], g: w[1] * (w[2] === 'kg' ? 1000 : 1) };
-  }).filter(Boolean);
-}
-// Passende eBay-Versandart zu einem Namen aus der Liste oben (liste = [{ code, name }] von eBay); undefined, wenn eBay keine eindeutige hat
-const VERSAND_EBAY = { Standardbrief: /brief.*standard|standardbrief/, Kompaktbrief: /brief.*kompakt|kompaktbrief/, Großbrief: /brief.*gross|grossbrief/, Maxibrief: /brief.*maxi|maxibrief/,
-  Warensendung: /warensendung(?!.*\b2 ?(kg|000))/, 'Warensendung 2 kg': /warensendung.*\b2 ?(kg|000)/, 'Päckchen S': /packchen.*\bs\b/, 'Päckchen M': /packchen.*\bm\b/,
-  'Paket 2 kg': /dhl.*paket.*\b2 ?kg/, 'Paket 5 kg': /dhl.*paket.*\b5 ?kg/, 'Paket 10 kg': /dhl.*paket.*\b10 ?kg/ };
-function versandDienst(liste, name) {
-  const glatt = s => s.toLowerCase().replace(/ß/g, 'ss').replace(/ä|ae/g, 'a');
-  return liste.filter(v => { const n = glatt(v.name); return VERSAND_EBAY[name]?.test(n) && !/international|einschreib|express|nachnahme|versichert|sperrgut|abhol|ausland/.test(n); }).sort((a, b) => a.name.length - b.name.length)[0];
-}
-// Günstigster Versand, in den das Paket passt
-function versandPasst({ l, b, h, g }) {
-  const s = [l, b, h].map(Number).sort((x, y) => y - x);
-  return versandMasse().find(a => s[0] <= a.l && s[1] <= a.b && s[2] <= a.h && g <= a.g) || null;
-}
-
 // Gewählter Versandpreis einer Bestellung, auf ihre Artikel verteilt (null = nichts gewählt). Der echte Preis von eBay geht immer vor.
 const portoVon = b => { const p = kosten().porto?.[b]; return typeof p === 'number' ? p : null; };
 function versandKosten(v, k = kosten()) {

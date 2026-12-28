@@ -1604,7 +1604,7 @@ function vd() { return S.einst.versandDirekt || (S.einst.versandDirekt = { diens
 const ohneRichtlinien = () => { const R = richtlinien || richtlinienLeer; return !!R && !(R.versand.length && R.ruecknahme.length && R.zahlung.length); };
 async function versandListeLaden() {
   if (versandListe) return versandListe;
-  versandListe = !live() ? [{ code: 'DE_DHLPaket', name: 'DHL Paket (Demo)' }, { code: 'DE_HermesPaket', name: 'Hermes Paket (Demo)' }, { code: 'DE_DeutschePostBrief', name: 'Deutsche Post Brief (Demo)' }, { code: 'Demo_Kompakt', name: 'Deutsche Post Brief Kompakt' }, { code: 'Demo_Gross', name: 'Deutsche Post Brief Groß' }, { code: 'Demo_Maxi', name: 'Deutsche Post Brief Maxi' }, { code: 'Demo_Paket5', name: 'DHL Paket 5 kg' }]
+  versandListe = !live() ? [{ code: 'DE_DHLPaket', name: 'DHL Paket (Demo)' }, { code: 'DE_HermesPaket', name: 'Hermes Paket (Demo)' }, { code: 'DE_DeutschePostBrief', name: 'Deutsche Post Brief (Demo)' }]
     : await api('/api/versandarten');
   return versandListe;
 }

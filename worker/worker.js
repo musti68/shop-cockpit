@@ -1143,58 +1143,13 @@ function paketXml(p) {
 }
 // Was eBay beim Ändern sonst löschen würde
 const behalten = item => paketXml(paketVon(item)) + versandXml(item);
-// Versandart und Versandkosten für den Käufer: die erste Versandart im Inland (ohne Abholung). kosten = null → hier nicht änderbar (z. B. nach Gewicht berechnet)
-const versandArtVon = (o, i) => ({ dienst: wert(o, 'ShippingService'), kosten: Number(wert(o, 'ShippingServiceCost') || 0), weitere: wert(o, 'ShippingServiceAdditionalCost') === '' ? null : Number(wert(o, 'ShippingServiceAdditionalCost')),
-  rang: parseInt(wert(o, 'ShippingServicePriority'), 10) || i + 1, orte: alle(o, 'ShipToLocation'), hat: !!teil(o, 'ShippingServiceCost'), frei: wert(o, 'FreeShipping') === 'true' });
-const inlandVon = d => alle(d, 'ShippingServiceOptions').map(versandArtVon).sort((a, b) => a.rang - b.rang);
-const ersteArt = l => l.findIndex(z => !/pickup|abholung/i.test(z.dienst));
-function versandVon(item) {
-  const d = teil(item, 'ShippingDetails'), inland = inlandVon(d), eins = inland[ersteArt(inland)], fest = ['', 'Flat'].includes(wert(d, 'ShippingType'));
-  const eigen = eins && alle(teil(item, 'ShippingServiceCostOverrideList'), 'ShippingServiceCostOverride').find(o => wert(o, 'ShippingServiceType') !== 'International' && versandArtVon(o, 0).rang === eins.rang);
-  return { kosten: fest && eins ? (eigen ? versandArtVon(eigen, 0).kosten : eins.kosten) : null, anzahl: inland.length, dienst: eins ? eins.dienst : '', frei: !!eins && eins.frei };
-}
-// neu = neuer Preis (sonst undefined). Mit Geschäftsrichtlinien gilt der Preis nur für dieses Angebot, die Richtlinie bleibt unverändert.
-// eBay verlangt, den abweichenden Preis bei jeder Änderung wieder mitzuschicken – deshalb auch ohne neuen Preis aufrufen.
-// dienst = neue Versandart, profil = Richtlinie, in der sie steht (siehe richtlinieMit)
-function versandXml(item, neu, dienst, profil) {
-  const d = teil(item, 'ShippingDetails'), geld = (n, w) => w === null ? '' : `<${n} currencyID="EUR">${w.toFixed(2)}</${n}>`;
-  const inland = inlandVon(d), nr = ersteArt(inland), eins = inland[nr], fest = ['', 'Flat'].includes(wert(d, 'ShippingType'));
-  if (dienst && !eins) throw new Error('Dieses Angebot hat nur Abholung – bitte den Versand zuerst bei eBay einschalten');
-  if (neu !== undefined && versandVon(item).kosten === null) throw new Error('Die Versandkosten dieses Angebots lassen sich hier nicht ändern – bitte direkt bei eBay');
-  const preise = z => (z.hat === false && !fest ? '' : geld('ShippingServiceCost', z.kosten)) + geld('ShippingServiceAdditionalCost', z.weitere);
-  const setze = z => ({ ...z, weitere: z.weitere === null ? null : z.weitere === z.kosten ? neu : Math.min(z.weitere, neu), kosten: neu });
-  const p = teil(item, 'SellerProfiles'), id = n => wert(p, n);
-  if (id('ShippingProfileID')) {
-    const liste = alle(teil(item, 'ShippingServiceCostOverrideList'), 'ShippingServiceCostOverride').map(o => ({ ...versandArtVon(o, 0), typ: wert(o, 'ShippingServiceType') || 'Domestic' }));
-    if (neu !== undefined) {
-      const i = liste.findIndex(z => z.typ === 'Domestic' && z.rang === eins.rang), z = { ...setze(eins), typ: 'Domestic' };
-      if (i < 0) liste.push(z); else liste[i] = z;
-    }
-    if (!liste.length && !profil) return '';
-    return `<SellerProfiles><SellerShippingProfile><ShippingProfileID>${profil || id('ShippingProfileID')}</ShippingProfileID></SellerShippingProfile><SellerReturnProfile><ReturnProfileID>${id('ReturnProfileID')}</ReturnProfileID></SellerReturnProfile><SellerPaymentProfile><PaymentProfileID>${id('PaymentProfileID')}</PaymentProfileID></SellerPaymentProfile></SellerProfiles>
-      ${!liste.length ? '' : `<ShippingServiceCostOverrideList>${liste.map(z => `<ShippingServiceCostOverride>${preise(z)}<ShippingServicePriority>${z.rang}</ShippingServicePriority><ShippingServiceType>${z.typ}</ShippingServiceType></ShippingServiceCostOverride>`).join('')}</ShippingServiceCostOverrideList>`}`;
-  }
-  if (neu === undefined && !dienst) return '';
-  // Ohne Richtlinien: eBay ersetzt den ganzen Versandteil → alles andere so zurückgeben, wie es kam
-  if (neu !== undefined) inland[nr] = { ...setze(eins), frei: neu === 0 };
-  if (dienst) inland[nr] = { ...inland[nr], dienst };
-  const rate = teil(d, 'CalculatedShippingRate');
-  const kopf = z => `<ShippingService>${z.dienst}</ShippingService>${preise(z)}<ShippingServicePriority>${z.rang}</ShippingServicePriority>`;
-  return `<ShippingDetails>${rate ? `<CalculatedShippingRate>${rate}</CalculatedShippingRate>` : ''}<ShippingType>${wert(d, 'ShippingType') || 'Flat'}</ShippingType>${wert(d, 'SellerExcludeShipToLocationsPreference') === 'true' ? '' : alle(d, 'ExcludeShipToLocation').map(o => `<ExcludeShipToLocation>${o}</ExcludeShipToLocation>`).join('')}${inland.map((z, i) => `<ShippingServiceOptions>${kopf(z)}${z.frei || (!i && fest && z.kosten === 0) ? '<FreeShipping>true</FreeShipping>' : ''}</ShippingServiceOptions>`).join('')}${alle(d, 'InternationalShippingServiceOption').map(versandArtVon).map(z => `<InternationalShippingServiceOption>${kopf(z)}${z.orte.map(o => `<ShipToLocation>${o}</ShipToLocation>`).join('')}</InternationalShippingServiceOption>`).join('')}</ShippingDetails>`;
-}
-// Mit Geschäftsrichtlinien steht die Versandart in der Richtlinie, und die gilt für viele Angebote. Deshalb wird sie nie geändert,
-// sondern eine vorhandene gesucht, die bis auf die Versandart genau gleich ist.
-async function richtlinieMit(token, item, dienst) {
-  const alt = wert(teil(item, 'SellerProfiles'), 'ShippingProfileID');
-  if (!alt) return '';
-  const r = await fetch(`${EBAY}/sell/account/v1/fulfillment_policy?marketplace_id=EBAY_DE`, { headers: { Authorization: 'Bearer ' + token, 'Accept-Language': 'de-DE' } });
-  const l = r.ok ? (await r.json().catch(() => ({}))).fulfillmentPolicies || [] : [], jetzt = l.find(p => String(p.fulfillmentPolicyId) === alt);
-  const bild = (p, neu) => { const k = JSON.parse(JSON.stringify(p)); for (const n of ['fulfillmentPolicyId', 'name', 'description', 'categoryTypes']) delete k[n];
-    const s = (k.shippingOptions || []).find(o => o.optionType === 'DOMESTIC')?.shippingServices?.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)).find(z => !/pickup|abholung/i.test(z.shippingServiceCode));
-    if (s) { if (neu) s.shippingServiceCode = neu; delete s.shippingCarrierCode; } return JSON.stringify(k, (n, w) => w && typeof w === 'object' && !Array.isArray(w) ? Object.fromEntries(Object.entries(w).sort(([a], [b]) => a < b ? -1 : 1)) : w); };
-  const ziel = jetzt && l.find(p => p !== jetzt && bild(p) === bild(jetzt, dienst));
-  if (!ziel) throw new Error(jetzt ? `Die Versandart steht in deiner eBay-Versandrichtlinie „${jetzt.name || alt}“. Lege bei eBay eine Kopie davon mit der neuen Versandart an, dann klappt es hier` : 'Die Versandart steht in einer eBay-Versandrichtlinie, die die App nicht lesen konnte – bitte direkt bei eBay ändern');
-  return String(ziel.fulfillmentPolicyId);
+// Eigene Versandkosten eines Angebots mit Geschäftsrichtlinien: eBay vergisst sie, wenn man sie nicht bei jeder Änderung wieder mitschickt.
+function versandXml(item) {
+  const liste = alle(teil(item, 'ShippingServiceCostOverrideList'), 'ShippingServiceCostOverride'), id = n => wert(teil(item, 'SellerProfiles'), n);
+  if (!liste.length || !id('ShippingProfileID')) return '';
+  const geld = (o, n) => wert(o, n) === '' ? '' : `<${n} currencyID="EUR">${Number(wert(o, n)).toFixed(2)}</${n}>`;
+  return `<SellerProfiles><SellerShippingProfile><ShippingProfileID>${id('ShippingProfileID')}</ShippingProfileID></SellerShippingProfile><SellerReturnProfile><ReturnProfileID>${id('ReturnProfileID')}</ReturnProfileID></SellerReturnProfile><SellerPaymentProfile><PaymentProfileID>${id('PaymentProfileID')}</PaymentProfileID></SellerPaymentProfile></SellerProfiles>
+    <ShippingServiceCostOverrideList>${liste.map(o => `<ShippingServiceCostOverride>${geld(o, 'ShippingServiceCost')}${geld(o, 'ShippingServiceAdditionalCost')}<ShippingServicePriority>${wert(o, 'ShippingServicePriority') || 1}</ShippingServicePriority><ShippingServiceType>${wert(o, 'ShippingServiceType') || 'Domestic'}</ShippingServiceType></ShippingServiceCostOverride>`).join('')}</ShippingServiceCostOverrideList>`;
 }
 function angebotVarianten(item) {
   const v = teil(item, 'Variations');
@@ -1205,18 +1160,12 @@ async function angebotLaden(token, itemId) {
   const item = await holeAngebot(token, itemId), v = angebotVarianten(item), ohne = item.replace(/<Variations>[\s\S]*<\/Variations>/, '');
   return { titel: entx(wert(ohne, 'Title')), beschreibung: entx(teil(ohne, 'Description')), preis: Number(wert(ohne, 'StartPrice') || 0), menge: verfuegbar(ohne),
     merkmale: nameWerte(teil(ohne, 'ItemSpecifics')), bilder: alle(teil(ohne, 'PictureDetails'), 'PictureURL').map(entx),
-    paket: paketVon(ohne), versand: versandVon(ohne), varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
+    varNamen: v.namen, varianten: v.liste.map(({ kennung, ...z }) => z) };
 }
 // Schickt nur die geänderten Teile. b: titel, beschreibung, preis, menge, bilder, merkmale, varianten { geaendert, neu, weg }
 async function angebotAendern(token, itemId, b) {
   const preisOk = p => { p = Math.round(Number(p) * 100) / 100; if (!(p >= 0.99 && p <= 100000)) throw new Error('Bitte einen Preis ab 0,99 € angeben'); return `<StartPrice currencyID="EUR">${p.toFixed(2)}</StartPrice>`; };
   const mengeOk = m => { if (!Number.isInteger(m) || m < 0 || m > 100000) throw new Error('Ungültige Stückzahl'); return `<Quantity>${m}</Quantity>`; };
-  if (b.paket !== undefined) {
-    const p = b.paket || {}, gut = (w, max) => Number.isInteger(w) && w > 0 && w <= max;
-    if (![p.l, p.b, p.h].every(w => gut(w, 120)) || !gut(p.g, 31500)) throw new Error('Bitte Länge, Breite, Höhe (cm) und Gewicht (g) als ganze Zahlen angeben');
-  }
-  if (b.versand !== undefined && !(typeof b.versand === 'number' && b.versand >= 0 && b.versand <= 200)) throw new Error('Bitte Versandkosten zwischen 0 und 200 € angeben');
-  if (b.versandart !== undefined && !/^[A-Za-z0-9_]{3,60}$/.test(String(b.versandart))) throw new Error('Ungültige Versandart');
   let t = '';
   if (b.titel !== undefined) { const s = String(b.titel).trim(); if (s.length < 5 || s.length > 80) throw new Error('Der Titel braucht 5 bis 80 Zeichen'); t += `<Title>${x(s)}</Title>`; }
   if (b.beschreibung !== undefined) { if (!String(b.beschreibung).trim()) throw new Error('Die Beschreibung ist leer'); t += `<Description>${x(b.beschreibung)}</Description>`; }
@@ -1252,18 +1201,10 @@ async function angebotAendern(token, itemId, b) {
     }
     t += `<Variations>${set}${teile}</Variations>`;
   }
-  if (!t && !b.paket && b.versand === undefined && !b.versandart) throw new Error('Keine Änderung');
-  t += paketXml({ ...paketVon(item), ...(b.paket ? { l: b.paket.l, b: b.paket.b, h: b.paket.h, g: b.paket.g } : {}) }) + versandXml(item, b.versand === undefined ? undefined : Math.round(b.versand * 100) / 100, b.versandart, b.versandart ? await richtlinieMit(token, item, b.versandart) : '');
+  if (!t) throw new Error('Keine Änderung');
+  t += behalten(item);
   const xml = await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${itemId}</ItemID>${t}</Item>`);
-  // Nachsehen, ob eBay Größe, Versandart und Versandpreis wirklich übernommen hat (Fehler dabei stören das Speichern nicht)
-  const offen = [];
-  if (b.paket || b.versand !== undefined || b.versandart) try {
-    const jetzt = await holeAngebot(token, itemId), p = paketVon(jetzt), v = versandVon(jetzt).kosten;
-    if (b.paket && ['l', 'b', 'h', 'g'].some(k => p[k] !== b.paket[k])) offen.push('Größe & Gewicht');
-    if (b.versandart && versandVon(jetzt).dienst !== b.versandart) offen.push('Versandart');
-    if (b.versand !== undefined && (v === null || Math.abs(v - b.versand) > 0.004)) offen.push('Versandpreis für Käufer');
-  } catch (e) {}
-  return { ok: true, offen, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
+  return { ok: true, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
 }
 
 // Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),
