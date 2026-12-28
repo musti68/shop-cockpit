@@ -2357,11 +2357,24 @@ function chatKnopf(c, w = []) {
     if (t) { const i = Math.max(0, normal(t.text).indexOf(w.find(x => normal(t.text).includes(x))) - 30); letzte = { ...t, text: (i ? '… ' : '') + t.text.slice(i) }; }
   }
   if (w.length && c.treffer) ausschnitt = `<div class="n-treffer">🔎 ${c.treffer}</div>`;
-  return `<button class="nachr ${c.ungelesen ? 'neu' : ''} ${kategorie(s)}" data-id="${c.start.id}">
-      <div class="kopf"><b>${hl(n.kaeufer, w)}</b><span class="hinweis">${zeit(n.datum)}</span></div>
-      <div>${hl(s.betreff, w)}${c.liste.length > 1 ? ` <span class="hinweis">+${c.liste.length - 1}</span>` : ''} ${c.offen ? '<span class="tag">Preisvorschlag</span>' : c.ungelesen ? '<span class="tag">neu</span>' : s.status === 'neu' ? '<span class="tag grau">gelesen</span>' : `<span class="tag gruen">${esc(s.erledigt || s.angebot?.erledigt || 'beantwortet')}</span>`}</div>
-      <div class="vorschau">${letzte?.von === 'ich' ? 'Du: ' : ''}${hl(letzte?.text || '', w)}</div>${ausschnitt}</button>`;
+  const a = nArtikel(s), beantwortet = letzte?.von === 'ich' || s.status !== 'neu';
+  const stand = c.offen ? '<span class="tag gelb">Preisvorschlag</span>' : s.vonEbay ? '<span class="tag grau">eBay</span>' : s.erledigt || s.angebot?.erledigt ? `<span class="tag gruen">${esc(s.erledigt || s.angebot.erledigt)}</span>`
+    : beantwortet ? '<span class="n-fertig">✓ beantwortet</span>' : c.ungelesen ? '<span class="tag rot">neu</span>' : '<span class="tag gelb">offen</span>';
+  // Oben Name und Zeit, darunter was der Käufer schreibt, unten klein der Artikel und ob noch eine Antwort fehlt
+  return `<button class="nachr n-zeile ${c.ungelesen ? 'neu' : ''} ${kategorie(s)}" data-id="${c.start.id}">${nBild(n, a)}<span class="n-text">
+      <span class="kopf"><b>${hl(n.kaeufer, w)}</b><span class="hinweis">${nZeit(n.datum)}</span></span>
+      <span class="n-vorschau">${letzte?.von === 'ich' ? '<i>Du:</i> ' : ''}${hl(letzte?.text || s.betreff || '', w)}</span>
+      <span class="n-fuss"><span>${a && !s.vonEbay && !w.length ? esc(a.titel) : hl(s.betreff, w)}</span>${stand}</span>${ausschnitt}</span></button>`;
 }
+// Artikel, um den es geht, sein Foto (sonst der Anfangsbuchstabe) und die Zeit so kurz wie möglich
+const nArtikel = n => S.daten.artikel.find(a => (n.artikelId && a.id === n.artikelId) || (n.sku && a.sku === n.sku));
+const nBild = (n, a) => a?.bild ? `<img class="n-bild" src="${esc(a.bild)}" alt="" loading="lazy">` : `<span class="n-bild">${n.vonEbay ? '📦' : esc((n.kaeufer || '?').trim()[0].toUpperCase())}</span>`;
+function nTag(iso) {
+  const tage = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+  return tage === 0 ? 'Heute' : tage === 1 ? 'Gestern' : tage > 1 && tage < 7 ? new Date(iso).toLocaleDateString('de-DE', { weekday: 'long' }) : datum(iso);
+}
+const nUhr = iso => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const nZeit = iso => nTag(iso) === 'Heute' ? nUhr(iso) : nTag(iso);
 // Suche: Groß/klein egal, ä = ae, ö = oe, ü = ue, ß = ss, Akzente egal
 const normal = t => String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFD').replace(/[̀-ͯ]/g, '');
 // Text sicher ausgeben und Suchwörter markieren
@@ -2469,6 +2482,7 @@ function nachrichten() {
   $inhalt.querySelectorAll('[data-nfilter]').forEach(b => b.onclick = () => { nFilter = b.dataset.nfilter; $inhalt.querySelectorAll('[data-nfilter]').forEach(x => x.classList.toggle('an', x === b)); listeZeichnen(); });
 }
 
+let nKaeufeAuf = null; // bei welchem Käufer die Käufe aufgeklappt sind
 function nachrichtDetail(nid) {
   const offen = S.daten.nachrichten.find(x => x.id === nid);
   if (!offen) { offeneNachricht = null; return nachrichten(); }
@@ -2476,25 +2490,27 @@ function nachrichtDetail(nid) {
   const gruppe = S.daten.nachrichten.filter(x => kundeSchl(x) === kundeSchl(offen)).sort((x, y) => x.datum.localeCompare(y.datum));
   // Geantwortet wird nie auf eine Meldung von eBay (Rückgabe usw.), sondern auf die neueste Käufer-Nachricht
   const n = offen.angebot ? offen : ([...gruppe].reverse().find(x => !x.angebot && !x.vonEbay && (x.artikelId || !live())) || [...gruppe].reverse().find(x => !x.angebot && !x.vonEbay) || offen);
-  const a = S.daten.artikel.find(x => x.sku === n.sku);
+  const a = nArtikel(n);
   const alle = gruppe.flatMap(g => g.verlauf.map(m => ({ ...m, thema: g.betreff }))).sort((x, y) => String(x.datum).localeCompare(String(y.datum)));
-  let thema = '';
+  let thema = '', tagVorher = '';
+  // Tag nur einmal als Trenner, in der Blase steht nur die Uhrzeit. Wer schreibt, sieht man an Seite und Farbe.
   const blasen = alle.map(m => {
+    const tag = nTag(m.datum), neuerTag = tag !== tagVorher ? `<div class="chat-tag">${tagVorher = tag}</div>` : '';
     const trenner = gruppe.length > 1 && m.thema !== thema ? `<div class="chat-thema">${esc(thema = m.thema)}</div>` : '';
-    return trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : m.von === 'ebay' ? 'ebay' : ''}"><div class="hinweis">${m.von === 'ich' ? 'Du' : m.von === 'ebay' ? '📦 eBay' : esc(offen.kaeufer)} · ${zeit(m.datum)}</div>${esc(m.text)}</div>`;
+    return neuerTag + trenner + `<div class="blase ${m.von === 'ich' ? 'ich' : m.von === 'ebay' ? 'ebay' : ''}">${m.von === 'ebay' ? '<div class="hinweis">📦 eBay</div>' : ''}${esc(String(m.text || '').trim())}<span class="chat-uhr">${nUhr(m.datum)}</span></div>`;
   }).join('');
   $inhalt.innerHTML = `
     <div class="zeile chat-leiste"><button class="btn ghost klein" id="zurueck">← Zurück</button>
       <span class="zeile" style="gap:6px"><button type="button" class="btn ghost klein" id="n-ungelesen" title="Als ungelesen markieren">● Ungelesen</button><button type="button" class="btn ghost klein rot-text" id="n-loeschen" title="Chat löschen">🗑 Löschen</button></span></div>
-    <h2 style="margin-top:12px">${esc(offen.kaeufer)}</h2>
-    <p class="hinweis">${gruppe.length > 1 ? `${gruppe.length} Unterhaltungen` : esc(n.betreff)}${a ? ` · Artikel: ${esc(a.titel)} (${euro(a.preis)}, ${a.bestand} auf Lager)` : ''}</p>
+    <div class="n-kopf">${nBild(n, a)}<div><h2>${esc(offen.kaeufer)}</h2><p class="hinweis">${a ? `${esc(a.titel)}<br><b>${euro(a.preis)}</b> · ${a.bestand} auf Lager` : gruppe.length > 1 ? `${gruppe.length} Unterhaltungen` : esc(n.betreff)}</p></div></div>
     ${(() => { // Verknüpfung zu den Käufen dieses Kunden
       const kaeufe = alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === (offen.kaeufer || '').toLowerCase()).sort((x, y) => y.datum.localeCompare(x.datum));
       if (!kaeufe.length) return '';
       const status = v => v.zugestellt ? '✅ zugestellt ' + datum(v.zugestellt) : v.status === 'versendet' ? '🚚 unterwegs' + (v.lieferungBis ? ' · bis ' + datum(v.lieferungBis) : '') : '📦 zu versenden';
-      return `<div class="karte n-kaeufe"><h3 style="margin-bottom:6px">🛒 Käufe von ${esc(offen.kaeufer)} (${kaeufe.length})</h3>
+      const v0 = kaeufe[0]; // zugeklappt: nur der letzte Kauf und wo das Paket ist
+      return `<details class="karte n-kaeufe" id="n-kaeufe"${nKaeufeAuf === offen.kaeufer ? ' open' : ''}><summary><span><b>🛒 ${kaeufe.length === 1 ? '1 Kauf' : kaeufe.length + ' Käufe'}</b><small class="hinweis">Letzter ${datum(v0.datum)} · ${status(v0)}</small></span></summary>
         ${kaeufe.slice(0, 5).map(v => `<div class="n-kauf"><button type="button" class="ad-verkauf" data-nverkauf="${esc(v.id)}"><span>${datum(v.datum)} · ${esc(v.titel)}${v.menge > 1 ? ' ×' + v.menge : ''}<br><small class="hinweis">${status(v)}</small></span><b>${euro(v.preis * v.menge)} ›</b></button>
-          ${v.sendungsnr ? `<div class="n-sendung">${sendungKnopf(v, false)}<button type="button" class="btn ghost klein" data-sendein="${esc(v.id)}">➕ Nummer in Antwort</button></div>` : ''}</div>`).join('')}</div>`;
+          ${v.sendungsnr ? `<div class="n-sendung">${sendungKnopf(v, false)}<button type="button" class="btn ghost klein" data-sendein="${esc(v.id)}">➕ Nummer in Antwort</button></div>` : ''}</div>`).join('')}</details>`;
     })()}
     ${gruppe.some(x => x.vonEbay && /r(ü|ue)ckgabe|r(ü|ue)cksend/i.test(x.betreff || '')) ? '<button type="button" class="btn ghost klein" id="n-zur-rueckgabe" style="margin-bottom:10px">↩️ Zur Rückgabe</button>' : ''}
     <div class="karte chat">${blasen}</div>
@@ -2502,15 +2518,15 @@ function nachrichtDetail(nid) {
     ${n.vonEbay ? `<div class="karte"><p style="margin:0 0 8px">📦 Das ist eine Meldung von eBay – darauf kann man hier nicht antworten. Rückgaben bearbeitest du bei eBay.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
-      <div class="zeile" style="justify-content:space-between;align-items:flex-end"><label for="antwort">Text</label><div class="zeile" style="gap:6px"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ki-knopf" id="ki-vorschlag">✨ KI-Vorschlag</button></div></div>
-      <p class="hinweis" id="ki-diktat-status" style="margin:2px 0 6px">🎤 Sag, was du antworten willst – z. B. „Bedank dich, schreib dass es morgen rausgeht“. Claude schreibt die Nachricht daraus.</p>
-      <textarea id="antwort" placeholder="Antwort schreiben, 🎤 diktieren oder ✨ KI-Vorschlag tippen …">${esc(n.entwurf || '')}</textarea>
-      <div class="zeile" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn klein ki-knopf" id="ki-verbessern">🪄 Text verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
+      <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder diktieren, z. B. „Bedank dich, geht morgen raus“">${esc(n.entwurf || '')}</textarea>
+      <p class="hinweis" id="ki-diktat-status"></p>
+      <div class="n-helfer"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
   // Beim Öffnen gleich zur neuesten Nachricht springen (nicht bei jedem Neuzeichnen)
   if (chatGescrollt !== nid) { chatGescrollt = nid; setTimeout(() => { const b = [...$inhalt.querySelectorAll('.chat .blase')].pop(); if (b && offeneNachricht === nid) b.scrollIntoView({ block: 'center' }); }, 60); }
+  const kd = document.getElementById('n-kaeufe'); if (kd) kd.ontoggle = () => { nKaeufeAuf = kd.open ? offen.kaeufer : null; };
   const ta = document.getElementById('antwort');
   ta.oninput = () => { n.entwurf = ta.value; speichern(); };
   document.getElementById('zurueck').onclick = () => { offeneNachricht = null; zeichnen(); };
@@ -2567,7 +2583,7 @@ function nachrichtDetail(nid) {
       zurueck.onclick = () => { ta.value = vorher; ta.dispatchEvent(new Event('input')); zurueck.hidden = true; toast('Dein Text ist wieder da'); };
       toast('✓ Verbessert – bitte kurz prüfen');
     } catch (err) { toast('Verbessern fehlgeschlagen: ' + err.message); }
-    finally { k.disabled = false; k.textContent = '🪄 Text verbessern'; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
+    finally { k.disabled = false; k.textContent = '🪄 Verbessern'; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
   };
   document.getElementById('ki-diktat').onclick = () => sprachKnopf({ knopf: 'ki-diktat', status: 'ki-diktat-status', ruhe: '🎤 Diktieren', zweck: 'Nachricht',
     demo: 'Bedank dich und schreib, dass der Artikel morgen verschickt wird',
