@@ -1272,7 +1272,14 @@ details[open]>summary.eb-kopf::after{transform:rotate(90deg)}
 .eb-titel b{display:block;font-size:15px;line-height:1.3}
 .chat .blase.ebay .eb-titel small{display:block;font-size:12px;margin:2px 0 0;color:var(--grau)}
 .blase.ebay p{margin:10px 0 0;white-space:pre-line}
-.blase.ebay dl+p{padding-top:10px;margin-top:0;border-top:1px solid var(--linie)}
+/* Der Text von eBay steht auf einer eigenen hellen Fläche mit farbigem Rand, damit man ihn von den Nummern unterscheidet */
+.eb-text{margin-top:10px;padding:11px 13px;border-radius:12px;background:var(--karte);border-left:4px solid var(--blau)}
+html.thema .eb-text{border-left-color:var(--a)}
+html.dunkel .eb-text{background:rgba(91,140,255,.16)}
+.eb-text>p:first-child,.eb-text>dl:first-child{margin-top:0}
+.eb-text>dl:first-child>div:first-child{border-top:0;padding-top:0}
+.eb-text>.eb-ganz:first-child{margin-top:0}
+.eb-hinweis+.btn{display:inline-block}
 .blase.ebay dl{margin:10px 0 0;font-size:13.5px}
 .blase.ebay dl>div{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-top:1px solid var(--linie)}
 .blase.ebay dt{color:var(--grau);flex:none;max-width:45%}

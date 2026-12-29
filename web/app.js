@@ -2506,8 +2506,8 @@ const ebayAuf = new Set(); // aufgeklappte eBay-Meldungen (bleiben beim Neuzeich
 function ebayMeldung(m, neueste) {
   const k = ebayKurz(m.text, m.thema), s = String(m.datum) + k.titel, voll = s + '|ganz';
   const bild = /geschlossen|abgeschlossen|erledigt/i.test(k.titel) ? '✅' : /erstatt/i.test(k.titel) ? '💶' : /r(ü|ue)ckgabe|r(ü|ue)cksend|zur(ü|ue)ckgeben/i.test(k.titel) ? '↩️' : '📦';
-  const inhalt = `${k.fakten.length ? `<dl>${k.fakten.map(([n, w]) => `<div><dt>${esc(n)}</dt><dd>${esc(w)}</dd></div>`).join('')}</dl>` : ''}${k.text ? `<p>${esc(k.text)}</p>` : ''}
-    <details class="eb-ganz" data-ebauf="${esc(voll)}"${ebayAuf.has(voll) ? ' open' : ''}><summary>Ganzer Text von eBay</summary><div>${esc(k.ganz)}</div></details>`;
+  const dl = l => l.length ? `<dl>${l.map(([n, w]) => `<div><dt>${esc(n)}</dt><dd>${esc(w)}</dd></div>`).join('')}</dl>` : '';
+  const inhalt = `${dl(k.fakten)}<div class="eb-text">${k.text ? `<p>${esc(k.text)}</p>` : ''}<details class="eb-ganz" data-ebauf="${esc(voll)}"${ebayAuf.has(voll) ? ' open' : ''}><summary>Ganzer Text von eBay</summary><div>${esc(k.ganz)}</div></details></div>`;
   const kopf = `<span class="eb-bild">${bild}</span><span class="eb-titel"><b>${esc(k.titel)}</b><small class="hinweis">eBay · ${nUhr(m.datum)}</small></span>`;
   return neueste ? `<div class="blase ebay"><div class="eb-kopf">${kopf}</div>${inhalt}</div>`
     : `<details class="blase ebay" data-ebauf="${esc(s)}"${ebayAuf.has(s) ? ' open' : ''}><summary class="eb-kopf">${kopf}</summary>${inhalt}</details>`;
@@ -2549,7 +2549,7 @@ function nachrichtDetail(nid) {
     ${gruppe.some(x => x.vonEbay && /r(ü|ue)ckgabe|r(ü|ue)cksend/i.test(x.betreff || '')) ? '<button type="button" class="btn ghost klein" id="n-zur-rueckgabe" style="margin-bottom:10px">↩️ Zur Rückgabe</button>' : ''}
     <div class="karte chat">${blasen}</div>
     ${n.angebot ? angebotKarte(n) : ''}
-    ${n.vonEbay ? `<div class="karte"><p class="hinweis" style="margin:0 0 10px">Auf Meldungen von eBay kann man nicht antworten.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
+    ${n.vonEbay ? `<div class="karte"><p class="hinweis eb-hinweis" style="margin:0 0 12px">Auf Meldungen von eBay kann man nicht antworten.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
       <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder diktieren, z. B. „Bedank dich, geht morgen raus“">${esc(n.entwurf || '')}</textarea>
