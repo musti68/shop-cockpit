@@ -1647,6 +1647,8 @@ async function holeNachrichten(token, env, opts = {}) {
   return [...alle_, ...angebote];
 }
 
+// eBay nennt bei Preisvorschlägen nur das Ablaufdatum. Vorschlag und Gegenangebot gelten 24 Stunden → so lange vorher kam er an (nie in der Zukunft).
+const vorschlagSeit = ab => new Date(Math.min(Date.now(), new Date(ab).getTime() - 24 * 36e5)).toISOString();
 // Offene Preisvorschläge von Käufern (Trading API GetBestOffers, alle Artikel)
 async function holePreisvorschlaege(token) {
   // Alle (auch angenommene, abgelehnte, beantwortete) – klappt das nicht, nur die offenen
@@ -1663,13 +1665,13 @@ async function holePreisvorschlaege(token) {
       if (wert(o, 'BestOfferCodeType') === 'SellerCounterOffer') {
         const ab = wert(o, 'ExpirationTime');
         meineGegen[itemId + '|' + (entx(wert(teil(o, 'Buyer'), 'UserID')) || '').toLowerCase()] = { preis: Number(wert(o, 'Price') || 0),
-          datum: ab ? new Date(new Date(ab).getTime() - 48 * 36e5).toISOString() : '', status: wert(o, 'Status') };
+          datum: ab ? vorschlagSeit(ab) : '', status: wert(o, 'Status') };
         continue;
       }
       const preis = Number(wert(o, 'Price') || 0), menge = Number(wert(o, 'Quantity') || 1), ablauf = wert(o, 'ExpirationTime');
       const kaeufer = entx(wert(teil(o, 'Buyer'), 'UserID')) || 'Käufer';
       const gegen = wert(o, 'BestOfferCodeType') === 'BuyerCounterOffer';
-      const datum = ablauf ? new Date(new Date(ablauf).getTime() - 48 * 36e5).toISOString() : new Date().toISOString();
+      const datum = ablauf ? vorschlagSeit(ablauf) : new Date().toISOString();
       const nachricht = nurText(entx(wert(o, 'BuyerMessage')));
       const p = v => v.toFixed(2).replace('.', ',') + ' €';
       const st = wert(o, 'Status') || 'Active', erledigt = st !== 'Active' && st !== 'Pending' ? (ERLEDIGT[st] || st.toLowerCase()) : null;
@@ -1704,6 +1706,13 @@ async function gegenAnhaengen(env, liste) {
 async function angeboteMitVerlauf(token, env, aktuell) {
   const verlauf = await env.SPEICHER.get('bo:verlauf', 'json') || [];
   let geaendert = false;
+  // Früher gemerkte Vorschläge standen einen Tag zu früh (mit 48 statt 24 Stunden gerechnet) → einmal geradeziehen
+  for (const v of verlauf) if (v.angebot.ablauf && new Date(v.angebot.ablauf) - new Date(v.datum) === 48 * 36e5) {
+    const alt = v.datum, plus = d => new Date(new Date(d).getTime() + 24 * 36e5).toISOString();
+    v.datum = plus(alt); for (const t of v.verlauf || []) if (t.datum === alt) t.datum = v.datum;
+    if (v.angebot.gegen?.datum && v.angebot.gegen.status !== undefined) v.angebot.gegen.datum = plus(v.angebot.gegen.datum);
+    geaendert = true;
+  }
   const offen = new Set(aktuell.filter(n => !n.angebot.erledigt).map(n => n.id));
   for (const n of aktuell) {
     const alt = verlauf.find(v => v.id === n.id);

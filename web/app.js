@@ -2839,7 +2839,7 @@ function angebotErgebnis(n) {
   if (o.gegen && o.gegen.status === 'Expired') return { text: '⌛ Dein Gegenangebot ist abgelaufen', klasse: 'grau' };
   if (/gegen/i.test(st) || o.gegen) {
     const seit = o.gegen?.datum ? new Date(o.gegen.datum).getTime() : new Date(n.datum).getTime();
-    return Date.now() - seit < 48 * 36e5 ? { text: '⏳ Gegenangebot gesendet – Käufer hat noch nicht geantwortet', klasse: 'gelb' }
+    return Date.now() - seit < 24 * 36e5 ? { text: '⏳ Gegenangebot gesendet – Käufer hat noch nicht geantwortet', klasse: 'gelb' }
       : { text: '⌛ Käufer hat auf dein Gegenangebot nicht reagiert', klasse: 'grau' };
   }
   return { text: st || 'erledigt', klasse: /abgelehnt|abgelaufen|zurück/i.test(st) ? 'grau' : 'gruen' };
