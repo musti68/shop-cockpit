@@ -1287,3 +1287,8 @@ html.dunkel .eb-text{background:rgba(91,140,255,.16)}
 .eb-ganz{margin-top:8px;font-size:13px}
 .eb-ganz summary{color:var(--grau);cursor:pointer;padding:4px 0}
 .eb-ganz>div{white-space:pre-line;color:var(--grau);font-size:12.5px;line-height:1.4;padding-top:4px}
+
+/* Übersetzte Bewertung: Original zum Aufklappen */
+.fb-original{font-size:13px;color:var(--grau);margin:0 0 8px;white-space:normal}
+.fb-original summary{cursor:pointer;padding:3px 0}
+.blase>p:first-child{margin-top:0!important}

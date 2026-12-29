@@ -2883,6 +2883,8 @@ function fbBereit(box) {
   return true;
 }
 const fbVerkauf = f => alleVerkaeufe().find(v => (v.artikelNr === f.itemId || v.sku === f.itemId) && (v.kaeufer || '').toLowerCase() === (f.von || f.kaeufer || '').toLowerCase());
+// Bewertung auf Deutsch, das Original lässt sich aufklappen
+const fbText = f => f.deutsch ? `<p style="margin:6px 0 2px">${esc(f.deutsch)}</p><details class="fb-original"><summary>Übersetzt · Original ansehen</summary>${esc(f.text)}</details>` : `<p style="margin:6px 0">${esc(f.text)}</p>`;
 function fbErhaltenSeite() {
   const box = document.getElementById('bew-bereich'); if (!box || !fbBereit(box)) return;
   const d = fbDaten, symbol = { Positive: '🟢', Neutral: '⚪', Negative: '🔴' };
@@ -2906,7 +2908,7 @@ function fbErhaltenSeite() {
     ${kurz.knopf}
     ${kurz.liste.map(f => { const v = fbVerkauf(f); return `<div class="karte fb-eintrag ${f.typ}">
       <div class="zeile" style="justify-content:space-between;gap:8px"><b>${symbol[f.typ] || '•'} ${esc(f.von)} <span class="hinweis">(${f.punkteVon})</span></b><span class="hinweis">${datum(f.zeit)}</span></div>
-      <p style="margin:6px 0">${esc(f.text)}</p>
+      ${fbText(f)}
       <button type="button" class="fb-artikel" ${v ? `data-fbvk="${esc(v.id)}"` : 'disabled'}>${esc(f.titel || 'Artikel ' + f.itemId)}${f.preis ? ' · ' + euro(f.preis) : ''}${v ? ' ›' : ''}</button>
       ${f.antwort ? `<div class="blase ich" style="margin-top:8px"><div class="hinweis">Deine Antwort</div>${esc(f.antwort)}</div>` : ''}
       ${f.typ !== 'Positive' ? fbLoeschZeile(f) : ''}
@@ -2958,7 +2960,7 @@ async function fbLoeschung(f, neu) {
   }
   const c = CHANCE[p.chance] || CHANCE.gering, beantragt = (S.fbBeantragt || {})[f.id];
   const html = `<h3>🛡 Löschung prüfen</h3>
-    <div class="blase">${esc(f.text)}</div>
+    <div class="blase">${fbText(f)}</div>
     <div class="fb-urteil"><b class="${c[1]}">${c[0]}</b><span>${esc(LOESCH_GRUND[p.grund] || '')}</span></div>
     <p style="margin:6px 0">${esc(p.erklaerung)}</p>
     ${p.pruefen?.length ? `<p class="hinweis" style="margin:4px 0 0"><b>Vorher nachsehen:</b></p><ul class="fb-liste">${p.pruefen.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -2995,7 +2997,7 @@ function fbAntworten(f) {
   if (!f) return;
   const vorschlag = f.typ === 'Positive' ? `Vielen Dank für Ihre Bewertung! Wir freuen uns, dass alles gepasst hat.` : `Es tut uns leid, dass nicht alles gepasst hat. Bitte schreiben Sie uns – wir finden gemeinsam eine Lösung.`;
   dialog(`<h3>↩️ Antwort auf die Bewertung von ${esc(f.von)}</h3>
-    <div class="blase">${esc(f.text)}</div>
+    <div class="blase">${fbText(f)}</div>
     <p class="hinweis">Die Antwort steht öffentlich unter der Bewertung und kann nicht mehr geändert werden. Sachlich und freundlich bleiben.</p>
     <label>Deine Antwort (max. 500 Zeichen)</label><textarea name="text" maxlength="500" required>${esc(vorschlag)}</textarea>
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn gruen" value="ja">Weiter …</button></div>`,
