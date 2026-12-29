@@ -1340,6 +1340,7 @@ async function artikelDetails(aid) {
     </div>
     <div class="zeile" style="margin-top:12px;gap:8px;flex-wrap:wrap">
       ${live() ? '<button type="button" class="btn klein" id="ad-preis">💶 Preis</button><button type="button" class="btn klein ghost" id="ad-bestand">📦 Bestand</button>' : ''}
+      <button type="button" class="btn klein ghost" id="ad-anzeige" data-anzeige="${a.id}">${anzeigeText2(a)}</button>
       <button type="button" class="btn klein ghost" id="ad-bearb">🛠 Bearbeiten</button>
       <button type="button" class="btn klein ghost" id="ad-vorlage">📋 Als Vorlage</button>
       ${live() ? `<a class="btn klein ghost" href="https://www.ebay.de/itm/${encodeURIComponent(a.id)}" target="_blank" rel="noopener">Bei eBay ↗</a>` : ''}
@@ -1347,7 +1348,7 @@ async function artikelDetails(aid) {
   fotoFliegt();
   const zu = () => document.getElementById('dialog').close();
   const knopf = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = () => { zu(); setTimeout(f, 50); }; };
-  knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id)); knopf('ad-bearb', () => bearbeitenOeffnen(a.id));
+  knopf('ad-preis', () => preisAendern(a.id)); knopf('ad-bestand', () => bestandAendern(a.id)); knopf('ad-vorlage', () => alsVorlage(a.id)); knopf('ad-bearb', () => bearbeitenOeffnen(a.id)); knopf('ad-anzeige', () => anzeigeAendern(a.id)); anzeigenLaden();
   document.querySelectorAll('[data-advk]').forEach(b => b.onclick = () => { zu(); setTimeout(() => verkaufDetails(b.dataset.advk), 50); });
   // Varianten (nur live, von eBay nachladen)
   if (live()) {
@@ -1445,6 +1446,7 @@ function bestand() {
         </select></label>
     </div>
     ${rabattLeiste()}
+    <p class="hinweis" id="an-zeile" style="margin:0 0 10px"></p>
     <button type="button" class="btn ghost" id="b-mehrere" style="width:100%;margin-bottom:10px">☑️ Mehrere auf einmal ändern</button>
     <div class="artikel-liste">
       ${l.map(a => { const knapp = a.bestand <= a.mindest; return `<div class="art${knapp ? ' knapp' : ''}" data-suche="${esc((a.titel + ' ' + a.sku + ' ' + a.id).toLowerCase())}">
@@ -1462,7 +1464,7 @@ function bestand() {
           <label>Verp. €<input type="number" min="0" step="0.01" inputmode="decimal" data-verp="${esc(a.sku)}" placeholder="${String(kosten().verpackung).replace('.', ',')}" value="${kosten().verp[a.sku] ?? ''}"></label>
         </div>
         ${variantenChips(a)}${rabattZeile(a)}
-        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button>${rabattKnopf(a)}<button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
+        <div class="zeile" style="gap:6px;margin-top:8px"><button type="button" class="btn klein" data-bearb="${a.id}">🛠 Bearbeiten</button>${rabattKnopf(a)}${anzeigeKnopf(a)}<button type="button" class="btn klein ghost" data-titel="${a.id}">✎ Titel</button>${a.interessenten ? `<button class="btn klein ghost" data-interessenten="${a.id}">💌 Angebot an Interessenten</button>` : ''}<button class="btn klein ghost" data-vorlage="${a.id}" title="Neues Angebot mit diesen Angaben anlegen">📋 Als Vorlage</button></div>
       </div>`; }).join('')}
       ${l.length ? '' : `<div class="karte"><div class="leer">${blatt === 'b:wenig' ? 'Alle Artikel ausreichend auf Lager ✓' : 'Keine Artikel'}</div></div>`}
     </div>
@@ -1473,7 +1475,7 @@ function bestand() {
   $inhalt.querySelectorAll('[data-bearb]').forEach(b => b.onclick = () => bearbeitenOeffnen(b.dataset.bearb));
   $inhalt.querySelectorAll('[data-vorlage]').forEach(b => b.onclick = () => alsVorlage(b.dataset.vorlage));
   $inhalt.querySelectorAll('[data-detail]').forEach(b => b.onclick = () => artikelDetails(b.dataset.detail));
-  rabattVerbinden();
+  rabattVerbinden(); anzeigenVerbinden();
   zurueckVerbinden();
   $inhalt.querySelectorAll('[data-interessenten]').forEach(b => b.onclick = () => interessentenAngebot(b.dataset.interessenten));
   $inhalt.querySelectorAll('input[data-feld]').forEach(inp => inp.onchange = () => {
@@ -1687,35 +1689,57 @@ const reglerBereich = u => u ? tarifBereich(u).map(x => (x - 2) / (tarifMax(u) -
 const sichtbar = (t, u) => t < tarifBereich(u)[0] ? 'Weniger Sichtbarkeit als empfohlen' : t > tarifBereich(u)[1] ? 'Mehr Sichtbarkeit als empfohlen' : 'Empfohlene Sichtbarkeit';
 function anzeigeInhalt(z, u) {
   const t = tarifZahl(z.tarif), gut = t >= 2 && t <= 100;
-  return `<div class="az-zahl"><button type="button" id="az-minus" aria-label="Weniger">−</button><label><input id="az-tarif" type="number" min="2" max="100" step="0.1" inputmode="decimal" aria-label="Anzeigentarif in Prozent" value="${esc(z.tarif)}"><span>%</span></label><button type="button" id="az-plus" aria-label="Mehr">+</button></div>
+  if (z.da?.dynamisch) return `<p>eBay stellt den Tarif für diesen Artikel automatisch ein. Ändern kannst du das nur bei eBay im Verkäufer-Cockpit unter Marketing.</p>${anzeigeEnde(z)}<div class="ab-knoepfe" style="margin-top:14px"><button type="button" class="btn ghost" id="az-nein">Schließen</button></div>`;
+  return `${z.da ? `<p class="az-jetzt">${z.da.status === 'pause' ? 'Kampagne pausiert, Tarif' : z.da.status === 'geplant' ? 'Geplant mit' : 'Läuft gerade mit'} <b>${tarifText(z.jetzt)}</b></p>` : ''}<div class="az-zahl"><button type="button" id="az-minus" aria-label="Weniger">−</button><label><input id="az-tarif" type="number" min="2" max="100" step="0.1" inputmode="decimal" aria-label="Anzeigentarif in Prozent" value="${esc(z.tarif)}"><span>%</span></label><button type="button" id="az-plus" aria-label="Mehr">+</button></div>
     <input id="az-regler" type="range" min="2" max="${tarifMax(u)}" step="0.1" aria-label="Anzeigentarif" value="${t || 2}" style="--von:${reglerBereich(u)[0]};--bis:${reglerBereich(u)[1]}">
     <div class="az-enden"><span>2 %</span><span id="az-sicht">${u && gut ? sichtbar(t, u) : ''}</span><span>${tarifMax(u)} %</span></div>
-    <div class="ab-werte az-werte">${u ? `<div><span>Empfohlen</span><p><b>${tarifBereich(u).map(x => String(x).replace('.', ',')).join(' bis ')} %</b><small>Dunkler Bereich auf dem Regler</small></p></div>` : ''}<div><span>Üblicher Tarif</span><p>${z.laedt ? '⏳ Frage eBay …' : u ? `${tarifText(u)} <button type="button" class="link-knopf" id="az-ueblich" ${t === tarifZahl(u) ? 'hidden' : ''}>übernehmen</button><small>In deiner Kategorie, laut eBay</small>` : `${z.fehler ? esc(z.fehler) : 'Noch keiner von eBay'} <button type="button" class="link-knopf" id="az-nochmal">Nochmal fragen</button>`}</p></div>
-      ${z.empfohlen ? '<div><span>eBay rät</span><p>Artikel bewerben</p></div>' : ''}
-      <div><span>Gebühr</span><p id="az-text">${anzeigeText(z)}</p></div></div>
-    <p class="hinweis" style="margin:12px 0 0">Du zahlst nur bei einem Verkauf, wenn in den 30 Tagen davor jemand auf die Anzeige getippt hat. Das muss nicht der Käufer selbst sein.</p>
+    <div class="ab-werte az-werte">${u ? `<div><span>Empfohlen</span><p><b>${tarifBereich(u).map(x => String(x).replace('.', ',')).join(' bis ')} %</b>${z.bestand ? '' : '<small>Dunkler Bereich auf dem Regler</small>'}</p></div>` : ''}<div><span>Üblicher Tarif</span><p>${z.laedt ? '⏳ Frage eBay …' : u ? `${tarifText(u)} <button type="button" class="link-knopf" id="az-ueblich" ${t === tarifZahl(u) ? 'hidden' : ''}>übernehmen</button>${z.bestand ? '' : '<small>In deiner Kategorie, laut eBay</small>'}` : `${z.fehler ? esc(z.fehler) : 'Noch keiner von eBay'} <button type="button" class="link-knopf" id="az-nochmal">Nochmal fragen</button>`}</p></div>
+      ${z.empfohlen && !z.bestand ? '<div><span>eBay rät</span><p>Artikel bewerben</p></div>' : ''}
+      <div><span>Gebühr</span><p id="az-text">${anzeigeText(z)}</p></div>${z.bestand ? `<div><span>Bleibt dir</span><p id="az-bleibt">${anzeigeBleibt(z)}</p></div>` : ''}</div>
+    <p class="hinweis" style="margin:12px 0 0">Du zahlst nur bei einem Verkauf, wenn in den 30 Tagen davor jemand auf die Anzeige getippt hat. Das muss nicht der Käufer selbst sein.${z.da ? ' Es gilt der Tarif, der beim Verkauf eingestellt ist.' : ''}</p>
     <p id="az-fehler" style="color:var(--rot)${z.nein ? '' : ';display:none'}">${esc(z.nein || '')}</p>
-    <div class="ab-knoepfe" style="margin-top:14px"><button type="button" class="btn" id="az-los" ${gut && !z.sendet ? '' : 'disabled'}>${z.sendet ? '⏳ Moment …' : `Mit ${gut ? tarifText(t) : '…'} bewerben`}</button><button type="button" class="btn ghost" id="az-nein">Ohne Anzeige</button></div>`;
+    <div class="ab-knoepfe" style="margin-top:14px${z.endeFrage ? ';display:none' : ''}"><button type="button" class="btn" id="az-los" ${gut && !z.sendet && t !== z.jetzt ? '' : 'disabled'}>${z.sendet ? '⏳ Moment …' : anzeigeLos(z, t, gut)}</button><button type="button" class="btn ghost" id="az-nein">${z.bestand ? 'Abbrechen' : 'Ohne Anzeige'}</button></div>${anzeigeEnde(z)}`;
+}
+const anzeigeLos = (z, t, gut) => z.da ? (gut && t === z.jetzt ? 'Tarif unverändert' : `Auf ${gut ? tarifText(t) : '…'} ändern`) : `Mit ${gut ? tarifText(t) : '…'} bewerben`;
+const anzeigeEnde = z => !z.da ? '' : z.endeFrage ? `<div class="az-ende"><p>Anzeige wirklich beenden? Der Artikel bleibt online, wird aber nicht mehr beworben.</p><div class="ab-knoepfe"><button type="button" class="btn" id="az-ende-ja" ${z.sendet ? 'disabled' : ''}>Ja, beenden</button><button type="button" class="btn ghost" id="az-ende-nein">Weiter laufen lassen</button></div></div>`
+  : `<button type="button" class="link-knopf az-endknopf" id="az-ende" ${z.sendet ? 'disabled' : ''}>Anzeige beenden</button>`;
+function anzeigeBleibt(z) {
+  if (z.bleibt === null || z.bleibt === undefined) return '<small>Trag den EK ein, dann siehst du es hier.</small>';
+  const t = tarifZahl(z.tarif), b = z.bleibt - z.preis * (t >= 2 && t <= 100 ? t : 0) / 100;
+  return `<b${b < 0 ? ' style="color:var(--rot)"' : ''}>${b < 0 ? 'Verlust: ' : ''}${euro(Math.abs(b))}</b><small>Ohne Anzeige ${euro(z.bleibt)}</small>`;
 }
 function anzeigeText(z) {
   const t = tarifZahl(z.tarif);
   if (!(t >= 2 && t <= 100)) return 'eBay erlaubt 2 bis 100 %.';
-  return z.preis ? `Etwa <b>${euro((z.preis + z.porto) * t / 100)}</b><small>Je Verkauf über die Anzeige, zusätzlich zur normalen Gebühr</small>` : `${tarifText(t)} vom Verkaufsbetrag`;
+  return z.preis ? `${z.vari ? 'Ab etwa' : 'Etwa'} <b>${euro((z.preis + z.porto) * t / 100)}</b><small>Je Verkauf über die Anzeige, ${z.bestand ? 'plus Anteil vom Versand' : 'zusätzlich zur normalen Gebühr'}</small>` : `${tarifText(t)} vom Verkaufsbetrag`;
 }
-function anzeigeFenster(oben = '') {
-  const o = S.anzeigeOffen; if (!o) return;
-  const z = { preis: o.preis, porto: o.porto, tarif: 5, laedt: true }; let u = 0;
+// o.bestand = aus dem Bestand geöffnet: vorhandenen Tarif ändern (o.da, o.jetzt), neu bewerben oder beenden
+function anzeigeFenster(oben = '', o = S.anzeigeOffen) {
+  if (!o) return;
+  const z = { preis: o.preis, porto: o.porto, tarif: o.jetzt || 5, selbst: !!o.jetzt, laedt: true, bestand: o.bestand, da: o.da, jetzt: o.jetzt || 0, bleibt: o.bleibt, vari: o.vari }; let u = 0;
   dialog(`${oben || `<h3>📣 Artikel bewerben</h3><p>„${esc(o.titel)}“</p>`}<div id="az">${anzeigeInhalt(z, u)}</div>`);
   const box = () => document.getElementById('az');
-  const ende = () => { S.anzeigeOffen = null; speichern(); if (tab === 'anbieten') anbieten(); };
+  const ende = () => { if (S.anzeigeOffen && (!o.bestand || S.anzeigeOffen.id === o.id)) { S.anzeigeOffen = null; speichern(); } if (tab === 'anbieten') anbieten(); };
+  const merken = neu => { if (anzeigen.liste) { if (neu) anzeigen.liste[o.id] = neu; else delete anzeigen.liste[o.id]; } anzeigenZeigen(); };
   const malen = () => {
     const el = box(); if (!el) return;
     el.innerHTML = anzeigeInhalt(z, u);
     const $ = i => document.getElementById(i);
+    const zu = () => document.getElementById('dialog').close();
+    if ($('az-ende')) $('az-ende').onclick = () => { z.endeFrage = true; malen(); $('az-ende-ja').scrollIntoView({ block: 'nearest' }); };
+    if ($('az-ende-nein')) $('az-ende-nein').onclick = () => { z.endeFrage = false; malen(); };
+    if ($('az-ende-ja')) $('az-ende-ja').onclick = async () => {
+      z.sendet = true; z.nein = ''; malen();
+      try { if (live()) await api('/api/anzeige-ende', { itemId: o.id }); else await new Promise(r => setTimeout(r, 500)); }
+      catch (e) { z.sendet = false; z.nein = 'Nicht beendet: ' + e.message; malen(); if (!$('az-fehler')) toast(z.nein); return; }
+      merken(null); if (box()) zu(); toast('✓ Anzeige beendet');
+    };
+    if (z.da?.dynamisch) { $('az-nein').onclick = zu; return; }
     const neu = (w, von) => { z.tarif = w; z.selbst = true; const t = tarifZahl(w), gut = t >= 2 && t <= 100;
       if (von !== 'zahl') $('az-tarif').value = t; if (von !== 'regler') $('az-regler').value = t;
       $('az-text').innerHTML = anzeigeText(z); $('az-sicht').textContent = u && gut ? sichtbar(t, u) : ''; if ($('az-ueblich')) $('az-ueblich').hidden = t === tarifZahl(u);
-      $('az-los').disabled = !gut; $('az-los').textContent = `Mit ${gut ? tarifText(t) : '…'} bewerben`; };
+      if ($('az-bleibt')) $('az-bleibt').innerHTML = anzeigeBleibt(z);
+      $('az-los').disabled = !gut || t === z.jetzt; $('az-los').textContent = anzeigeLos(z, t, gut); };
     $('az-regler').oninput = e => neu(+e.target.value, 'regler');
     $('az-minus').onclick = () => neu(Math.max(2, tarifZahl(tarifZahl(z.tarif) - .1)));
     $('az-plus').onclick = () => neu(Math.min(100, Math.max(2, tarifZahl(tarifZahl(z.tarif) + .1))));
@@ -1723,18 +1747,21 @@ function anzeigeFenster(oben = '') {
     $('az-tarif').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }; // Enter soll das Fenster nicht schließen
     $('az-tarif').oninput = e => neu(e.target.value, 'zahl');
     if ($('az-nochmal')) $('az-nochmal').onclick = fragen;
-    $('az-nein').onclick = () => { ende(); document.getElementById('dialog').close(); };
+    $('az-nein').onclick = () => { if (!o.bestand) ende(); zu(); };
     $('az-los').onclick = async () => {
       const t = tarifZahl(z.tarif); z.sendet = true; z.nein = ''; malen();
       try { if (live()) await api('/api/anzeige', { itemId: o.id, tarif: t }); else await new Promise(r => setTimeout(r, 500)); }
       catch (e) { z.sendet = false; z.nein = 'Hat nicht geklappt: ' + e.message; return malen(); }
-      ende(); if (box()) box().innerHTML = `<p>✅ Anzeige läuft mit <b>${tarifText(t)}</b>.</p><p class="hinweis">Ändern oder beenden kannst du sie bei eBay im Verkäufer-Cockpit unter Marketing.</p><div class="ab-knoepfe"><button class="btn" value="ok">Fertig</button></div>`;
+      ende(); merken({ tarif: t, status: z.da?.status || 'laeuft' });
+      if (o.bestand) { if (box()) zu(); return toast(z.da ? `✓ Anzeigentarif ist jetzt ${tarifText(t)}` : `✓ Anzeige läuft mit ${tarifText(t)}`); }
+      if (box()) box().innerHTML = `<p>✅ Anzeige läuft mit <b>${tarifText(t)}</b>.</p><p class="hinweis">Ändern oder beenden kannst du sie im Bestand beim Artikel mit „📣“.</p><div class="ab-knoepfe"><button class="btn" value="ok">Fertig</button></div>`;
     };
   };
   // Ein ganz neuer Artikel ist bei eBay manchmal erst nach ein paar Sekunden bekannt → bis zu 3-mal fragen
   const fragen = async () => {
+    if (z.da?.dynamisch) return malen();
     z.laedt = true; z.fehler = ''; malen();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < (o.bestand ? 1 : 3); i++) {
       if (i) await new Promise(r => setTimeout(r, 4000));
       if (i && !box()) return;
       try { const r = live() ? await api('/api/anzeige-tarif', { itemId: o.id }) : { tarif: 6.5, empfohlen: true }; u = +r.tarif || 0; z.empfohlen = !!r.empfohlen; z.fehler = ''; }

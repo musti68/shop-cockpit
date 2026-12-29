@@ -465,6 +465,13 @@ export default {
         const b = await req.json();
         return json({ url: await bildHochladen(await zugang(env), b.b64, b.typ) });
       }
+      if (url.pathname === '/api/anzeigen') return json(await anzeigenListe(await zugang(env)));
+      if (url.pathname === '/api/anzeige-ende' && req.method === 'POST') {
+        const b = await req.json();
+        if (!/^\d+$/.test(String(b.itemId || ''))) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
+        await anzeigeBeenden(await zugang(env), b.itemId);
+        return json({ ok: true });
+      }
       if (['/api/anzeige-tarif', '/api/anzeige'].includes(url.pathname) && req.method === 'POST') {
         const b = await req.json(), tarif = Math.round(Number(b.tarif) * 10) / 10;
         if (!/^\d+$/.test(String(b.itemId || ''))) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
@@ -2074,13 +2081,56 @@ async function anzeigeTarif(token, itemId) {
   const ad = (j.listingRecommendations || []).find(l => String(l.listingId) === String(itemId))?.marketing?.ad || {}, b = ad.bidPercentages || [];
   return { tarif: Number((b.find(p => p.basis === 'TRENDING') || b[0])?.value) || 0, empfohlen: ad.promoteWithAd === 'RECOMMENDED' };
 }
+const anzeigenRuf = token => async (pfad, body, methode) => {
+  const r = await fetch(`${EBAY}/sell/marketing/v1/${pfad}`, { method: methode || (body ? 'POST' : 'GET'), headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Content-Language': 'de-DE' }, body: body && JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, j, ort: r.headers.get('Location') || '', nr: (j.errors || []).map(f => f.errorId), text: (j.errors || []).map(f => f.longMessage || f.message).join(' · ') || 'Fehler ' + r.status };
+};
+const anzeigenPruefen = r => { if (r.ok) return r; if (r.status === 401 || (r.status === 403 && /scope|permission|access/i.test(r.text))) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.'); throw new Error(r.text); };
+// Alle offenen Kampagnen der Basis-Strategie (Gebühr nur bei Verkauf), laufende zuerst. Bezahlung pro Klick bleibt außen vor.
+const KAMPAGNE_STATUS = { RUNNING: 'laeuft', ENDING_SOON: 'laeuft', PAUSED: 'pause', SYSTEM_PAUSED: 'pause', SCHEDULED: 'geplant', PENDING: 'geplant' };
+async function anzeigenKampagnen(ruf) {
+  const alle = [];
+  for (let o = 0; o < 2000; o += 500) {
+    const j = anzeigenPruefen(await ruf(`ad_campaign?marketplace_id=EBAY_DE&limit=500&offset=${o}`)).j;
+    alle.push(...(j.campaigns || [])); if (!j.next || !(j.campaigns || []).length) break;
+  }
+  return alle.filter(c => KAMPAGNE_STATUS[c.campaignStatus] && c.fundingStrategy?.fundingModel === 'COST_PER_SALE')
+    .map(c => ({ id: c.campaignId, status: KAMPAGNE_STATUS[c.campaignStatus], dynamisch: c.fundingStrategy.adRateStrategy === 'DYNAMIC', tarif: Number(c.fundingStrategy.bidPercentage) || 0 }))
+    .sort((a, b) => (a.status === 'laeuft' ? 0 : 1) - (b.status === 'laeuft' ? 0 : 1));
+}
+async function anzeigenListe(token) {
+  const ruf = anzeigenRuf(token), k = await anzeigenKampagnen(ruf), anzeigen = {}; let rufe = 0, unvollstaendig = false;
+  for (const c of k) for (let o = 0; ; o += 500) {
+    if (++rufe > 25) { unvollstaendig = true; return { anzeigen, unvollstaendig }; } // Cloudflare erlaubt nur begrenzt viele Abrufe
+    const j = anzeigenPruefen(await ruf(`ad_campaign/${encodeURIComponent(c.id)}/ad?limit=500&offset=${o}`)).j;
+    for (const a of j.ads || []) if (a.listingId && !anzeigen[a.listingId]) anzeigen[a.listingId] = { tarif: Number(a.bidPercentage) || c.tarif, status: c.status, dynamisch: c.dynamisch };
+    if (!j.next || !(j.ads || []).length) break;
+  }
+  return { anzeigen, unvollstaendig };
+}
+// Vorhandene Anzeige eines Artikels, immer frisch bei eBay nachgesehen
+async function anzeigeFinden(ruf, itemId) {
+  for (const c of await anzeigenKampagnen(ruf)) {
+    const ad = (anzeigenPruefen(await ruf(`ad_campaign/${encodeURIComponent(c.id)}/ad?listing_ids=${encodeURIComponent(itemId)}`)).j.ads || []).find(a => String(a.listingId) === String(itemId));
+    if (ad) return { pfad: `ad_campaign/${encodeURIComponent(c.id)}/ad/${encodeURIComponent(ad.adId)}`, dynamisch: c.dynamisch };
+  }
+  return null;
+}
+async function anzeigeBeenden(token, itemId) {
+  const ruf = anzeigenRuf(token), da = await anzeigeFinden(ruf, itemId);
+  if (!da) return; // schon beendet
+  const r = await ruf(da.pfad, null, 'DELETE');
+  if (!r.nr.includes(35044)) anzeigenPruefen(r);
+}
+// Läuft schon eine Anzeige, wird nur ihr Tarif geändert – sonst neue Anzeige in der App-Kampagne
 async function anzeigeAnlegen(token, itemId, tarif) {
-  const ruf = async (pfad, body) => {
-    const r = await fetch(`${EBAY}/sell/marketing/v1/${pfad}`, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Content-Language': 'de-DE' }, body: body && JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    return { ok: r.ok, status: r.status, j, ort: r.headers.get('Location') || '', nr: (j.errors || []).map(f => f.errorId), text: (j.errors || []).map(f => f.longMessage || f.message).join(' · ') || 'Fehler ' + r.status };
-  };
-  const pruefen = r => { if (r.ok) return r; if (r.status === 401 || (r.status === 403 && /scope|permission|access/i.test(r.text))) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.'); throw new Error(r.text); };
+  const ruf = anzeigenRuf(token), pruefen = anzeigenPruefen, alt = await anzeigeFinden(ruf, itemId);
+  if (alt) {
+    if (alt.dynamisch) throw new Error('eBay stellt den Tarif hier automatisch ein. Bitte bei eBay im Verkäufer-Cockpit unter Marketing ändern.');
+    pruefen(await ruf(alt.pfad + '/update_bid', { bidPercentage: tarif.toFixed(1) }));
+    return;
+  }
   const satz = tarif.toFixed(1), da = pruefen(await ruf(`ad_campaign?campaign_name=${encodeURIComponent(KAMPAGNE)}&marketplace_id=EBAY_DE`)).j.campaigns || [];
   let k = da.find(c => ['RUNNING', 'SCHEDULED'].includes(c.campaignStatus))?.campaignId;
   if (!k) { // Name ist nach dem Beenden weiter belegt → dann mit Datum
