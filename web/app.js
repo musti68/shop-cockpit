@@ -645,7 +645,7 @@ function zeichnen() {
   zaehlerSetzen(); leisteZeigen(); syncLeiste();
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('aktiv', b.dataset.tab === tab || (b.dataset.tab === 'mehr' && MEHR.some(m => m[0] === tab)))); tabPille();
   const altesBild = zurueckSchnappschuss();
-  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, urlaub: urlaubSeite, einkaeufe: einkaeufeSeite, verpackung: verpackungSeite, zeiten: zeitenSeite })[tab]();
+  ({ uebersicht, bestand, anbieten, verkaeufe, nachrichten, einstellungen, mehr, steuer: steuerSeite, steuerzurueck: steuerZurueckSeite, preise: preisSeite, markt: marktSeite, schwach: schwachSeite, nachbestellen: nachbestellSeite, quote: quoteSeite, saison: saisonSeite, gutschein: gutscheinSeite, urlaub: urlaubSeite, einkaeufe: einkaeufeSeite, verpackung: verpackungSeite, zeiten: zeitenSeite })[tab]();
   statusAuffrischen();
   ansichtAnimieren();
   if (altesBild) zurueckGleiten(altesBild);
@@ -737,6 +737,7 @@ const MEHR = [
   ['einkaeufe', 'Einkäufe', 'Alibaba & Co.: was unterwegs ist, mit Sendungsverfolgung', '#ff6a00', '<path d="M3 5h2.5l2 11h10l2-8H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="16" cy="19.5" r="1.3"/>'],
   ['verpackung', 'Verpackung', 'Wie viele Kartons und Taschen noch da sind', '#a2743b', '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>'],
   ['steuer', 'Steuer-Export', 'Monats- und Jahresbericht als Excel oder PDF', '#5856d6', '<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>'],
+  ['steuerzurueck', 'Steuer zurückholen', 'Was du am Jahresende vom Finanzamt zurückbekommst', '#1f9d6b', '<path d="M9 7L4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/><path d="M19 5h-4a2 2 0 0 0 0 4h2"/>'],
   ['markt', 'Gut verkauft', 'Was bei eBay in den letzten 30 Tagen gut lief – Ideen für neue Artikel', '#34c759', '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'],
   ['preise', 'Preis-Assistent', 'Deine Preise im Vergleich zur Konkurrenz', '#ff2d55', '<path d="M3 12l9-9h8v8l-9 9z"/><circle cx="15.5" cy="8.5" r="1.5"/>'],
   ['schwach', 'Ladenhüter', 'Lange ohne Verkauf – Tipps, neuer Titel, Preis, Angebot', '#af52de', '<path d="M12 3v9l5 3"/><circle cx="12" cy="12" r="9"/>'],
@@ -3420,7 +3421,7 @@ document.getElementById('warnleiste').onclick = () => { tab = 'uebersicht'; offe
 // Aus einer Meldung geöffnet (z. B. /#bestand): passenden Bereich zeigen.
 function hashOeffnen() {
   const h = location.hash.slice(1);
-  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison', 'urlaub', 'verpackung'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
+  if (['uebersicht', 'bestand', 'anbieten', 'verkaeufe', 'nachrichten', 'einstellungen', 'mehr', 'steuer', 'steuerzurueck', 'preise', 'markt', 'schwach', 'nachbestellen', 'saison', 'urlaub', 'verpackung'].includes(h)) { tab = h; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'vstatus') { tab = 'uebersicht'; offeneNachricht = null; offenesDetail = h; }
   else if (h === 'rueckgaben') { tab = 'nachrichten'; nachrReiter = 'rueckgabe'; offeneNachricht = null; offenesDetail = null; }
   else if (h === 'bewertungen') { tab = 'nachrichten'; nachrReiter = 'bewertung'; bewUnter = 'erhalten'; offeneNachricht = null; offenesDetail = null; fbDaten = null; }

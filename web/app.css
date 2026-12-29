@@ -1345,3 +1345,23 @@ html.thema .ab-fertig{color:var(--a)}
 .az-jetzt{margin:12px 0 0;text-align:center}
 .az-endknopf{display:block;margin:12px auto 0;color:var(--rot)}
 .az-ende{margin-top:16px;padding-top:14px;border-top:1px solid var(--linie)}.az-ende p{margin:0 0 10px}
+
+/* Steuer zurückholen */
+.sz-jahr { width: auto; margin: 0 0 12px; font-weight: 600; }
+#inhalt .sz-tipp .btn { margin: 0 4px 8px 0; }
+.sz-wahl { display: flex; gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--fuell); border-radius: 14px; }
+.sz-wahl button { flex: 1; min-height: 40px; padding: 6px 8px; border: 0; border-radius: 11px; background: none; color: var(--text); font: inherit; font-size: 14px; font-weight: 600; }
+.sz-wahl button.an { background: var(--blau); color: #fff; }
+html.thema .sz-wahl button.an { background: var(--a); color: var(--knopf-text); }
+.sz-wahl.drei { margin-bottom: 0; }
+.sz-gross { font-size: 38px; font-weight: 800; letter-spacing: -.02em; color: var(--blau); margin: 2px 0 10px; }
+.sz-ende td { font-weight: 800; font-size: 17px; }
+.sz-belege button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; border: 0; border-top: 1px solid var(--linie); background: none; color: var(--text); font: inherit; text-align: left; }
+.sz-belege { margin-top: 10px; }
+.sz-belege span:nth-child(2) { flex: 1; min-width: 0; }
+.sz-belege span b, .sz-belege small { display: block; overflow-wrap: anywhere; }
+.sz-belege small { color: var(--grau); }
+.sz-denken { display: flex; flex-wrap: wrap; gap: 8px; }
+.sz-denken button { min-height: 40px; padding: 8px 13px; border: 0; border-radius: 12px; background: var(--fuell); color: var(--text); font: inherit; font-size: 14px; }
+.sz-ergebnis { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--fuell); }
+.sz-ergebnis b { color: var(--blau); }

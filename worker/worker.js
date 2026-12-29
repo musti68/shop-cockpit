@@ -142,6 +142,11 @@ export default {
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), am Jahresanfang mindestens 120 Tage (Rückgabe-Quote, Stammkunden), 1 Std. zwischengespeichert
       if (url.pathname === '/api/jahr') {
+        const nur = Number(url.searchParams.get('jahr')), dieses = new Date().getUTCFullYear();
+        if (nur) { // ein ganzes Jahr für „Steuer zurückholen“ (dieses oder das letzte)
+          if (nur !== dieses && nur !== dieses - 1 && nur !== dieses + 1) return json({ fehler: 'Dieses Jahr geht nicht' }, 400);
+          return json(await steuerJahr(env, nur));
+        }
         let j = await env.SPEICHER.get('jahr', 'json');
         if (!j || Date.now() - j.zeit > 36e5 || url.searchParams.get('neu')) {
           const token = await zugang(env);
@@ -277,6 +282,21 @@ export default {
         }
         await env.SPEICHER.put('einkaeufe', JSON.stringify(l));
         return json({ ok: true, einkaeufe: l });
+      }
+
+      // Belege für „Steuer zurückholen“ (und die Angaben dazu): je Eintrag gewinnt die neueste Änderung (t)
+      if (url.pathname === '/api/belege') {
+        const l = await env.SPEICHER.get('belege', 'json') || {};
+        if (req.method !== 'POST') return json({ belege: l });
+        const b = await req.json();
+        if (!Array.isArray(b.eintraege)) return json({ fehler: 'Keine Belege' }, 400);
+        const FELDER = ['id', 't', 'weg', 'art', 'name', 'betrag', 'satz', 'steuer', 'datum', 'ek', 'gezahlt'];
+        for (const e of b.eintraege.slice(0, 500)) {
+          if (!e || !/^[a-z0-9]{3,40}$/i.test(e.id || '') || !(e.t > 0) || l[e.id]?.t >= e.t) continue;
+          l[e.id] = Object.fromEntries(FELDER.filter(f => e[f] != null && e[f] !== '').map(f => [f, typeof e[f] === 'string' ? e[f].slice(0, 200) : e[f]]));
+        }
+        await env.SPEICHER.put('belege', JSON.stringify(l));
+        return json({ ok: true, belege: l });
       }
 
       // Verpackung (Kartons, Taschen): ein Stand für alle Geräte, der neueste gewinnt
@@ -1041,11 +1061,11 @@ function adresseAus(z) {
 }
 
 // ---------- Verkäufe (Fulfillment API) ----------
-async function holeVerkaeufe(token, abDatum) {
+async function holeVerkaeufe(token, abDatum, bisDatum) {
   const ab = (abDatum || new Date(Date.now() - 30 * 864e5)).toISOString();
   const bestellungen = [];
   for (let seite = 0; seite < 15; seite++) {
-    const r = await fetch(`${EBAY}/sell/fulfillment/v1/order?limit=200&offset=${seite * 200}&filter=${encodeURIComponent(`creationdate:[${ab}..]`)}`, {
+    const r = await fetch(`${EBAY}/sell/fulfillment/v1/order?limit=200&offset=${seite * 200}&filter=${encodeURIComponent(`creationdate:[${ab}..${bisDatum ? bisDatum.toISOString() : ''}]`)}`, {
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     });
     const j = await r.json();
@@ -1586,16 +1606,32 @@ async function holeGuthaben(env, neu) {
 // Bei eBay gekaufte Versandetiketten der letzten 30 Tage, summiert je Bestellung (Finances API). 20 Min. zwischengespeichert.
 // Alle Geldbewegungen seit 1. Januar des Vorjahres-Monats (max. ~13 Monate) aus der Finances API, 30 Min. zwischengespeichert:
 // Versandetiketten und Verkaufsgebühren je Bestellung sowie sonstige eBay-Gebühren (Anzeige-, Werbegebühren …).
-async function holeFinanzen(token, env) {
-  const gemerkt = await env.SPEICHER.get('finanzen5', 'json');
+// Verkäufe und Gebühren eines ganzen Jahres, vierteljahresweise geholt (sonst wäre bei 3.000 Bestellungen Schluss)
+async function steuerJahr(env, jahr) {
+  const token = await zugang(env), merk = 'steuerjahr:' + jahr, start = Date.UTC(jahr - 1, 11, 31, 22), ende = Math.min(Date.now(), Date.UTC(jahr + 1, 0, 1));
+  let j = await env.SPEICHER.get(merk, 'json');
+  if (!j || Date.now() - j.zeit > (ende < Date.now() - 1000 ? 864e5 : 36e5)) {
+    const alle = new Map();
+    for (let von = start; von < ende; von += 92 * 864e5)
+      for (const v of await holeVerkaeufe(token, new Date(von), new Date(Math.min(ende, von + 92 * 864e5)))) alle.set(v.id, v);
+    j = { zeit: Date.now(), verkaeufe: [...alle.values()] };
+    await env.SPEICHER.put(merk, JSON.stringify(j), { expirationTtl: 7 * 86400 });
+  }
+  const fin = await holeFinanzen(token, env, { von: start, bis: ende, merk: 'steuerfin:' + jahr }).catch(e => ({ fehler: e.message }));
+  return { verkaeufe: mitFinanzen(j.verkaeufe, fin), sonstigeGebuehren: fin.sonstige || [], finanzenFehler: fin.fehler || null };
+}
+// bereich: { von, bis, merk } für einen festen Zeitraum statt „seit 1. Januar“
+async function holeFinanzen(token, env, bereich) {
+  const merk = bereich?.merk || 'finanzen5', bisZeit = bereich?.bis || Date.now();
+  const gemerkt = await env.SPEICHER.get(merk, 'json');
   if (gemerkt && Date.now() - gemerkt.zeit < 60 * 6e4) return gemerkt;
-  const jetzt = new Date(), ab = new Date(Math.min(Date.now() - 32 * 864e5, Date.UTC(jetzt.getUTCFullYear(), 0, 1))).toISOString();
+  const jetzt = new Date(), ab = new Date(bereich?.von || Math.min(Date.now() - 32 * 864e5, Date.UTC(jetzt.getUTCFullYear(), 0, 1))).toISOString();
   const etikett = {}, gebuehr = {}, sonstige = [];
   const plus = (o, k, v) => { o[k] = Math.round(((o[k] || 0) + v) * 100) / 100; };
   let gelesen = 0, gesamt = 0;
   // eBay liefert höchstens 90 Tage pro Abfrage → in Stücken zu 80 Tagen abfragen
   const stuecke = [];
-  for (let von = new Date(ab).getTime(); von < Date.now(); von += 80 * 864e5) stuecke.push([new Date(von).toISOString(), new Date(Math.min(Date.now(), von + 80 * 864e5)).toISOString()]);
+  for (let von = new Date(ab).getTime(); von < bisZeit; von += 80 * 864e5) stuecke.push([new Date(von).toISOString(), new Date(Math.min(bisZeit, von + 80 * 864e5)).toISOString()]);
   for (const [von, bis] of stuecke) {
   let gelesenStueck = 0;
   for (let seite = 0; seite < 15; seite++) {
@@ -1630,7 +1666,7 @@ async function holeFinanzen(token, env) {
   }
   }
   const daten = { zeit: Date.now(), etikett, gebuehr, sonstige, gelesen, gesamt };
-  await env.SPEICHER.put('finanzen5', JSON.stringify(daten));
+  await env.SPEICHER.put(merk, JSON.stringify(daten), bereich ? { expirationTtl: 7 * 86400 } : undefined);
   return daten;
 }
 // Bestellungen mit echten Werten aus den Finanzen ergänzen (anteilig nach Artikelwert, wenn mehrere Artikel in einer Bestellung)
