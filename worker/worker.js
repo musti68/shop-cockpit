@@ -43,14 +43,19 @@ export default {
       const ereignis = (soap.match(/<NotificationEventName>([^<]+)</) || [])[1] || '?';
       await env.SPEICHER.put('meldung:letzte', JSON.stringify({ ereignis, zeit: new Date().toISOString(), artikel: (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1] || '', tx: (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '' }));
       ctx?.waitUntil((async () => {
-        // Verkauf: sofort melden (Titel aus der eBay-Meldung) – die Bestell-Schnittstelle kennt neue Bestellungen oft erst Minuten später
-        if (/FixedPriceTransaction|ItemSold|AuctionCheckoutComplete/.test(ereignis)) {
+        // Verkauf: sofort melden (Titel aus der eBay-Meldung) – die Bestell-Schnittstelle kennt neue Bestellungen oft erst Minuten später.
+        // eBay schickt zu einem Verkauf mehrere Ereignisse fast gleichzeitig, und der KV-Speicher merkt das zu langsam → nur dieses eine meldet
+        // sofort. Kommt es einmal nicht, meldet die Prüfung unten bzw. der 2-Minuten-Takt die Bestellung.
+        if (ereignis === 'FixedPriceTransaction') {
           const itemId = (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1];
           const tx = (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '';
           const titel = entx((soap.match(/<Title>([^<]{1,200})<\/Title>/) || [])[1] || '');
           // Nur echte Verkäufe mit Transaktionsnummer sofort melden. Meldungen ohne Nummer (z. B. „ItemSold“ zusätzlich zu
           // „FixedPriceTransaction“) führten zu doppelten oder falschen „Verkauft!“-Meldungen – echte Bestellungen meldet sonst die Prüfung kurz danach.
-          if (itemId && tx && tx !== '0' && !(await env.SPEICHER.get('sofort:' + itemId + ':' + tx))) {
+          // Schickt eBay dasselbe Ereignis doppelt: zusätzlich im schnellen Cache merken
+          const merker = new Request(`https://sperre.intern/verkauf/${itemId}/${tx}`), schon = await caches.default.match(merker);
+          if (!schon) await caches.default.put(merker, new Response('1', { headers: { 'Cache-Control': 'max-age=3600' } }));
+          if (itemId && tx && tx !== '0' && !schon && !(await env.SPEICHER.get('sofort:' + itemId + ':' + tx))) {
             await env.SPEICHER.put('sofort:' + itemId + ':' + tx, '1', { expirationTtl: 3 * 86400 });
             await env.SPEICHER.put('sofort:artikel:' + itemId, String(Date.now()), { expirationTtl: 86400 });
             await anAlleSenden(env, { titel: '🛒 Verkauft!', text: (titel || 'Artikel ' + itemId) + ' – Etikett erstellen', tag: 'verkauf-' + itemId + '-' + tx, ziel: '/#uebersicht' });
