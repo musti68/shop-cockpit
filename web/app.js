@@ -2506,7 +2506,7 @@ const ebayAuf = new Set(); // aufgeklappte eBay-Meldungen (bleiben beim Neuzeich
 function ebayMeldung(m, neueste) {
   const k = ebayKurz(m.text, m.thema), s = String(m.datum) + k.titel, voll = s + '|ganz';
   const bild = /geschlossen|abgeschlossen|erledigt/i.test(k.titel) ? '✅' : /erstatt/i.test(k.titel) ? '💶' : /r(ü|ue)ckgabe|r(ü|ue)cksend|zur(ü|ue)ckgeben/i.test(k.titel) ? '↩️' : '📦';
-  const inhalt = `${k.text ? `<p>${esc(k.text)}</p>` : ''}${k.fakten.length ? `<dl>${k.fakten.map(([n, w]) => `<div><dt>${esc(n)}</dt><dd>${esc(w)}</dd></div>`).join('')}</dl>` : ''}
+  const inhalt = `${k.fakten.length ? `<dl>${k.fakten.map(([n, w]) => `<div><dt>${esc(n)}</dt><dd>${esc(w)}</dd></div>`).join('')}</dl>` : ''}${k.text ? `<p>${esc(k.text)}</p>` : ''}
     <details class="eb-ganz" data-ebauf="${esc(voll)}"${ebayAuf.has(voll) ? ' open' : ''}><summary>Ganzer Text von eBay</summary><div>${esc(k.ganz)}</div></details>`;
   const kopf = `<span class="eb-bild">${bild}</span><span class="eb-titel"><b>${esc(k.titel)}</b><small class="hinweis">eBay · ${nUhr(m.datum)}</small></span>`;
   return neueste ? `<div class="blase ebay"><div class="eb-kopf">${kopf}</div>${inhalt}</div>`
