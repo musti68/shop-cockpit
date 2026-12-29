@@ -1076,7 +1076,7 @@ async function alsVorlage(aid, umbau) {
     } catch (e) { return toast('Vorlage nicht geladen: ' + e.message); }
     const A = leeresAngebot();
     Object.assign(A, { titel: v.titel || '', beschreibung: htmlSauber(v.beschreibung || ''), kategorie: v.kategorie?.id || '', kategorien: v.kategorie?.id ? [v.kategorie] : [],
-      zustand: v.zustand || '1000', preis: v.preis ? String(v.preis) : '', menge: 1, kiMerkmale: v.merkmale || [], merkmale: [], angaben: v.titel || '' });
+      zustand: v.zustand || '1000', preis: v.preis ? String(v.preis) : '', menge: 1, kiMerkmale: v.merkmale || [], merkmale: [], angaben: v.titel || '', ...(paketGanz(v.paket) ? { paket: v.paket } : {}) });
     if ((v.varianten || []).length > 1 && v.varNamen?.length) {
       const liste = v.varianten.map(z => ({ w0: z.werte[0] || '', w1: z.werte[1] || '', preis: String(z.preis || v.preis || ''), menge: String(z.menge || 1), sku: '', aus: false }));
       A.varianten = { an: true, namen: [v.varNamen[0], v.varNamen[1] || ''], liste, fotos: {} };
@@ -1622,16 +1622,16 @@ const ABHOLUNG = [['aus', 'Keine Abholung'], ['auch', 'Versand und Abholung'], [
 const abholung = A => ohneRichtlinien() ? A.abholung || S.einst.abholung || 'aus' : 'aus';
 async function versandListeLaden() {
   if (versandListe) return versandListe;
-  versandListe = !live() ? [{ code: 'DE_DHLPaket', name: 'DHL Paket (Demo)' }, { code: 'DE_HermesPaket', name: 'Hermes Paket (Demo)' }, { code: 'DE_DeutschePostBrief', name: 'Deutsche Post Brief (Demo)' }]
+  versandListe = !live() ? [{ code: 'DE_DHLPaket', name: 'DHL Paket (Demo)' }, { code: 'DE_HermesPaket', name: 'Hermes Paket (Demo)' }, { code: 'DE_DeutschePostBrief', name: 'Deutsche Post Brief (Demo)' }, { code: 'DE_DHLPackchen', name: 'DHL Päckchen (Demo)' }, { code: 'DE_DeutschePostWarensendung', name: 'Deutsche Post Warensendung (Demo)' }, { code: 'DE_DPD', name: 'DPD (Demo)' }, { code: 'DE_GLS', name: 'GLS (Demo)' }]
     : await api('/api/versandarten');
   return versandListe;
 }
 function versandDirektForm(teil) {
   const v = vd(), L = versandListe;
   if (teil === 'versand') return `<div class="raster2">
-      <div><label for="vd-dienst">Versandservice</label>${L ? `<select id="vd-dienst"><option value="">– bitte wählen –</option>${L.filter(s => s.code !== 'DE_Pickup').map(s => `<option value="${esc(s.code)}" ${s.code === v.dienst ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : '<p class="hinweis" id="vd-laedt">Lade Versandarten von eBay …</p>'}</div>
+      <div><label for="vd-dienst">Versandservice</label>${L ? `<select id="vd-dienst"><option value="">– bitte wählen –</option>${L.filter(s => s.code !== 'DE_Pickup').map(s => `<option value="${esc(s.code)}" ${s.code === v.dienst ? 'selected' : ''}>${esc(mitPreis(s, S.angebot?.paket))}</option>`).join('')}</select><p class="hinweis" id="gw-dienst" style="margin:6px 0 0"></p>` : '<p class="hinweis" id="vd-laedt">Lade Versandarten von eBay …</p>'}</div>
       <div><label for="vd-kosten">Versandkosten für Käufer (€, 0 = kostenlos)</label><input id="vd-kosten" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(v.kosten)}" placeholder="z. B. 4,99"></div></div>
-    <p class="hinweis" style="margin:8px 0 0">Gilt für alle Artikel und wird gemerkt.</p>`;
+    <p class="hinweis" style="margin:8px 0 0">Versandservice und Kosten gelten für alle Artikel und werden gemerkt, die Größe nur für diesen. Preise der Dienste: online bezahlt, innerhalb Deutschlands. Bei eBay kann es etwas abweichen.</p>`;
   return `<div class="raster2">
       <div><label for="vd-tage">Bearbeitungszeit (Werktage)</label><select id="vd-tage">${['1', '2', '3', '5'].map(t => `<option ${t === String(v.tage) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div><label for="vd-rueck">Rücknahme</label><select id="vd-rueck">${[['14', '14 Tage'], ['30', '30 Tage'], ['60', '60 Tage'], ['keine', 'Keine Rücknahme']].map(([w, t]) => `<option value="${w}" ${w === String(v.rueckgabe) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
@@ -1642,7 +1642,7 @@ function versandDirektForm(teil) {
 function versandDirektVerbinden() {
   const v = vd(), $ = i => document.getElementById(i);
   const setz = (id, k, neuZeichnen) => { const el = $(id); if (el) el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => { v[k] = el.value; if (S.angebot) S.angebot.geprueft = null; speichern(); if (neuZeichnen) anbieten(); }; };
-  setz('vd-dienst', 'dienst'); setz('vd-kosten', 'kosten'); setz('vd-tage', 'tage'); setz('vd-rueck', 'rueckgabe', true); setz('vd-porto', 'rueckPorto');
+  setz('vd-dienst', 'dienst'); setz('vd-kosten', 'kosten'); $('vd-dienst')?.addEventListener('change', () => dienstHinweis(S.angebot)); $('vd-kosten')?.addEventListener('change', () => dienstHinweis(S.angebot)); setz('vd-tage', 'tage'); setz('vd-rueck', 'rueckgabe', true); setz('vd-porto', 'rueckPorto');
   if ($('vd-laedt')) versandListeLaden().then(() => { if (tab === 'anbieten') anbieten(); }).catch(e => { const s = $('vd-laedt'); if (s) s.textContent = 'Versandarten nicht geladen: ' + e.message; });
 }
 
@@ -1756,7 +1756,7 @@ function angebotStand(A, R) {
   const preise = akt.map(z => +z.preis || 0).filter(Boolean), stueck = akt.reduce((s, z) => s + (+z.menge || 0), 0);
   const variOk = !vari || (akt.length > 1 && akt.every(z => +z.preis > 0 && String(z.w0).trim() && (!variZwei(V) || String(z.w1).trim())) && stueck > 0);
   const dienst = (versandListe || []).find(s => s.code === v.dienst)?.name || v.dienst, kostenDa = String(v.kosten).trim() !== '' && eu(v.kosten) >= 0;
-  const si = sicherheitStand(A), abh = abholung(A), ki = angebotBilder.filter(b => b.ki).length, serie = angebotBilder.filter(b => b.serie).length;
+  const kostet = dienstKostet(gewaehlterPreis(A)), si = sicherheitStand(A), abh = abholung(A), ki = angebotBilder.filter(b => b.ki).length, serie = angebotBilder.filter(b => b.serie).length;
   return [
     { k: 'bilder', frei: true, name: 'KI-Bilder & Werbebilder', ok: true, zeilen: [['KI-Szenen', S.einst.kiAus ? 'Aus' : ki ? ki + (ki === 1 ? ' Bild' : ' Bilder') : 'An', S.einst.kiAus || ki ? '' : 'Noch keine erstellt'], ['Werbebilder', A.stilAn === false ? 'Aus' : serie ? serie + (serie === 1 ? ' Bild' : ' Bilder') : 'An', A.stilAn === false || serie ? '' : 'Noch nicht übernommen']] },
     { k: 'titel', name: 'Titel', ok: !!A.titel.trim(), zeilen: [['', A.titel.trim(), A.untertitel || ''], ...(A.sku && !vari ? [['Artikelnummer', A.sku]] : [])] },
@@ -1771,7 +1771,7 @@ function angebotStand(A, R) {
       ['Mengenrabatt', A.mr.an ? A.mr.stufen.map((s, i) => +s ? `${i + 2}${i === 2 ? '+' : ''} Stück −${+s} %` : '').filter(Boolean).join(', ') || 'Aus' : 'Aus']] },
     { k: 'abholung', name: 'Abholung', ok: !!R, zeilen: !R ? [['', 'Wird geladen …']] : richtl ? [['', { true: 'Käufer können den Artikel abholen', false: 'Keine Abholung' }[R.versand.find(p => p.id === A.versand)?.abholung] || 'Laut deiner Versandrichtlinie']]
       : abh === 'aus' ? [['', 'Keine Abholung']] : [['', abh === 'nur' ? 'Käufer holen den Artikel ab' : 'Käufer können den Artikel abholen'], ['Artikelstandort', A.plz, 'Im Angebot sichtbar']] },
-    { k: 'versand', name: 'Versand', ok: !!R && (richtl ? !!A.versand : abh === 'nur' || (!!v.dienst && kostenDa)), zeilen: !R ? [['', 'Wird geladen …']] : abh === 'nur' ? [['', 'Kein Versand, nur Abholung']] : richtl ? [['Service', name(R.versand, A.versand)]] : [['Service', dienst], ['Versandkosten', !kostenDa ? '' : eu(v.kosten) ? euro(eu(v.kosten)) : 'Kostenlos für Käufer']] },
+    { k: 'versand', name: 'Versand', ok: !!R && (paketLeer(A.paket) || paketGanz(A.paket)) && (richtl ? !!A.versand : abh === 'nur' || (!!v.dienst && kostenDa)), zeilen: !R ? [['', 'Wird geladen …']] : abh === 'nur' ? [['', 'Kein Versand, nur Abholung']] : [...(richtl ? [['Service', name(R.versand, A.versand), kostet]] : [['Service', dienst, kostet], ['Versandkosten', !kostenDa ? '' : eu(v.kosten) ? euro(eu(v.kosten)) : 'Kostenlos für Käufer']]), ['Größe & Gewicht', paketLeer(A.paket) ? 'Keine Angabe' : paketText(A.paket)]] },
     { k: 'einstellungen', name: 'Einstellungen', ok: !!R && /^\d{5}$/.test(A.plz) && (!richtl || !!(A.ruecknahme && A.zahlung)), zeilen: [...(!R ? [] : richtl ? [['Zahlung', name(R.zahlung, A.zahlung)]] : [['Zahlung', 'Zahlungsabwicklung bei eBay'], ['Bearbeitungszeit', v.tage + (String(v.tage) === '1' ? ' Werktag' : ' Werktage')]]),
       ['Artikelstandort', A.plz ? 'Deutschland, ' + A.plz : ''], ...(!R ? [] : richtl ? [['Rücknahme', name(R.ruecknahme, A.ruecknahme)]] : [['Rücknahme', v.rueckgabe === 'keine' ? 'Keine Rücknahme' : `Innerhalb von ${v.rueckgabe} Tagen`, v.rueckgabe === 'keine' ? '' : (v.rueckPorto === 'Seller' ? 'Du zahlst' : 'Käufer zahlt') + ' Rückversand']])] },
     { k: 'sicherheit', frei: true, name: 'Produktsicherheit', ok: si.ok, zeilen: si.leer ? [['', 'Kein Hersteller angegeben', 'Bei neuer Ware in der EU meist Pflicht']] : [['Hersteller', String(si.m.name || '').trim(), landName(si.m.land)], ...(si.personNoetig ? [['Verantwortlich in der EU', String(si.p.name || '').trim(), landName(si.p.land)]] : []), ...(si.ok ? [] : [['Adresse', '']])] },
@@ -1810,7 +1810,7 @@ function anbieten() {
     sicherheit: sicherheitForm(A),
     abholung: !R ? '' : richtl ? abholungRichtlinie(A, R) : `<label for="a-abholung">Abholung</label><select id="a-abholung">${ABHOLUNG.map(([w, n]) => `<option value="${w}" ${w === abholung(A) ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="hinweis" style="margin:8px 0 0">Kostenlos für Käufer. Deine PLZ steht im Angebot.</p>`,
-    versand: !R ? '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>' : richtl ? `<label for="a-versand">Versandservice</label><select id="a-versand">${opt(R.versand, A.versand)}</select>` : versandDirektForm('versand'),
+    versand: !R ? '<p class="hinweis" id="a-r-status">Lade deine Versand- und Rücknahme-Einstellungen von eBay …</p>' : groesseForm(A) + (richtl ? `<label for="a-versand">Versandservice</label><select id="a-versand">${opt(R.versand.map(p => ({ ...p, name: richtliniePreis(p, A.paket) })), A.versand)}</select><p class="hinweis" id="gw-dienst" style="margin:6px 0 0"></p>` : versandDirektForm('versand')),
     einstellungen: `${!R ? '' : richtl ? `<div class="raster2"><div><label for="a-zahl">Zahlungsmethoden</label><select id="a-zahl">${opt(R.zahlung, A.zahlung)}</select></div>
         <div><label for="a-rueck">Rücknahmebedingungen</label><select id="a-rueck">${opt(R.ruecknahme, A.ruecknahme)}</select></div></div>` : versandDirektForm('einstellungen')}
       <p class="hinweis" style="margin:10px 0 0">📍 Artikelstandort: PLZ <b>${esc(A.plz || '–')}</b> (ändern unter Einstellungen)</p>`,
@@ -1859,6 +1859,7 @@ function anbieten() {
   $inhalt.querySelectorAll('[data-ab]').forEach(b => b.onclick = () => { const k = b.dataset.ab, auf = !abOffen.has(k); abOffen[auf ? 'add' : 'delete'](k); anbieten(); const el = document.getElementById('ab-' + k); if (el && el.getBoundingClientRect().top < 70) { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); } });
   anbietenVerbinden();
   if (ohneRichtlinien()) versandDirektVerbinden();
+  if (R) groesseVerbinden(A, anbieten);
   const rn = document.getElementById('a-r-neu'); if (rn) rn.onclick = () => { richtlinienLeer = null; anbieten(); };
   if (!R) richtlinienLaden().then(r => {
     if (!A.versand) A.versand = (r.versand.find(p => p.standard) || r.versand[0] || {}).id || '';
@@ -2126,7 +2127,7 @@ function anbietenVerbinden() {
     if (!S.angebot.geprueft) { await angebotAbschicken(false); if (!S.angebot.geprueft) return; }
     const A = S.angebot, k = A.kategorien.find(x => x.id === A.kategorie);
     bestaetigen(`Dieses Angebot jetzt <b>wirklich bei eBay einstellen</b>? Es ist danach sofort für Käufer sichtbar.<br>Einstellgebühr: <b>${euro(A.geprueft.einstellgebuehr)}</b>${gebuehrAufteilung(A.geprueft)}${A.geprueft.hinweise.length ? `<br><span class="hinweis">eBay: ${A.geprueft.hinweise.map(esc).join(' · ')}</span>` : ''}`,
-      `${A.titel}\n${variAn(A) ? `${variAktiv(A.varianten).length} Varianten: ${variAktiv(A.varianten).map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}${A.untertitel ? '\nUntertitel: ' + A.untertitel : ''}${abholung(A) === 'aus' ? '' : `\nAbholung: ${abholung(A) === 'nur' ? 'nur Abholung, kein Versand' : 'möglich, kostenlos'}`}${ohneRichtlinien() ? (v => `${abholung(A) === 'nur' ? '' : `\nVersand: ${(versandListe || []).find(s => s.code === v.dienst)?.name || v.dienst} · ${+String(v.kosten).replace(',', '.') ? euro(+String(v.kosten).replace(',', '.')) : 'kostenlos'} · in ${v.tage} Werktag${v.tage === '1' ? '' : 'en'}`}\nRücknahme: ${v.rueckgabe === 'keine' ? 'keine' : v.rueckgabe + ' Tage, Rückversand zahlt ' + (v.rueckPorto === 'Seller' ? 'du' : 'der Käufer')}`)(vd()) : ''}`,
+      `${A.titel}\n${variAn(A) ? `${variAktiv(A.varianten).length} Varianten: ${variAktiv(A.varianten).map(z => [z.w0, z.w1].filter(Boolean).join('/') + ' ' + euro(z.preis) + ' ×' + z.menge).join(', ')}` : `${euro(A.preis)} · ${A.menge} Stück`} · ${ZUSTAENDE.find(z => z[0] === A.zustand)[1]}\nKategorie: ${k ? k.name : A.kategorie}\n${angebotBilder.length} Foto(s)${A.bo && A.bo.an && !variAn(A) ? '\nPreisvorschläge erlaubt' + (A.bo.annehmen ? ', annehmen ab ' + euro(+A.bo.annehmen) : '') + (A.bo.ablehnen ? ', ablehnen unter ' + euro(+A.bo.ablehnen) : '') : ''}${A.mr && A.mr.an ? '\nMengenrabatt: ' + A.mr.stufen.map((s, i) => `${i + 2}${i === 2 ? '+' : ''} Stk. −${+s || 0} %`).join(', ') : ''}${A.untertitel ? '\nUntertitel: ' + A.untertitel : ''}${paketGanz(A.paket) ? '\nGröße: ' + paketText(A.paket) : ''}${abholung(A) === 'aus' ? '' : `\nAbholung: ${abholung(A) === 'nur' ? 'nur Abholung, kein Versand' : 'möglich, kostenlos'}`}${ohneRichtlinien() ? (v => `${abholung(A) === 'nur' ? '' : `\nVersand: ${(versandListe || []).find(s => s.code === v.dienst)?.name || v.dienst} · ${+String(v.kosten).replace(',', '.') ? euro(+String(v.kosten).replace(',', '.')) : 'kostenlos'} · in ${v.tage} Werktag${v.tage === '1' ? '' : 'en'}`}\nRücknahme: ${v.rueckgabe === 'keine' ? 'keine' : v.rueckgabe + ' Tage, Rückversand zahlt ' + (v.rueckPorto === 'Seller' ? 'du' : 'der Käufer')}`)(vd()) : ''}`,
       () => angebotAbschicken(true));
     document.querySelector('#dialog .btn.gruen').textContent = 'Ja, einstellen';
   };
@@ -2414,6 +2415,7 @@ async function angebotAbschicken(wirklich) {
   else if (ohneRichtlinien()) { const v = vd(); if (!v.dienst) fehlt.push('Versandart'); if (String(v.kosten).trim() === '' || !(+String(v.kosten).replace(',', '.') >= 0)) fehlt.push('Versandkosten'); }
   else if (live() && !(A.versand && A.ruecknahme && A.zahlung)) fehlt.push('Versand/Rücknahme (bitte kurz warten, bis sie geladen sind)');
   fehlt.push(...extrasFehler(A));
+  if (!paketLeer(A.paket) && !paketGanz(A.paket)) fehlt.push('Größe & Gewicht vollständig (oder alles leer lassen)');
   const sich = sicherheitStand(A);
   if (!sich.leer && !sich.ok) fehlt.push('Produktsicherheit vollständig (oder alles leer lassen)');
   const fehlerZeigen = t => { const f = document.getElementById('a-fehler'); if (f) { f.textContent = t; f.classList.toggle('hidden', !t); } };
@@ -2440,6 +2442,7 @@ async function angebotAbschicken(wirklich) {
         preis: A.preis, menge: A.menge, zustand: A.zustand, sku: A.sku.trim(), plz: A.plz, ...(ohneRichtlinien() ? { direkt: { ...vd(), ...(abholung(A) === 'aus' ? {} : { abholung: abholung(A) }) } } : { versand: A.versand, ruecknahme: A.ruecknahme, zahlung: A.zahlung }),
         merkmale: A.merkmale.map(m => ({ name: m.name, wert: m.wert })), bilder: bilderFuerEbay().map(b => b.ebayUrl),
         ...(+A.zustand >= 1500 && (A.zustandText || '').trim() ? { zustandText: A.zustandText.trim() } : {}), ...((A.untertitel || '').trim() ? { untertitel: A.untertitel.trim() } : {}),
+        ...(paketGanz(A.paket) ? { paket: Object.fromEntries(PAKET.map(([k]) => [k, +A.paket[k]])) } : {}),
         ...(sich.leer ? {} : { sicherheit: { hersteller: sich.m, ...(sich.personNoetig ? { person: sich.p } : {}) } }),
         preisvorschlag: A.bo && A.bo.an && !vari ? { an: true, annehmen: A.bo.annehmen, ablehnen: A.bo.ablehnen } : null,
         mengenrabatt: A.mr && A.mr.an ? { an: true, stufen: A.mr.stufen } : null,

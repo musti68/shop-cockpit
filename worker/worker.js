@@ -1189,7 +1189,7 @@ async function artikelVorlage(token, itemId, mitFotos) {
     titel: entx(wert(item, 'Title')), beschreibung: entx(teil(item, 'Description')),
     kategorie: { id: wert(teil(item, 'PrimaryCategory'), 'CategoryID'), name: entx(wert(teil(item, 'PrimaryCategory'), 'CategoryName')) },
     zustand: wert(item, 'ConditionID'), preis: Number(wert(item, 'StartPrice') || wert(teil(item, 'SellingStatus'), 'CurrentPrice') || 0), menge: Math.max(1, menge || 1),
-    sku: entx(wert(item, 'SKU')), merkmale: nv(teil(item, 'ItemSpecifics')), varNamen, varianten, fotos, fotoAnzahl: urls.length,
+    sku: entx(wert(item, 'SKU')), merkmale: nv(teil(item, 'ItemSpecifics')), varNamen, varianten, fotos, fotoAnzahl: urls.length, paket: (({ l, b, h, g }) => ({ l, b, h, g }))(paketVon(item)),
   };
 }
 
@@ -1977,7 +1977,8 @@ async function holeRichtlinien(token, env) {
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error((j.errors?.[0]?.message || 'Fehler') + ' (HTTP ' + r.status + ')');
         return (j[feld] || []).map((p, i) => ({ id: String(p[idFeld]), name: p.name || ('Richtlinie ' + (i + 1)), standard: i === 0,
-          ...(feld === 'fulfillmentPolicies' ? { abholung: !!p.localPickup || (p.shippingOptions || []).some(o => (o.shippingServices || []).some(s => s.shippingServiceCode === 'DE_Pickup')) } : {}) }));
+          ...(feld === 'fulfillmentPolicies' ? { abholung: !!p.localPickup || (p.shippingOptions || []).some(o => (o.shippingServices || []).some(s => s.shippingServiceCode === 'DE_Pickup')),
+            dienst: (p.shippingOptions || []).filter(o => o.optionType !== 'INTERNATIONAL').flatMap(o => o.shippingServices || []).map(s => s.shippingServiceCode).find(c => c && c !== 'DE_Pickup') || '' } : {}) }));
       };
       const [versand, ruecknahme, zahlung] = await Promise.all([hol('fulfillment_policy', 'fulfillmentPolicies', 'fulfillmentPolicyId'),
         hol('return_policy', 'returnPolicies', 'returnPolicyId'), hol('payment_policy', 'paymentPolicies', 'paymentPolicyId')]);
@@ -2121,6 +2122,8 @@ async function angebotSenden(token, b, wirklich) {
     <DispatchTimeMax>${tage}</DispatchTimeMax>
     <ReturnPolicy>${rueck === 'keine' ? '<ReturnsAcceptedOption>ReturnsNotAccepted</ReturnsAcceptedOption>'
       : `<ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption><ReturnsWithinOption>Days_${rueck}</ReturnsWithinOption><ShippingCostPaidByOption>${d.rueckPorto === 'Seller' ? 'Seller' : 'Buyer'}</ShippingCostPaidByOption>`}</ReturnPolicy>`;
+  const paket = b.paket ? { l: Number(b.paket.l), b: Number(b.paket.b), h: Number(b.paket.h), g: Number(b.paket.g) } : null;
+  if (paket && !([paket.l, paket.b, paket.h].every(n => Number.isInteger(n) && n > 0 && n <= 120) && Number.isInteger(paket.g) && paket.g > 0 && paket.g <= 31500)) throw new Error('Größe & Gewicht: bitte ganze Zahlen, höchstens 120 cm und 31.500 g');
   const vari = mitVarianten ? variantenXml(b.varianten) : null;
   const cdata = s => '<![CDATA[' + String(s).replace(/]]>/g, ']]]]><![CDATA[>') + ']]>';
   // Eigenschaften, nach denen sich die Varianten unterscheiden, dürfen nicht zusätzlich als Artikelmerkmal stehen
@@ -2147,6 +2150,7 @@ async function angebotSenden(token, b, wirklich) {
     ${b.zustandText && Number(b.zustand) >= 1500 ? `<ConditionDescription>${x(String(b.zustandText).slice(0, 1000))}</ConditionDescription>` : ''}
     ${b.untertitel ? `<SubTitle>${x(String(b.untertitel).slice(0, 55))}</SubTitle>` : ''}
     ${sicherheitXml(b.sicherheit)}
+    ${paket ? paketXml(paket) : ''}
     ${b.sku && !vari ? `<SKU>${x(b.sku)}</SKU>` : ''}
     ${vari ? vari.xml : ''}
     <Country>DE</Country><Currency>EUR</Currency><PostalCode>${x(b.plz)}</PostalCode>
