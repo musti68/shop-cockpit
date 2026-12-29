@@ -465,6 +465,14 @@ export default {
         const b = await req.json();
         return json({ url: await bildHochladen(await zugang(env), b.b64, b.typ) });
       }
+      if (['/api/anzeige-tarif', '/api/anzeige'].includes(url.pathname) && req.method === 'POST') {
+        const b = await req.json(), tarif = Math.round(Number(b.tarif) * 10) / 10;
+        if (!/^\d+$/.test(String(b.itemId || ''))) return json({ fehler: 'Ungültige Artikelnummer' }, 400);
+        if (url.pathname === '/api/anzeige-tarif') return json(await anzeigeTarif(await zugang(env), b.itemId));
+        if (!(tarif >= 2 && tarif <= 100)) return json({ fehler: 'Der Anzeigentarif muss zwischen 2 und 100 % liegen' }, 400);
+        await anzeigeAnlegen(await zugang(env), b.itemId, tarif);
+        return json({ ok: true });
+      }
       if (url.pathname === '/api/angebot' && req.method === 'POST') {
         const b = await req.json();
         return json(await angebotSenden(await zugang(env), b, b.modus === 'einstellen'));
@@ -1968,7 +1976,8 @@ async function holeRichtlinien(token, env) {
         const r = await fetch(`${EBAY}/sell/account/v1/${pfad}?marketplace_id=EBAY_DE`, { headers: { Authorization: 'Bearer ' + token, 'Accept-Language': 'de-DE' } });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error((j.errors?.[0]?.message || 'Fehler') + ' (HTTP ' + r.status + ')');
-        return (j[feld] || []).map((p, i) => ({ id: String(p[idFeld]), name: p.name || ('Richtlinie ' + (i + 1)), standard: i === 0 }));
+        return (j[feld] || []).map((p, i) => ({ id: String(p[idFeld]), name: p.name || ('Richtlinie ' + (i + 1)), standard: i === 0,
+          ...(feld === 'fulfillmentPolicies' ? { abholung: !!p.localPickup || (p.shippingOptions || []).some(o => (o.shippingServices || []).some(s => s.shippingServiceCode === 'DE_Pickup')) } : {}) }));
       };
       const [versand, ruecknahme, zahlung] = await Promise.all([hol('fulfillment_policy', 'fulfillmentPolicies', 'fulfillmentPolicyId'),
         hol('return_policy', 'returnPolicies', 'returnPolicyId'), hol('payment_policy', 'paymentPolicies', 'paymentPolicyId')]);
@@ -2044,6 +2053,51 @@ function variantenXml(v) {
   return { namen, xml: `<Variations><VariationSpecificsSet>${set}</VariationSpecificsSet>${varianten}${fotos ? `<Pictures><VariationSpecificName>${x(namen[0])}</VariationSpecificName>${fotos}</Pictures>` : ''}</Variations>` };
 }
 
+// Produktsicherheit (EU): Hersteller und verantwortliche Person in der EU
+function sicherheitXml(s) {
+  const eins = (o, zusatz = '') => { const f = (n, w, max) => String(w || '').trim() ? `<${n}>${x(String(w).trim().slice(0, max))}</${n}>` : '';
+    return f('CityName', o.ort, 64) + f('CompanyName', o.name, 100) + f('Country', o.land, 2) + f('Email', o.mail, 180) + f('PostalCode', o.plz, 9) + f('Street1', o.strasse, 180) + zusatz; };
+  if (!s || !s.hersteller?.name) return '';
+  return `<Regulatory><Manufacturer>${eins(s.hersteller)}</Manufacturer>${s.person?.name ? `<ResponsiblePersons><ResponsiblePerson>${eins(s.person, '<Types><Type>EUResponsiblePerson</Type></Types>')}</ResponsiblePerson></ResponsiblePersons>` : ''}</Regulatory>`;
+}
+
+// Anzeige mit Basis-Strategie (Gebühr nur bei Verkauf). Alle Artikel aus der App liegen in einer eigenen Kampagne, andere Kampagnen bleiben unberührt.
+const KAMPAGNE = 'Enba Store App';
+// Üblicher Tarif (Durchschnitt der zuletzt verkauften, beworbenen Artikel der Kategorie) – gibt eBay nur für laufende Angebote heraus
+async function anzeigeTarif(token, itemId) {
+  const r = await fetch(`${EBAY}/sell/recommendation/v1/find?filter=${encodeURIComponent('recommendationTypes:{AD}')}`, { method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-EBAY-C-MARKETPLACE-ID': 'EBAY_DE' }, body: JSON.stringify({ listingIds: [String(itemId)] }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.');
+  if (!r.ok) throw new Error((j.errors || []).map(f => f.longMessage || f.message).join(' · ') || 'Fehler ' + r.status);
+  const ad = (j.listingRecommendations || []).find(l => String(l.listingId) === String(itemId))?.marketing?.ad || {}, b = ad.bidPercentages || [];
+  return { tarif: Number((b.find(p => p.basis === 'TRENDING') || b[0])?.value) || 0, empfohlen: ad.promoteWithAd === 'RECOMMENDED' };
+}
+async function anzeigeAnlegen(token, itemId, tarif) {
+  const ruf = async (pfad, body) => {
+    const r = await fetch(`${EBAY}/sell/marketing/v1/${pfad}`, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Content-Language': 'de-DE' }, body: body && JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, j, ort: r.headers.get('Location') || '', nr: (j.errors || []).map(f => f.errorId), text: (j.errors || []).map(f => f.longMessage || f.message).join(' · ') || 'Fehler ' + r.status };
+  };
+  const pruefen = r => { if (r.ok) return r; if (r.status === 401 || (r.status === 403 && /scope|permission|access/i.test(r.text))) throw new Error('eBay-Recht fehlt – bitte in den Einstellungen „eBay-Konto verbinden“ einmal neu ausführen.'); throw new Error(r.text); };
+  const satz = tarif.toFixed(1), da = pruefen(await ruf(`ad_campaign?campaign_name=${encodeURIComponent(KAMPAGNE)}&marketplace_id=EBAY_DE`)).j.campaigns || [];
+  let k = da.find(c => ['RUNNING', 'SCHEDULED'].includes(c.campaignStatus))?.campaignId;
+  if (!k) { // Name ist nach dem Beenden weiter belegt → dann mit Datum
+    const neu = pruefen(await ruf('ad_campaign', { campaignName: da.length ? `${KAMPAGNE} ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-')}` : KAMPAGNE, marketplaceId: 'EBAY_DE',
+      startDate: new Date(Date.now() + 5000).toISOString(), fundingStrategy: { fundingModel: 'COST_PER_SALE', adRateStrategy: 'FIXED', bidPercentage: satz } }));
+    k = neu.ort.split('/').filter(Boolean).pop() || neu.j.campaignId;
+    if (!k) throw new Error('eBay hat keine Kampagne zurückgegeben');
+  }
+  let r;
+  for (let v = 1; v <= 3; v++) { // ein ganz neues Angebot kennt die Anzeigen-Schnittstelle manchmal erst nach ein paar Sekunden
+    r = await ruf(`ad_campaign/${encodeURIComponent(k)}/ad`, { listingId: String(itemId), bidPercentage: satz });
+    if (r.ok || !r.nr.some(n => n === 35048 || n === 35013) || v === 3) break;
+    await new Promise(ok => setTimeout(ok, 2500));
+  }
+  if (r.nr.includes(35036)) throw new Error('Der Artikel wird schon in einer anderen Kampagne beworben.');
+  pruefen(r);
+}
+
 async function angebotSenden(token, b, wirklich) {
   const preis = Number(b.preis), menge = parseInt(b.menge, 10);
   const mitVarianten = !!(b.varianten && (b.varianten.liste || []).length);
@@ -2053,14 +2107,17 @@ async function angebotSenden(token, b, wirklich) {
   const mitProfilen = !!(b.versand && b.ruecknahme && b.zahlung);
   const d = b.direkt || {};
   const kosten = Number(String(d.kosten ?? '').replace(',', '.'));
-  if (!mitProfilen) {
+  // Abholung (DE_Pickup): zusätzlich zum Versand oder allein
+  const nurAbholung = d.abholung === 'nur', mitAbholung = nurAbholung || d.abholung === 'auch';
+  if (!mitProfilen && !nurAbholung) {
     if (!d.dienst) throw new Error('Bitte eine Versandart wählen');
     if (!(kosten >= 0) || String(d.kosten ?? '').trim() === '') throw new Error('Bitte die Versandkosten für den Käufer angeben (0 = kostenlos)');
   }
   const tage = Math.min(30, Math.max(0, parseInt(d.tage, 10) || 1));
   const rueck = ['14', '30', '60'].includes(String(d.rueckgabe)) ? String(d.rueckgabe) : d.rueckgabe === 'keine' ? 'keine' : '30';
-  const direktXml = mitProfilen ? '' : `<ShippingDetails><ShippingType>Flat</ShippingType><ShippingServiceOptions><ShippingServicePriority>1</ShippingServicePriority>
-      <ShippingService>${x(d.dienst)}</ShippingService><ShippingServiceCost currencyID="EUR">${kosten.toFixed(2)}</ShippingServiceCost>${kosten === 0 ? '<FreeShipping>true</FreeShipping>' : ''}</ShippingServiceOptions></ShippingDetails>
+  const direktXml = mitProfilen ? '' : `<ShippingDetails><ShippingType>Flat</ShippingType>${nurAbholung ? '' : `<ShippingServiceOptions><ShippingServicePriority>1</ShippingServicePriority>
+      <ShippingService>${x(d.dienst)}</ShippingService><ShippingServiceCost currencyID="EUR">${kosten.toFixed(2)}</ShippingServiceCost>${kosten === 0 ? '<FreeShipping>true</FreeShipping>' : ''}</ShippingServiceOptions>`}${mitAbholung ? `<ShippingServiceOptions><ShippingServicePriority>${nurAbholung ? 1 : 2}</ShippingServicePriority>
+      <ShippingService>DE_Pickup</ShippingService><ShippingServiceCost currencyID="EUR">0.00</ShippingServiceCost></ShippingServiceOptions>` : ''}</ShippingDetails>
     <DispatchTimeMax>${tage}</DispatchTimeMax>
     <ReturnPolicy>${rueck === 'keine' ? '<ReturnsAcceptedOption>ReturnsNotAccepted</ReturnsAcceptedOption>'
       : `<ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption><ReturnsWithinOption>Days_${rueck}</ReturnsWithinOption><ShippingCostPaidByOption>${d.rueckPorto === 'Seller' ? 'Seller' : 'Buyer'}</ShippingCostPaidByOption>`}</ReturnPolicy>`;
@@ -2087,6 +2144,9 @@ async function angebotSenden(token, b, wirklich) {
     ${vari ? '' : `<StartPrice currencyID="EUR">${preis.toFixed(2)}</StartPrice>
     <Quantity>${menge}</Quantity>`}
     ${b.zustand ? `<ConditionID>${x(b.zustand)}</ConditionID>` : ''}
+    ${b.zustandText && Number(b.zustand) >= 1500 ? `<ConditionDescription>${x(String(b.zustandText).slice(0, 1000))}</ConditionDescription>` : ''}
+    ${b.untertitel ? `<SubTitle>${x(String(b.untertitel).slice(0, 55))}</SubTitle>` : ''}
+    ${sicherheitXml(b.sicherheit)}
     ${b.sku && !vari ? `<SKU>${x(b.sku)}</SKU>` : ''}
     ${vari ? vari.xml : ''}
     <Country>DE</Country><Currency>EUR</Currency><PostalCode>${x(b.plz)}</PostalCode>

@@ -1292,3 +1292,38 @@ html.dunkel .eb-text{background:rgba(91,140,255,.16)}
 .fb-original{font-size:13px;color:var(--grau);margin:0 0 8px;white-space:normal}
 .fb-original summary{cursor:pointer;padding:3px 0}
 .blase>p:first-child{margin-top:0!important}
+
+/* Anbieten wie die Zusammenfassung in der eBay-App: Haken, Überschrift, Stift, darunter Bezeichnung links und Wert rechts */
+.ab{padding:16px}
+.ab-kopf{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left}
+button.ab-kopf{cursor:pointer}
+.ab-kopf b{font-size:19px;letter-spacing:-.01em}
+.ab-ok{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--grau);opacity:.55;display:flex;align-items:center;justify-content:center}
+.ab-ok.an{background:var(--blau);border-color:var(--blau);opacity:1}
+.ab-ok svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.ab-stift{margin-left:auto;flex:none;width:24px;height:24px;fill:none;stroke:var(--grau);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ab-fertig{margin-left:auto;font-weight:700;color:var(--blau)}
+html.thema .ab-fertig{color:var(--a)}
+.ab-werte{margin-top:12px;display:flex;flex-direction:column;gap:9px;font-size:15px}
+.ab-werte>div{display:flex;gap:14px}
+.ab-werte span{flex:0 0 37%;color:var(--grau);overflow-wrap:anywhere}
+.ab-werte p{margin:0;flex:1;min-width:0;overflow-wrap:anywhere}
+.ab-werte small{display:block;font-size:13.5px;color:var(--grau);margin-top:1px}
+.ab-werte i{font-style:normal;color:var(--rot)}
+.ab-form,.ab .fotos,#ab-ki .ab-kopf+label{margin-top:14px}
+.ab-form[hidden]{display:none}
+.ab-form .karte{box-shadow:none!important;border:0!important;background:none!important;padding:0;margin:16px 0 0;-webkit-backdrop-filter:none;backdrop-filter:none}
+.ab-form .karte h3{font-size:16px}
+.ab-knoepfe{display:flex;flex-direction:column;gap:8px}
+.ab-knoepfe .btn{width:100%}
+.az-kopf{margin:18px 0 0;padding-top:16px;border-top:1px solid var(--linie)}
+.az-zahl{display:flex;align-items:center;justify-content:center;gap:18px;margin:16px 0 6px}
+.az-zahl button{width:44px;height:44px;flex:none;border-radius:50%;border:1.5px solid var(--linie);background:none;color:var(--text);font-size:24px;line-height:1;cursor:pointer}
+.az-zahl label{display:flex;align-items:baseline;gap:4px;margin:0;font-size:26px;font-weight:700;color:var(--text)}
+#az-tarif{width:96px;padding:2px 4px;border:0;background:none;box-shadow:none;text-align:right;font-size:38px;font-weight:800;color:var(--text);-moz-appearance:textfield;appearance:textfield}
+#az-tarif::-webkit-inner-spin-button{display:none}
+#az-regler{-webkit-appearance:none;appearance:none;width:100%;height:32px;padding:0;margin:4px 0 0;border:0;box-shadow:none;--l:calc(14px + (100% - 28px)*var(--von));--r2:calc(14px + (100% - 28px)*var(--bis));background:linear-gradient(to right,transparent var(--l),var(--blau) var(--l),var(--blau) var(--r2),transparent var(--r2)) center/100% 14px no-repeat,linear-gradient(var(--linie),var(--linie)) center/100% 14px no-repeat;border-radius:3px}
+#az-regler::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--blau);box-shadow:0 2px 6px rgba(0,0,0,.28)}
+.az-werte .link-knopf{padding:0;min-height:0;line-height:inherit}
+.az-enden{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--grau)}.az-enden #az-sicht{color:var(--text);font-weight:600;text-align:center}
+.az-werte{margin-top:16px;padding-top:14px;border-top:1px solid var(--linie)}

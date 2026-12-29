@@ -17,6 +17,10 @@ function ebayVorschau() {
   const titel = A.titel.trim() || 'Noch kein Titel';
   const marke = (S.einst.marke || '').trim() || 'Dein Shop';
 
+  // Ohne Richtlinien stehen Versand und Rücknahme in der App selbst
+  const direkt = ohneRichtlinien(), v = vd(), abh = abholung(A), vk = +String(v.kosten).replace(',', '.') || 0;
+  const versandText = !direkt ? name(R.versand, A.versand) : abh === 'nur' ? 'Kein Versand, nur Abholung' : `${vk ? euro(vk) : 'Kostenlos'} · ${(versandListe || []).find(s => s.code === v.dienst)?.name || v.dienst || '–'}`;
+  const rueckText = !direkt ? name(R.ruecknahme, A.ruecknahme) : v.rueckgabe === 'keine' ? 'Keine Rücknahme' : `${v.rueckgabe} Tage, ${v.rueckPorto === 'Seller' ? 'Verkäufer' : 'Käufer'} zahlt Rückversand`;
   const el = document.createElement('div');
   el.className = 'ev-hinter';
   el.innerHTML = `<div class="ev">
@@ -32,7 +36,7 @@ function ebayVorschau() {
           <div class="ev-grau">${esc(zustand)} · Gewerblich</div>
           <div class="ev-preis">EUR ${preisText.replace(/\s*€/g, '')}</div>
           <div class="ev-grau">${bo ? 'oder Preisvorschlag' : 'Sofort-Kaufen'}</div>
-          <div class="ev-grau">${esc(name(R.versand, A.versand))}</div>
+          <div class="ev-grau">${esc(versandText)}</div>
           ${mr.some(Boolean) ? `<div class="ev-gruen">Bis ${Math.max(...mr)} % sparen mit Mengenrabatt</div>` : ''}
         </div>
       </div>
@@ -58,10 +62,11 @@ function ebayVorschau() {
       </div>
       <div class="ev-block">
         <h2>Versand, Rücknahme &amp; Zahlung</h2>
-        <div class="ev-zeile"><span class="ev-grau">Versand:</span><span>${esc(name(R.versand, A.versand))}</span></div>
+        <div class="ev-zeile"><span class="ev-grau">Versand:</span><span>${esc(versandText)}</span></div>
+        ${abh === 'aus' ? '' : '<div class="ev-zeile"><span class="ev-grau">Abholung:</span><span>Kostenlos</span></div>'}
         <div class="ev-zeile"><span class="ev-grau">Standort:</span><span>${esc(A.plz || '–')}, Deutschland</span></div>
-        <div class="ev-zeile"><span class="ev-grau">Rücknahme:</span><span>${esc(name(R.ruecknahme, A.ruecknahme))}</span></div>
-        <div class="ev-zeile"><span class="ev-grau">Zahlung:</span><span>${esc(name(R.zahlung, A.zahlung))}</span></div>
+        <div class="ev-zeile"><span class="ev-grau">Rücknahme:</span><span>${esc(rueckText)}</span></div>
+        <div class="ev-zeile"><span class="ev-grau">Zahlung:</span><span>${esc(direkt ? 'eBay-Zahlungsabwicklung' : name(R.zahlung, A.zahlung))}</span></div>
       </div>
       ${merk.length ? `<div class="ev-block"><h2>Artikelmerkmale</h2><div class="ev-merk">${merk.map(m => `<span class="ev-grau">${esc(m.name)}</span><span>${esc(m.wert)}</span>`).join('')}</div></div>` : ''}
       <div class="ev-block"><h2>Artikelbeschreibung des Verkäufers</h2><div class="ev-beschr">${beschr || '<p class="ev-grau">Noch keine Beschreibung</p>'}</div></div>
