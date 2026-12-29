@@ -41,23 +41,17 @@ export default {
       if (!gleich(url.searchParams.get('k'), await meldungsSchluessel(env))) return new Response('nein', { status: 403 });
       const soap = await req.text();
       const ereignis = (soap.match(/<NotificationEventName>([^<]+)</) || [])[1] || '?';
-      await env.SPEICHER.put('meldung:letzte', JSON.stringify({ ereignis, zeit: new Date().toISOString(), artikel: (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1] || '', tx: (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '' }));
+      await env.SPEICHER.put('meldung:letzte', JSON.stringify({ ereignis, zeit: new Date().toISOString(), artikel: (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1] || '', tx: (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '' })).catch(() => {}); // bei zwei Signalen in einer Sekunde lehnt KV ab – die Meldung geht trotzdem raus
       ctx?.waitUntil((async () => {
         // Verkauf: sofort melden (Titel aus der eBay-Meldung) – die Bestell-Schnittstelle kennt neue Bestellungen oft erst Minuten später.
-        // eBay schickt zu einem Verkauf mehrere Ereignisse fast gleichzeitig, und der KV-Speicher merkt das zu langsam → nur dieses eine meldet
-        // sofort. Kommt es einmal nicht, meldet die Prüfung unten bzw. der 2-Minuten-Takt die Bestellung.
-        if (ereignis === 'FixedPriceTransaction') {
+        // eBay schickt zu einem Verkauf mehrere Ereignisse fast gleichzeitig: das erste meldet, der Verkaufs-Merker verhindert doppelte.
+        if (/FixedPriceTransaction|ItemSold|AuctionCheckoutComplete/.test(ereignis)) {
           const itemId = (soap.match(/<ItemID>(\d+)<\/ItemID>/) || [])[1];
           const tx = (soap.match(/<TransactionID>(\d+)<\/TransactionID>/) || [])[1] || '';
           const titel = entx((soap.match(/<Title>([^<]{1,200})<\/Title>/) || [])[1] || '');
           // Nur echte Verkäufe mit Transaktionsnummer sofort melden. Meldungen ohne Nummer (z. B. „ItemSold“ zusätzlich zu
           // „FixedPriceTransaction“) führten zu doppelten oder falschen „Verkauft!“-Meldungen – echte Bestellungen meldet sonst die Prüfung kurz danach.
-          // Schickt eBay dasselbe Ereignis doppelt: zusätzlich im schnellen Cache merken
-          const merker = new Request(`https://sperre.intern/verkauf/${itemId}/${tx}`), schon = await caches.default.match(merker);
-          if (!schon) await caches.default.put(merker, new Response('1', { headers: { 'Cache-Control': 'max-age=3600' } }));
-          if (itemId && tx && tx !== '0' && !schon && !(await env.SPEICHER.get('sofort:' + itemId + ':' + tx))) {
-            await env.SPEICHER.put('sofort:' + itemId + ':' + tx, '1', { expirationTtl: 3 * 86400 });
-            await env.SPEICHER.put('sofort:artikel:' + itemId, String(Date.now()), { expirationTtl: 86400 });
+          if (itemId && tx && tx !== '0' && await verkaufNeu(env, 'signal', itemId, tx)) {
             await anAlleSenden(env, { titel: '🛒 Verkauft!', text: (titel || 'Artikel ' + itemId) + ' – Etikett erstellen', tag: 'verkauf-' + itemId + '-' + tx, ziel: '/#uebersicht' });
           }
         }
@@ -628,6 +622,36 @@ async function echtzeitEinschalten(env, origin) {
   return { ereignisse: EREIGNISSE, mitAltemSchluessel: !!alt, ablauf };
 }
 
+// Verkaufs-Merker (Durable Object): merkt sich sofort und an einer einzigen Stelle, welcher Verkauf schon gemeldet ist.
+// Der KV-Speicher braucht dafür bis zu 60 Sekunden – dadurch kam „Verkauft!“ manchmal doppelt.
+// Ein Verkauf kommt auf zwei Wegen an: als Signal von eBay (Transaktionsnummer) und in der Bestell-Liste (Bestellnummer).
+// Die Nummern sind verschieden, deshalb wird je Artikel ein Signal mit einer Bestellung verrechnet. Der erste Weg meldet.
+export class VerkaufsMerker {
+  constructor(state) { this.state = state; }
+  async fetch(req) {
+    const { art, nr } = await req.json();
+    return Response.json({ neu: await this.state.blockConcurrencyWhile(() => this.pruefe(art, nr)) });
+  }
+  async pruefe(art, nr) {
+    const jetzt = Date.now(), alt = await this.state.storage.get('stand') || { gesehen: {}, offen: { signal: [], bestellung: [] } };
+    const s = { gesehen: Object.fromEntries(Object.entries(alt.gesehen).filter(([, z]) => jetzt - z < 10 * 864e5)),
+      offen: { signal: alt.offen.signal.filter(z => jetzt - z < 864e5), bestellung: alt.offen.bestellung.filter(z => jetzt - z < 864e5) } };
+    const key = art + ':' + nr, andere = s.offen[art === 'signal' ? 'bestellung' : 'signal'];
+    if (s.gesehen[key]) return false;
+    s.gesehen[key] = jetzt;
+    const neu = !andere.length; // schon über den anderen Weg gemeldet?
+    if (neu) s.offen[art].push(jetzt); else andere.shift();
+    await this.state.storage.put('stand', s);
+    return neu;
+  }
+}
+async function verkaufNeu(env, art, artikelNr, nr) {
+  try {
+    const m = env.VERKAUFSMERKER, r = await m.get(m.idFromName(String(artikelNr))).fetch('https://merker.intern/', { method: 'POST', body: JSON.stringify({ art, nr: String(nr) }) });
+    return (await r.json()).neu;
+  } catch { return true; } // Merker nicht erreichbar: lieber einmal doppelt melden als einen Verkauf verschweigen
+}
+
 async function pruefen(env, quelle = 'zeitplan') {
   const abos = await env.SPEICHER.get('push:abos', 'json');
   if (!abos?.length || !(await env.SPEICHER.get('refresh_token'))) return;
@@ -667,8 +691,8 @@ async function pruefenKern(env, eintrag) {
   }
   if (alt) {
     const gesehen = new Set(alt.bestellungen);
-    for (const v of verkaeufe) if (!gesehen.has(v.id) && v.status === 'bezahlt' && !(v.artikelNr && Date.now() - Number(await env.SPEICHER.get('sofort:artikel:' + v.artikelNr) || 0) < 864e5))
-      meldungen.push({ titel: '🛒 Neue Bestellung', text: `${v.titel}${v.menge > 1 ? ' ×' + v.menge : ''} an ${v.kaeufer} – Etikett erstellen`, tag: 'bestellung-' + v.id, ziel: '/#uebersicht' });
+    for (const v of verkaeufe) if (!gesehen.has(v.id) && v.status === 'bezahlt' && await verkaufNeu(env, 'bestellung', v.artikelNr || v.sku, v.id))
+      meldungen.push({ titel: '🛒 Verkauft!', text: `${v.titel} – Etikett erstellen`, tag: 'bestellung-' + v.id, ziel: '/#uebersicht' });
   }
   for (const m of meldungen.splice(0, 10)) await anAlleSenden(env, m);
   eintrag.bestellungen = verkaeufe.length;

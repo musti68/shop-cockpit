@@ -12,6 +12,15 @@ keep_vars = true
 binding = "SPEICHER"
 id = "d8800ca5decb4feba70d0d405037a035"
 
+# Verkaufs-Merker: verhindert doppelte „Verkauft!“-Meldungen (im kostenlosen Tarif enthalten)
+[[durable_objects.bindings]]
+name = "VERKAUFSMERKER"
+class_name = "VerkaufsMerker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VerkaufsMerker"]
+
 # Kostenlose KI von Cloudflare für Siri-Fragen (10.000 Einheiten am Tag frei, eine Frage braucht etwa 10 bis 20)
 [ai]
 binding = "AI"

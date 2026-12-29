@@ -175,7 +175,7 @@ function pruefeBestellungen() {
     if (v.status !== 'bezahlt') return;
     S.neu.push(v.id);
     const text = `${v.titel}${v.menge > 1 ? ' ×' + v.menge : ''} an ${v.kaeufer} (${euro(v.preis * v.menge)})`;
-    toast('🛒 Neue Bestellung: ' + text);
+    toast('🛒 Verkauft! ' + text);
   });
   if (S.gesehen.length > 2000) S.gesehen = S.gesehen.slice(-1000);
   speichern();
