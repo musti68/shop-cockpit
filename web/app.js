@@ -61,6 +61,7 @@ function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (ty
 
 // ---------- Was kostet die KI? Schätzwerte in Cent; sobald echte Werte da sind, zählt deren Durchschnitt ----------
 const KI_ARTEN = { antwort: ['✨ KI-Vorschlag', 1], hintergrund: ['✉️ Antworten im Hintergrund', 1], verbessern: ['🪄 Verbessern', 1], angebot: ['🚀 Angebot schreiben', 8], merkmale: ['✨ Merkmale ausfüllen', 2], anpassen: ['🔄 Text anpassen', 5], titel: ['✨ Neuer Titel', 1], loeschung: ['🛡 Löschung prüfen', 2], sprache: ['🎤 Sprechen', 0.1] };
+const KI_FREI = '<small class="ki-ct">kostenlos</small>';
 function kiCent(art) { const x = S.kiKosten?.schnitt?.[art]; return x?.n >= 3 ? x.ct / x.n : KI_ARTEN[art][1]; }
 function kiPreis(...arten) { const c = arten.reduce((s, a) => s + kiCent(a), 0); return `<small class="ki-ct">${c < 0.95 ? 'unter 1 ct' : 'ca. ' + Math.round(c) + ' ct'}</small>`; }
 function kiKostenKarte() {
@@ -75,7 +76,7 @@ function kiKostenKarte() {
     <h4 class="vari-h" style="margin-top:14px">Google (Bilder und Sprechen) <span>${euro(google)}</span></h4>
     <p class="hinweis" style="margin:4px 0 0">Google zählt nur, was du auf diesem Gerät machst.</p>
     <h4 class="vari-h" style="margin-top:14px">Cloudflare</h4>
-    ${zeile('🎙 Siri-Fragen', 0, 1)}${zeile('🇩🇪 Bewertungen übersetzen', 0, 1)}
+    ${zeile('🪄 Nachricht verbessern', 0, 1)}${zeile('🎙 Siri-Fragen', 0, 1)}${zeile('🇩🇪 Bewertungen übersetzen', 0, 1)}
     <label class="kk-schalter"><input type="checkbox" id="e-kihinter" ${S.einst.kiHintergrund === false ? '' : 'checked'}><span><b>Antworten im Hintergrund vorbereiten</b><small class="hinweis">Kostet auch, wenn du den Vorschlag nicht nutzt. Aus: Die KI schreibt erst, wenn du auf KI-Vorschlag tippst.</small></span></label></div>`;
 }
 
@@ -2753,7 +2754,7 @@ function nachrichtDetail(nid) {
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
       <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder mit dem 🎤 der Tastatur sprechen">${esc(n.entwurf || '')}</textarea>
-      <div class="n-helfer"><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag${kiPreis('antwort')}</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern${kiPreis('verbessern')}</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
+      <div class="n-helfer"><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag${kiPreis('antwort')}</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern${KI_FREI}</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
@@ -2807,16 +2808,16 @@ function nachrichtDetail(nid) {
     k.disabled = true; k.textContent = '🪄 Verbessert …'; ta.readOnly = true; ta.classList.add('ki-laedt');
     try {
       const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-6).map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
-      const neu = live() ? (await api('/api/verbessern', { text: vorher, kaeufer: n.kaeufer, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton })).text
-        : `${vorher.trim()}\n\n[Demo: Im Live-Modus steht hier dein verbesserter Text.]`;
+      const r = live() ? await api('/api/verbessern', { text: vorher, kaeufer: n.kaeufer, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton })
+        : { text: `${vorher.trim()}\n\n[Demo: Im Live-Modus steht hier dein verbesserter Text.]` }, neu = r.text;
       // Inzwischen neu gezeichnet oder schon gesendet? Dann nichts überschreiben
       if (!ta.isConnected) return toast('Die Nachricht wurde inzwischen neu geladen – bitte nochmal „Text verbessern“ tippen');
       ta.value = neu; ta.dispatchEvent(new Event('input'));
       zurueck.hidden = false;
       zurueck.onclick = () => { ta.value = vorher; ta.dispatchEvent(new Event('input')); zurueck.hidden = true; toast('Dein Text ist wieder da'); };
-      toast('✓ Verbessert – bitte kurz prüfen');
+      toast(r.pruefen?.length ? `⚠️ Bitte genau prüfen: ${r.pruefen.join(', ')} hat sich geändert` : '✓ Verbessert – bitte kurz prüfen');
     } catch (err) { toast('Verbessern fehlgeschlagen: ' + err.message); }
-    finally { k.disabled = false; k.innerHTML = '🪄 Verbessern' + kiPreis('verbessern'); ta.readOnly = false; ta.classList.remove('ki-laedt'); }
+    finally { k.disabled = false; k.innerHTML = '🪄 Verbessern' + KI_FREI; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
   };
   const sendenKnopf = document.getElementById('senden');
   if (sendenKnopf) sendenKnopf.onclick = () => {
