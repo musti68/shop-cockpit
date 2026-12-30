@@ -8,7 +8,9 @@ const schalterZeile = (id_, an, text, klein) => `<label class="id-schalter"><spa
 // Einstellungen, die der Worker für seine Meldungen braucht: bei jeder Änderung hinschicken, beim Laden vom Server übernehmen (gilt für alle Geräte)
 const waechterSenden = () => nachreichen('/api/automatik', { preisWaechter: waechter(), saisonMeldung: S.einst.saisonMeldung !== false, saisonWochen: saisonWochen() });
 function waechterAbgleich(d) {
-  const w = d.waechter; delete d.waechter; urlaubAbgleich(w);
+  const w = d.waechter; delete d.waechter; if (d.kiKosten) S.kiKosten = d.kiKosten; delete d.kiKosten;
+  if (typeof w?.kiHintergrund === 'boolean' && Date.now() - (S.einst.kiHinterZeit || 0) > 9e4 && !(syncS().warte || []).some(x => x.body && 'kiHintergrund' in x.body)) S.einst.kiHintergrund = w.kiHintergrund;
+  urlaubAbgleich(w);
   if (!w || (syncS().warte || []).some(x => x.body && x.body.preisWaechter)) return; // eigene Änderung ist noch unterwegs
   if (w.preisWaechter) S.einst.preisWaechter = w.preisWaechter;
   if (typeof w.saisonMeldung === 'boolean') S.einst.saisonMeldung = w.saisonMeldung;

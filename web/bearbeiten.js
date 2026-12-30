@@ -89,7 +89,7 @@ function bearbeitenSeite() {
     <div class="karte"><h3>Titel${vari ? '' : ', Preis & Stückzahl'}</h3>
       <label for="be-titel">Titel <span class="zaehlt" id="be-titel-z">${N.titel.length}/80</span></label>
       <textarea id="be-titel" maxlength="80" rows="2" style="min-height:64px">${esc(N.titel)}</textarea>
-      <div class="zeile" style="margin-top:6px"><button type="button" class="btn ghost klein" id="be-ki">✨ KI-Vorschlag</button><span class="hinweis" id="be-tipp"></span></div>
+      <div class="zeile" style="margin-top:6px"><button type="button" class="btn ghost klein" id="be-ki">✨ KI-Vorschlag${kiPreis('titel')}</button><span class="hinweis" id="be-tipp"></span></div>
       ${vari ? '' : `<div class="raster2"><div><label for="be-preis">Preis</label>${zahlFeld('id="be-preis"', N.preis, '€', 'step="0.01" inputmode="decimal"')}</div>
         <div><label for="be-menge">Auf Lager</label>${zahlFeld('id="be-menge"', N.menge, 'Stk.', 'step="1" inputmode="numeric"')}</div></div>`}</div>
     <div class="karte"><h3>🎨 Varianten</h3>${vari ? `
@@ -126,10 +126,10 @@ function bearbeitenSeite() {
   feld($('be-preis'), N, 'preis'); feld($('be-menge'), N, 'menge');
   $('be-titel').oninput = e => { N.titel = e.target.value; $('be-titel-z').textContent = N.titel.length + '/80'; stand(); };
   $('be-ki').onclick = async e => {
-    const k = e.target; k.disabled = true; k.textContent = '✨ Überlegt …';
+    const k = e.currentTarget; k.disabled = true; k.textContent = '✨ Überlegt …';
     try { const r = await titelKi({ ...a, titel: N.titel }); N.titel = r.titel; if (k.isConnected) { $('be-titel').value = r.titel; $('be-titel').oninput({ target: $('be-titel') }); $('be-tipp').textContent = r.tipp || ''; } }
     catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
-    k.disabled = false; k.textContent = '✨ KI-Vorschlag';
+    k.disabled = false; k.innerHTML = '✨ KI-Vorschlag' + kiPreis('titel');
   };
   alle('[data-bev]', el => feld(el, N.varianten[+el.dataset.bev], el.dataset.k));
   alle('[data-bevweg]', b => b.onclick = () => { const i = +b.dataset.bevweg; if (B.alt.varianten[i]) N.varianten[i].weg = !N.varianten[i].weg; else N.varianten.splice(i, 1); bearbeitenSeite(); });

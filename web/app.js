@@ -59,6 +59,26 @@ function laden() {
 }
 function speichern() { localStorage.setItem(SPEICHER, JSON.stringify(S)); if (typeof bilderMerken === "function") bilderMerken(); sicherungPlanen(); }
 
+// ---------- Was kostet die KI? Schätzwerte in Cent; sobald echte Werte da sind, zählt deren Durchschnitt ----------
+const KI_ARTEN = { antwort: ['✨ KI-Vorschlag', 1], hintergrund: ['✉️ Antworten im Hintergrund', 1], verbessern: ['🪄 Verbessern', 1], angebot: ['🚀 Angebot schreiben', 8], merkmale: ['✨ Merkmale ausfüllen', 2], anpassen: ['🔄 Text anpassen', 5], titel: ['✨ Neuer Titel', 1], loeschung: ['🛡 Löschung prüfen', 2], sprache: ['🎤 Sprechen', 0.1] };
+function kiCent(art) { const x = S.kiKosten?.schnitt?.[art]; return x?.n >= 3 ? x.ct / x.n : KI_ARTEN[art][1]; }
+function kiPreis(...arten) { const c = arten.reduce((s, a) => s + kiCent(a), 0); return `<small class="ki-ct">${c < 0.95 ? 'unter 1 ct' : 'ca. ' + Math.round(c) + ' ct'}</small>`; }
+function kiKostenKarte() {
+  const monat = new Date().toLocaleDateString('sv-SE').slice(0, 7), l = Object.entries(S.kiKosten?.monat === monat ? S.kiKosten.arten : {}).filter(([k, x]) => KI_ARTEN[k] && k !== 'sprache' && x.n).sort((a, b) => b[1].ct - a[1].ct);
+  const claude = l.reduce((s, [, x]) => s + x.ct, 0) / 100, google = (guthaben().liste || []).filter(e => e.art !== 'aufladen' && new Date(e.zeit).toLocaleDateString('sv-SE').slice(0, 7) === monat).reduce((s, e) => s + e.kosten, 0);
+  const zeile = (n, k, frei) => `<div class="kk-zeile"><span>${n}</span>${frei ? '<b class="ki-frei">kostenlos</b>' : `<b>${k}</b>`}</div>`;
+  return `<div class="karte" id="e-kikosten"><h3>🤖 Was kostet die KI?</h3>
+    <p class="hinweis" style="margin:0">${new Date().toLocaleDateString('de-DE', { month: 'long', year: 'numeric' })}, ungefähr</p>
+    <div class="kk-summe">${euro(claude + google)}</div>
+    <h4 class="vari-h">Claude (Texte) <span>${euro(claude)}</span></h4>
+    ${l.map(([k, x]) => zeile(`${KI_ARTEN[k][0]} <small class="hinweis">× ${x.n}</small>`, euro(x.ct / 100))).join('') || '<p class="hinweis" style="margin:6px 0 0">Noch nichts verbraucht.</p>'}
+    <h4 class="vari-h" style="margin-top:14px">Google (Bilder und Sprechen) <span>${euro(google)}</span></h4>
+    <p class="hinweis" style="margin:4px 0 0">Google zählt nur, was du auf diesem Gerät machst.</p>
+    <h4 class="vari-h" style="margin-top:14px">Cloudflare</h4>
+    ${zeile('🎙 Siri-Fragen', 0, 1)}${zeile('🇩🇪 Bewertungen übersetzen', 0, 1)}
+    <label class="kk-schalter"><input type="checkbox" id="e-kihinter" ${S.einst.kiHintergrund === false ? '' : 'checked'}><span><b>Antworten im Hintergrund vorbereiten</b><small class="hinweis">Kostet auch, wenn du den Vorschlag nicht nutzt. Aus: Die KI schreibt erst, wenn du auf KI-Vorschlag tippst.</small></span></label></div>`;
+}
+
 // ---------- Google-Guthaben (geschätzt): Betrag selbst eintragen, App zieht die Kosten jedes KI-Bilds/Diktats ab ----------
 const GUTHABEN_WARNUNG = 2;
 function guthaben() { if (!S.einst.google) S.einst.google = { betrag: null, seit: null, verbraucht: 0, bilder: 0, sprache: 0, leer: false }; return S.einst.google; }
@@ -1152,7 +1172,7 @@ function titelAendern(aid, entwurf) {
   const a = S.daten.artikel.find(x => x.id === aid); if (!a) return;
   dialog(`<h3>Titel ändern</h3><p class="hinweis" style="margin-top:0">Bisher: ${esc(a.titel)}</p>
     <label>Neuer Titel</label><textarea name="titel" id="t-neu" maxlength="80" required style="min-height:76px">${esc(entwurf ?? a.titel)}</textarea>
-    <div class="zeile" style="justify-content:space-between;margin-top:6px"><button type="button" class="btn klein ki-knopf" id="t-ki">✨ KI-Vorschlag</button><span class="hinweis" id="t-zahl"></span></div>
+    <div class="zeile" style="justify-content:space-between;margin-top:6px"><button type="button" class="btn klein ki-knopf" id="t-ki">✨ KI-Vorschlag${kiPreis('titel')}</button><span class="hinweis" id="t-zahl"></span></div>
     <p class="hinweis" id="t-tipp"></p>
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">${live() ? 'Bei eBay speichern' : 'Speichern'}</button></div>`,
   async f => {
@@ -1175,7 +1195,7 @@ function titelAendern(aid, entwurf) {
       const e = await titelKi(a); if (!ta.isConnected) return;
       ta.value = e.titel; zaehlen(); document.getElementById('t-tipp').textContent = e.tipp || '';
     } catch (e) { toast('KI-Vorschlag fehlgeschlagen: ' + e.message); }
-    ki.disabled = false; ki.textContent = '✨ KI-Vorschlag';
+    ki.disabled = false; ki.innerHTML = '✨ KI-Vorschlag' + kiPreis('titel');
   };
 }
 // Preis eines eingestellten Angebots ändern – bei Varianten je Variante; geändert wird erst nach „Bei eBay speichern“
@@ -1820,14 +1840,14 @@ function anbieten() {
     kategorie: `<label for="a-kat">Kategorie</label><select id="a-kat"><option value="">${A.kategorien.length ? "– Kategorie wählen –" : "– KI-Helfer nutzen oder unten suchen –"}</option>${A.kategorien.map(k => `<option value="${esc(k.id)}" ${k.id === A.kategorie ? 'selected' : ''}>${esc(k.name)}${k.pfad ? ' (' + esc(k.pfad) + ')' : ''}</option>`).join('')}</select>
       ${katSuche || !A.kategorien.length ? `<div class="zeile" style="margin-top:6px"><input id="a-kat-suche" placeholder="Kategorie suchen, z. B. Powerbank" style="flex:1"><button class="btn ghost klein" id="a-kat-los">Suchen</button></div>` : '<button class="link-knopf" id="a-kat-andere">🔍 Andere Kategorie suchen</button>'}`,
     merkmale: `${A.merkmale.length ? '' : '<p class="hinweis" style="margin:0">Kommen von eBay, sobald eine Kategorie gewählt ist.</p>'}<div id="a-merkmale">${A.merkmale.length ? `<div class="zeile" style="justify-content:space-between;"><label style="margin:0"><span class="hinweis">* = erforderlich</span></label>${merkmaleZaehler(A)}</div>
-        <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen</button><span class="hinweis" id="a-mki-status"></span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>
+        <div class="zeile" style="margin:6px 0"><button class="btn ghost klein" id="a-mki">✨ Merkmale ausfüllen${kiPreis('merkmale')}</button><span class="hinweis" id="a-mki-status"></span></div><div class="raster2">${A.merkmale.map((m, i) => `<div>
         <label for="a-m${i}">${esc(m.name)}${m.pflicht ? ' *' : ''}</label>
         ${m.nurAuswahl ? `<select id="a-m${i}" data-merkmal="${i}"><option value=""></option>${m.werte.map(w => `<option ${w === m.wert ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>`
           : `<input id="a-m${i}" data-merkmal="${i}" value="${esc(m.wert || '')}" list="a-ml${i}"><datalist id="a-ml${i}">${m.werte.map(w => `<option value="${esc(w)}">`).join('')}</datalist>`}</div>`).join('')}</div>` : ''}</div>`,
     varianten: `<label class="vari-schalter" style="margin-top:0"><input type="checkbox" id="a-vari" ${variAn(A) ? 'checked' : ''}> Mehrere Varianten (z. B. Farben oder Größen)</label>
       ${variAn(A) ? variantenKarte(A) : ''}`,
     zustand: `<label for="a-zustand">Zustand</label><select id="a-zustand">${ZUSTAENDE.map(([v, n]) => `<option value="${v}" ${v === A.zustand ? 'selected' : ''}>${n}</option>`).join('')}</select>${+A.zustand >= 1500 ? `<label for="a-zustandtext">Zustandsbeschreibung (optional)</label><textarea id="a-zustandtext" maxlength="1000" style="min-height:70px" placeholder="z. B. leichte Kratzer an der Unterseite">${esc(A.zustandText || '')}</textarea>` : ''}`,
-    beschreibung: `<div class="zeile" style="justify-content:space-between;align-items:flex-end;margin-top:14px"><label style="margin:0">Text</label><div class="zeile" style="gap:6px">${A.beschreibung ? '<button class="btn ghost klein" id="a-anpassen" title="Beschreibung an geänderte Merkmale, Varianten oder Stichworte anpassen">🔄 An Änderungen anpassen</button>' : ''}<button class="btn ghost klein" id="a-beschr-knopf">${beschrOffen ? '✓ Fertig' : '✏️ Text ändern'}</button></div></div>
+    beschreibung: `<div class="zeile" style="justify-content:space-between;align-items:flex-end;margin-top:14px"><label style="margin:0">Text</label><div class="zeile" style="gap:6px">${A.beschreibung ? '<button class="btn ghost klein" id="a-anpassen" title="Beschreibung an geänderte Merkmale, Varianten oder Stichworte anpassen">🔄 An Änderungen anpassen' + kiPreis('anpassen') + '</button>' : ''}<button class="btn ghost klein" id="a-beschr-knopf">${beschrOffen ? '✓ Fertig' : '✏️ Text ändern'}</button></div></div>
       ${A.beschreibung && A.datenGeaendert ? '<p class="hinweis" id="a-anpassen-hinweis" style="margin:4px 0 0;background:#fef3c7;color:#92400e;padding:6px 10px;border-radius:8px">Du hast Angaben geändert – tippe „🔄 An Änderungen anpassen“, damit die Beschreibung wieder stimmt.</p>' : ''}
       ${beschrOffen ? `<textarea id="a-beschr" style="min-height:160px;margin-top:6px">${esc(A.beschreibung)}</textarea>` : ''}
       <div id="a-vorschau-box">${A.beschreibung ? '' : '<p class="hinweis">Kommt vom KI-Helfer – oder selbst schreiben mit „✏️ Text ändern“.</p>'}<div class="vorschau-html${A.beschreibung ? '' : ' hidden'}" id="a-vorschau">${stilAktiv(A) ? beschreibungStil(A) : htmlSauber(A.beschreibung)}</div></div>`,
@@ -1861,8 +1881,8 @@ function anbieten() {
       <label for="a-angaben">Stichworte (Marke, Modell, Besonderheiten, Mängel …)</label>
       <textarea id="a-angaben" style="min-height:80px" placeholder="z. B. Bluetooth-Kopfhörer Sony WH-1000XM4, schwarz, kaum benutzt, mit Etui und Kabel">${esc(A.angaben)}</textarea>
       <div class="zeile" style="margin-top:6px;gap:8px">${(() => { const hier = sprache.knopf === 'a-sprechen', l = hier && sprache.laeuft, w = hier && sprache.schreibt;
-        return `<button type="button" class="btn ghost klein sprech-knopf${l ? ' an' : ''}" id="a-sprechen" ${w ? 'disabled' : ''}>${l ? '⏹ Fertig' : w ? '⏳ Moment …' : '🎤 Sprechen'}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${l ? '🔴 Aufnahme läuft …' : w ? 'Google schreibt ab …' : 'Einfach erzählen, was du verkaufst'}</span>`; })()}</div>
-      <div class="zeile" style="margin-top:12px"><button class="btn" id="a-auto">🚀 Alles automatisch</button><button class="btn ghost" id="a-ki">✨ Nur Text</button></div>
+        return `<button type="button" class="btn ghost klein sprech-knopf${l ? ' an' : ''}" id="a-sprechen" ${w ? 'disabled' : ''}>${l ? '⏹ Fertig' : w ? '⏳ Moment …' : '🎤 Sprechen' + kiPreis('sprache')}</button><span class="hinweis" id="a-sprech-status" style="margin:0">${l ? '🔴 Aufnahme läuft …' : w ? 'Google schreibt ab …' : 'Einfach erzählen, was du verkaufst'}</span>`; })()}</div>
+      <div class="zeile" style="margin-top:12px"><button class="btn" id="a-auto">🚀 Alles automatisch${kiPreis('angebot', 'merkmale')}</button><button class="btn ghost" id="a-ki">✨ Nur Text${kiPreis('angebot', 'merkmale')}</button></div>
       <span class="hinweis" id="a-ki-status"></span>
       <div id="auto-stand">${autoBox()}</div>
       <p class="hinweis" style="margin:6px 0 0">🚀 = Text, Preis, Versand und eBay-Prüfung in einem Rutsch. Eingestellt wird erst nach deinem OK.</p>
@@ -2292,7 +2312,7 @@ async function beschreibungAnpassen(A) {
     // Werbebilder mit den neuen Texten neu gestalten (falls schon welche da sind)
     if (stilAktiv(A) && angebotBilder.some(b => String(b.serie || '').startsWith('w-'))) await werbungUebernehmen(true).catch(() => {});
     anbieten(); toast('✓ Beschreibung angepasst – bitte kurz prüfen');
-  } catch (e) { toast('Nicht angepasst: ' + e.message); if (k) { k.disabled = false; k.textContent = '🔄 An Änderungen anpassen'; } }
+  } catch (e) { toast('Nicht angepasst: ' + e.message); if (k) { k.disabled = false; k.innerHTML = '🔄 An Änderungen anpassen' + kiPreis('anpassen'); } }
 }
 
 // ---------- Spracheingabe (Stichworte beim Anbieten) ----------
@@ -2301,7 +2321,7 @@ var sprache = { laeuft: false, schreibt: false, stopp: null, knopf: 'a-sprechen'
 function sprachStatus(text) {
   const st = document.getElementById(sprache.status), kn = document.getElementById(sprache.knopf);
   if (st && text !== undefined) st.textContent = text;
-  if (kn) { kn.textContent = sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : sprache.ruhe; kn.classList.toggle('an', sprache.laeuft); kn.disabled = sprache.schreibt; }
+  if (kn) { kn.textContent = sprache.laeuft ? '⏹ Fertig' : sprache.schreibt ? '⏳ Moment …' : sprache.ruhe; if (!sprache.laeuft && !sprache.schreibt) kn.insertAdjacentHTML('beforeend', kiPreis('sprache')); kn.classList.toggle('an', sprache.laeuft); kn.disabled = sprache.schreibt; }
 }
 function textAnhaengen(A, neu) {
   neu = String(neu || '').trim(); if (!neu) return;
@@ -2733,7 +2753,7 @@ function nachrichtDetail(nid) {
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
       <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder mit dem 🎤 der Tastatur sprechen">${esc(n.entwurf || '')}</textarea>
-      <div class="n-helfer"><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
+      <div class="n-helfer"><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag${kiPreis('antwort')}</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern${kiPreis('verbessern')}</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
@@ -2778,7 +2798,7 @@ function nachrichtDetail(nid) {
       ta.value = await kiAntwort(); ta.focus();
       toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
     } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
-    k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
+    k.disabled = false; k.innerHTML = '✨ KI-Vorschlag' + kiPreis('antwort'); ta.classList.remove('ki-laedt');
   };
   // Selbst geschriebenen Text verbessern (Inhalt bleibt) – mit einem Tipp zurück zum eigenen Text
   document.getElementById('ki-verbessern').onclick = async ev => {
@@ -2796,7 +2816,7 @@ function nachrichtDetail(nid) {
       zurueck.onclick = () => { ta.value = vorher; ta.dispatchEvent(new Event('input')); zurueck.hidden = true; toast('Dein Text ist wieder da'); };
       toast('✓ Verbessert – bitte kurz prüfen');
     } catch (err) { toast('Verbessern fehlgeschlagen: ' + err.message); }
-    finally { k.disabled = false; k.textContent = '🪄 Verbessern'; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
+    finally { k.disabled = false; k.innerHTML = '🪄 Verbessern' + kiPreis('verbessern'); ta.readOnly = false; ta.classList.remove('ki-laedt'); }
   };
   const sendenKnopf = document.getElementById('senden');
   if (sendenKnopf) sendenKnopf.onclick = () => {
@@ -2934,6 +2954,7 @@ function einstellungen() {
       ${!pushMoeglich() ? '<p class="hinweis">Nur in der Online-App mit App-Schlüssel.</p>' : ''}
     </div>
     ${siriKarte()}
+    ${kiKostenKarte()}
     ${(() => { const g = guthaben(), r = guthabenRest(); return `<div class="karte" id="e-google"><h3>💳 Google-Guthaben (KI-Bilder &amp; Sprache)</h3>
       ${g.leer ? '<p class="hinweis" style="background:#fee2e2;color:#991b1b;padding:8px 10px;border-radius:8px;margin-top:0">Google meldet: Guthaben aufgebraucht. Bitte aufladen und den neuen Betrag hier eintragen.</p>' : ''}
       ${g.betrag != null ? `<p style="margin:0 0 6px">Noch ca. <b style="font-size:20px">${euro(r)}</b> von ${euro(g.betrag)}</p>
@@ -2985,6 +3006,7 @@ function einstellungen() {
   $inhalt.querySelectorAll('[data-stil]').forEach(b => b.onclick = () => { sp('stil', b.dataset.stil); $inhalt.querySelectorAll('[data-stil]').forEach(x => x.classList.toggle('aktiv', x === b)); });
   document.getElementById('e-url').onchange =ev => sp('workerUrl', ev.target.value.trim());
   document.getElementById('e-key').onchange = ev => sp('appSchluessel', ev.target.value.trim());
+  document.getElementById('e-kihinter').onchange = ev => { S.einst.kiHintergrund = ev.target.checked; S.einst.kiHinterZeit = Date.now(); speichern(); nachreichen('/api/automatik', { kiHintergrund: ev.target.checked }); toast(ev.target.checked ? 'Antworten werden vorbereitet' : 'KI schreibt nur noch, wenn du tippst'); };
   document.getElementById('e-sig').onchange = ev => { sp('signatur', ev.target.value); nachreichen('/api/automatik', { signatur: ev.target.value }); };
   document.getElementById('e-shopname').onchange = ev => { sp('shopName', ev.target.value.trim()); nachreichen('/api/automatik', { shopName: ev.target.value.trim() }); toast('✓ Shop-Name gespeichert'); };
   document.getElementById('e-bewertung').onchange = ev => bewertungSchalten(ev.target.checked, ev.target);
@@ -3083,7 +3105,7 @@ function fbErhaltenSeite() {
       ${f.typ !== 'Positive' ? fbLoeschZeile(f) : ''}
       <div class="zeile" style="gap:8px;flex-wrap:wrap">
       ${!f.antwort && live() ? `<button class="btn klein ${f.typ === 'Positive' ? 'ghost' : ''}" data-fbantw="${esc(f.id)}" style="margin-top:8px">↩️ Antworten</button>` : ''}
-      ${f.typ !== 'Positive' ? `<button class="btn klein ghost" data-fbloesch="${esc(f.id)}" style="margin-top:8px">🛡 Löschung prüfen</button>` : ''}</div>
+      ${f.typ !== 'Positive' ? `<button class="btn klein ghost" data-fbloesch="${esc(f.id)}" style="margin-top:8px">🛡 Löschung prüfen${kiPreis('loeschung')}</button>` : ''}</div>
     </div>`; }).join('') || '<div class="karte"><div class="leer">Keine Bewertungen</div></div>'}
     <button class="btn ghost klein" id="fb-neu">↻ Neu laden</button>`;
   dreiKurzVerbinden(box, fbErhaltenSeite);

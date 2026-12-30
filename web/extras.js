@@ -426,7 +426,7 @@ function schwachSeite() {
       return `<div class="karte ladenhueter">${titelZelle(a.titel, a.bild, info)}
         <ul class="lh-tipps">${ladenhueterTipp(a).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         <div class="zeile" style="gap:6px">
-          <button class="btn klein ki-knopf" data-ktitel="${esc(a.id)}">✨ Neuer Titel</button>
+          <button class="btn klein ki-knopf" data-ktitel="${esc(a.id)}">✨ Neuer Titel${kiPreis('titel')}</button>
           ${live() ? `<button class="btn klein ghost" data-lhpreis="${esc(a.id)}">💶 Preis ändern</button>` : ''}
           ${a.beobachter || a.interessenten ? `<button class="btn klein ghost" data-lhangebot="${esc(a.id)}">💌 Angebot an Beobachter</button>` : ''}
           <button class="btn klein ghost" data-lhvorlage="${esc(a.id)}">📋 Als Vorlage</button>
@@ -449,8 +449,8 @@ async function titelVorschlag(aid, knopf) {
   let e;
   try {
     e = await titelKi(a);
-  } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); knopf.disabled = false; knopf.textContent = '✨ Titel'; return; }
-  knopf.disabled = false; knopf.textContent = '✨ Titel';
+  } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); knopf.disabled = false; knopf.innerHTML = '✨ Neuer Titel' + kiPreis('titel'); return; }
+  knopf.disabled = false; knopf.innerHTML = '✨ Neuer Titel' + kiPreis('titel');
   dialog(`<h3>Neuer Titel</h3><p class="hinweis" style="margin-top:0">Bisher: ${esc(a.titel)}</p>
     <textarea name="titel" maxlength="80" style="min-height:70px">${esc(e.titel)}</textarea>
     <p class="hinweis">${esc(e.tipp)}</p>

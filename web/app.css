@@ -1365,3 +1365,15 @@ html.thema .sz-wahl button.an { background: var(--a); color: var(--knopf-text); 
 .sz-denken button { min-height: 40px; padding: 8px 13px; border: 0; border-radius: 12px; background: var(--fuell); color: var(--text); font: inherit; font-size: 14px; }
 .sz-ergebnis { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--fuell); }
 .sz-ergebnis b { color: var(--blau); }
+
+/* KI-Kosten: Preis am Knopf und Übersicht in den Einstellungen */
+.ki-ct { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 600; opacity: .8; white-space: nowrap; }
+.n-helfer .ki-ct { display: block; margin: 1px 0 0; }
+.kk-summe { margin: 2px 0 12px; font-size: 32px; font-weight: 800; color: var(--blau); }
+#e-kikosten .vari-h { display: flex; justify-content: space-between; margin-bottom: 0; }
+.kk-zeile { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--linie); }
+.kk-zeile b { font-weight: 600; white-space: nowrap; }
+.kk-zeile .ki-frei { color: var(--gruen); }
+.kk-schalter { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; color: var(--text); }
+.kk-schalter input { flex: none; width: auto; margin-top: 3px; }
+.kk-schalter small { display: block; margin-top: 3px; }
