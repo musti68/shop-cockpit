@@ -958,9 +958,8 @@ function versandDetail() {
 function kiBestellungen(kaeufer) {
   const k = String(kaeufer || '').toLowerCase();
   return alleVerkaeufe().filter(v => (v.kaeufer || '').toLowerCase() === k).sort((x, y) => y.datum.localeCompare(x.datum)).slice(0, 4).map(v => {
-    const l = sendungLink(v);
     return { datum: v.datum.slice(0, 10), artikel: v.titel, status: v.zugestellt ? 'zugestellt am ' + v.zugestellt.slice(0, 10) : v.status === 'versendet' ? 'verschickt' + (v.versendetAm ? ' am ' + v.versendetAm.slice(0, 10) : '') : 'noch nicht verschickt',
-      ankunftBis: !v.zugestellt && v.lieferungBis ? v.lieferungBis.slice(0, 10) : null, paketdienst: l?.name || null, sendungsnummer: v.sendungsnr || null, verfolgen: l?.url || null };
+      ankunftBis: !v.zugestellt && v.lieferungBis ? v.lieferungBis.slice(0, 10) : null };
   });
 }
 // ---------- Sendungsverfolgung ----------
@@ -2296,7 +2295,7 @@ async function beschreibungAnpassen(A) {
   } catch (e) { toast('Nicht angepasst: ' + e.message); if (k) { k.disabled = false; k.textContent = '🔄 An Änderungen anpassen'; } }
 }
 
-// ---------- Spracheingabe (Stichworte beim Anbieten, Antworten auf Nachrichten) ----------
+// ---------- Spracheingabe (Stichworte beim Anbieten) ----------
 // Aufnahme → Google schreibt ab (zuverlässig auf iPhone und Android, beliebig oft hintereinander)
 var sprache = { laeuft: false, schreibt: false, stopp: null, knopf: 'a-sprechen', status: 'a-sprech-status', ruhe: '🎤 Sprechen' };
 function sprachStatus(text) {
@@ -2733,9 +2732,8 @@ function nachrichtDetail(nid) {
     ${n.vonEbay ? `<div class="karte"><p class="hinweis eb-hinweis" style="margin:0 0 12px">Auf Meldungen von eBay kann man nicht antworten.</p>${n.link ? `<a class="btn" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : '<a class="btn" href="https://www.ebay.de/sh/ord/returns" target="_blank" rel="noopener">Rückgaben bei eBay</a>'}</div>` : ''}
     <div class="karte"${n.angebot || n.vonEbay ? ' hidden' : ''}>
       <h3>Deine Antwort</h3>
-      <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder diktieren, z. B. „Bedank dich, geht morgen raus“">${esc(n.entwurf || '')}</textarea>
-      <p class="hinweis" id="ki-diktat-status"></p>
-      <div class="n-helfer"><button class="btn klein ghost sprech-knopf" id="ki-diktat">🎤 Diktieren</button><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
+      <textarea id="antwort" aria-label="Deine Antwort" placeholder="Schreiben oder mit dem 🎤 der Tastatur sprechen">${esc(n.entwurf || '')}</textarea>
+      <div class="n-helfer"><button class="btn klein ghost" id="ki-vorschlag">✨ KI-Vorschlag</button><button type="button" class="btn klein ghost" id="ki-verbessern">🪄 Verbessern</button><button type="button" class="btn klein ghost" id="ki-zurueck" hidden>↩️ Mein Text zurück</button></div>
       <div class="zeile rechts" style="margin-top:10px">${n.link ? `<a class="btn ghost" href="${esc(n.link)}" target="_blank" rel="noopener">Bei eBay öffnen</a>` : ''}${!live() || n.artikelId ? '<button class="btn gruen" id="senden">Senden …</button>' : ''}</div>
       ${live() && !n.artikelId ? '<p class="hinweis">Ohne Artikel – Antworten nur direkt bei eBay möglich.</p>' : ''}
     </div>`;
@@ -2762,14 +2760,13 @@ function nachrichtDetail(nid) {
     ta.value = !ta.value.trim() ? t : gruss > 0 ? ta.value.slice(0, gruss) + '\n\n' + t + ta.value.slice(gruss) : ta.value.trimEnd() + '\n\n' + t;
     ta.dispatchEvent(new Event('input')); ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); toast('✓ Sendungsnummer eingefügt');
   });
-  // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat – optional nach deiner (diktierten) Vorgabe. Gesendet wird nur nach deiner Bestätigung.
-  const kiAntwort = async (anweisung) => {
+  // KI schreibt einen Antwort-Entwurf aus dem ganzen Chat. Gesendet wird nur nach deiner Bestätigung.
+  const kiAntwort = async () => {
     const verlauf = gruppe.flatMap(g => g.verlauf).sort((x, y) => String(x.datum).localeCompare(String(y.datum))).slice(-12)
       .map(m => ({ von: m.von, text: String(m.text).slice(0, 1500) }));
-    const bisher = anweisung && ta.value.trim() ? ta.value.trim().slice(0, 3000) : '';
     return live()
-      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton, anweisung, bisher, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null, bestellungen: kiBestellungen(n.kaeufer) })).text
-      : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! ${anweisung ? '[Demo – deine Vorgabe: „' + anweisung + '“]' : '[Demo: Hier steht im Live-Modus der KI-Vorschlag.]'}\n\n${unterschrift()}`;
+      ? (await api('/api/entwurf', { kaeufer: n.kaeufer, betreff: n.betreff, verlauf, signatur: S.einst.signatur, shopName: shopName(), ton: S.einst.ton, artikel: a ? { titel: a.titel, preis: a.preis, bestand: a.bestand } : null, bestellungen: kiBestellungen(n.kaeufer) })).text
+      : `Hallo ${n.kaeufer},\n\nvielen Dank für Ihre Nachricht! [Demo: Hier steht im Live-Modus der KI-Vorschlag.]\n\n${unterschrift()}`;
   };
   document.getElementById('ki-vorschlag').onclick = async ev => {
     const k = ev.currentTarget;
@@ -2778,7 +2775,7 @@ function nachrichtDetail(nid) {
     if (n.kiEntwurf && !ta.value.trim() && !n.kiEntwurfGenutzt) { ta.value = n.kiEntwurf; n.kiEntwurfGenutzt = true; ta.focus(); return toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen'); }
     k.disabled = true; k.textContent = '✨ Schreibt …'; ta.classList.add('ki-laedt');
     try {
-      ta.value = await kiAntwort(''); ta.focus();
+      ta.value = await kiAntwort(); ta.focus();
       toast('Vorschlag fertig – bitte prüfen und ggf. [Lücken] ausfüllen');
     } catch (err) { toast('KI-Vorschlag fehlgeschlagen: ' + err.message); }
     k.disabled = false; k.textContent = '✨ KI-Vorschlag'; ta.classList.remove('ki-laedt');
@@ -2801,15 +2798,6 @@ function nachrichtDetail(nid) {
     } catch (err) { toast('Verbessern fehlgeschlagen: ' + err.message); }
     finally { k.disabled = false; k.textContent = '🪄 Verbessern'; ta.readOnly = false; ta.classList.remove('ki-laedt'); }
   };
-  document.getElementById('ki-diktat').onclick = () => sprachKnopf({ knopf: 'ki-diktat', status: 'ki-diktat-status', ruhe: '🎤 Diktieren', zweck: 'Nachricht',
-    demo: 'Bedank dich und schreib, dass der Artikel morgen verschickt wird',
-    fertig: async anweisung => {
-      sprachStatus(`Du: „${anweisung}“ – Claude schreibt …`); ta.classList.add('ki-laedt');
-      try {
-        ta.value = await kiAntwort(anweisung);
-        sprachStatus(`✓ Nach deiner Vorgabe geschrieben: „${anweisung}“ – bitte prüfen. Für Änderungen nochmal 🎤 (z. B. „kürzer“).`);
-      } finally { ta.classList.remove('ki-laedt'); }
-    } });
   const sendenKnopf = document.getElementById('senden');
   if (sendenKnopf) sendenKnopf.onclick = () => {
     const text = ta.value.trim();
