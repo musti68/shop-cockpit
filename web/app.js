@@ -1135,25 +1135,33 @@ function bestandAendern(aid, dazu) {
   });
 }
 
-// Bestand bei Varianten-Angeboten: je Variante (geht bei eBay nur über die Art.-Nr. der Variante)
+// Bestand bei Varianten-Angeboten: je Variante, mit Art.-Nr. einzeln, ohne Art.-Nr. zusammen über den Namen der Variante
 function variantenBestandAendern(a) {
   const v = a.varianten;
   dialog(`<h3>Bestand ändern</h3><p class="hinweis">${esc(a.titel)}<br>Bei eBay insgesamt: <b>${a.bestand} Stück</b> in ${v.length} Varianten</p>
-    <div class="preis-vari">${v.map((x, i) => `<label>${esc(x.werte || x.sku || 'Variante ' + (i + 1))} <span class="hinweis">(jetzt ${x.bestand})</span></label>${x.sku ? `<div class="mit-einheit"><input name="v${i}" type="number" min="0" inputmode="numeric" value="${x.bestand}"><span>Stk.</span></div>` : '<p class="hinweis" style="margin:4px 0 8px">Ohne Art.-Nr. – bitte direkt bei eBay ändern</p>'}`).join('')}</div>
+    <div class="preis-vari">${v.map((x, i) => `<label>${esc(x.werte || x.sku || 'Variante ' + (i + 1))} <span class="hinweis">(jetzt ${x.bestand})</span></label>${x.sku || x.werte ? `<div class="mit-einheit"><input name="v${i}" type="number" min="0" inputmode="numeric" value="${x.bestand}"><span>Stk.</span></div>` : '<p class="hinweis" style="margin:4px 0 8px">Nicht erkannt – bitte direkt bei eBay ändern</p>'}`).join('')}</div>
+    <p style="margin:12px 0 0">Neu insgesamt: <b id="vb-summe">${a.bestand} Stück</b></p>
     <div class="zeile rechts" style="margin-top:14px"><button class="btn ghost" value="nein" formnovalidate>Abbrechen</button><button class="btn" value="ja">Bei eBay speichern</button></div>`,
   async f => {
     const neu = v.map((x, i) => ({ x, menge: f['v' + i] === undefined || f['v' + i] === '' ? null : parseInt(f['v' + i], 10) }))
-      .filter(({ x, menge }) => x.sku && menge !== null && menge >= 0 && menge !== x.bestand);
+      .filter(({ x, menge }) => (x.sku || x.werte) && menge !== null && menge >= 0 && menge !== x.bestand);
     if (!neu.length) return toast('Keine Änderung');
     toast('Ändere Bestand bei eBay …');
     let ok = 0; const fehler = [];
-    for (const { x, menge } of neu) {
+    const ohne = neu.filter(n => !n.x.sku);
+    if (ohne.length) {
+      try { await api('/api/bestand', { itemId: a.id, varianten: ohne.map(n => ({ werte: n.x.werte, menge: n.menge })) }); ohne.forEach(n => { n.x.bestand = n.menge; ok++; }); }
+      catch (e) { ohne.forEach(n => fehler.push(n.x.werte + ': ' + e.message)); }
+    }
+    for (const { x, menge } of neu.filter(n => n.x.sku)) {
       try { await api('/api/bestand', { itemId: a.id, sku: x.sku, menge }); x.bestand = menge; ok++; }
       catch (e) { fehler.push((x.werte || x.sku) + ': ' + e.message); }
     }
     a.bestand = v.reduce((s, x) => s + x.bestand, 0); speichern(); pruefeBestand(); if (tab === 'bestand') bestand();
     toast(fehler.length ? `${ok} geändert, ${fehler.length} nicht: ${fehler[0]}` : `✓ ${ok} Variante${ok === 1 ? '' : 'n'} bei eBay geändert`);
   });
+  const felder = [...document.querySelectorAll('#dialog .preis-vari input')];
+  felder.forEach(el => el.oninput = () => { document.getElementById('vb-summe').textContent = v.reduce((s, x, i) => { const f = felder.find(y => y.name === 'v' + i); return s + (f && f.value !== '' ? Math.max(0, parseInt(f.value, 10) || 0) : x.bestand); }, 0) + ' Stück'; });
 }
 // Varianten eines Angebots als kleine Chips (ausverkaufte rot)
 function variantenChips(a) {

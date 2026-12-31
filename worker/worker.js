@@ -509,6 +509,10 @@ export default {
       // --- Bestand bei eBay ändern (nach Nachbestellung) ---
       if (url.pathname === '/api/bestand' && req.method === 'POST') {
         const b = await req.json();
+        if (Array.isArray(b.varianten)) {
+          if (!/^\d+$/.test(String(b.itemId || '')) || !b.varianten.length || b.varianten.length > 250) return json({ fehler: 'Ungültige Angaben' }, 400);
+          return json(await variantenBestand(await zugang(env), String(b.itemId), b.varianten));
+        }
         const menge = Math.floor(Number(b.menge));
         if (!/^\d+$/.test(String(b.itemId || '')) || !(menge >= 0 && menge <= 100000)) return json({ fehler: 'Ungültige Angaben' }, 400);
         const sku = String(b.sku || '').trim();
@@ -1355,6 +1359,20 @@ async function angebotAendern(token, itemId, b) {
   t += behalten(item);
   const xml = await trading(token, 'ReviseFixedPriceItem', `<Item><ItemID>${itemId}</ItemID>${t}</Item>`);
   return { ok: true, hinweise: alle(xml, 'Errors').filter(e => wert(e, 'SeverityCode') === 'Warning').map(e => entx(wert(e, 'LongMessage') || wert(e, 'ShortMessage'))).filter(Boolean) };
+}
+
+// Stückzahl von Varianten ohne Art.-Nr.: eBay erkennt sie nur an ihren Merkmalen. Die App schickt den Namen („Schwarz / XL“).
+async function variantenBestand(token, itemId, liste) {
+  const da = angebotVarianten(await holeAngebot(token, itemId)).liste, sortiert = l => JSON.stringify([...l].sort());
+  const geaendert = liste.map(z => {
+    const name = String(z.werte || ''), menge = Number(z.menge), w = v => v.werte.map(y => y.wert);
+    if (!Number.isInteger(menge) || menge < 0 || menge > 100000) throw new Error('Ungültige Stückzahl');
+    let t = da.filter(v => w(v).join(' / ') === name);
+    if (!t.length) t = da.filter(v => sortiert(w(v)) === sortiert(name.split(' / ')));
+    if (!name || t.length !== 1) throw new Error(`Variante „${name}“ nicht gefunden – bitte Artikel neu laden`);
+    return { werte: t[0].werte, menge };
+  });
+  return angebotAendern(token, itemId, { varianten: { geaendert } });
 }
 
 // Preis ändern: ohne Varianten über ReviseInventoryStatus; Varianten mit Art.-Nr. ebenso (je 4 pro Aufruf),
