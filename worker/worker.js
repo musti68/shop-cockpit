@@ -119,8 +119,8 @@ export default {
 
       if (url.pathname === '/api/daten') {
         const token = await zugang(env);
-        const artikelInfo = {};
-        const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([holeArtikel(token, artikelInfo), holeVerkaeufe(token), holeNachrichten(token, env), env.SPEICHER.get('gelesen', 'json'),
+        const artikelInfo = {}, nachrInfo = {}, artikelLaedt = holeArtikel(token, artikelInfo);
+        const [artikel, verkaeufe, nachrichtenAlle, gelesen, kosten, einst, aufrufe, interessenten, finanzen, zustellung, ungelesenM, geloescht] = await Promise.all([artikelLaedt, holeVerkaeufe(token), holeNachrichten(token, env, { artikel: artikelLaedt, info: nachrInfo }), env.SPEICHER.get('gelesen', 'json'),
           env.SPEICHER.get('kosten', 'json'), env.SPEICHER.get('einst', 'json'),
           holeAufrufe(token, env).catch(e => ({ fehler: e.message })), holeInteressenten(token, env).catch(() => null), holeFinanzen(token, env).catch(e => ({ fehler: e.message })), holeZustellungen(token).catch(() => ({})), env.SPEICHER.get('ungelesen', 'json'), env.SPEICHER.get('geloescht', 'json')]);
         const rabatte = await rabatteLaden(env);
@@ -138,7 +138,7 @@ export default {
         const entwuerfe = await env.SPEICHER.get('kientwuerfe', 'json') || {};
         for (const n of nachrichten) if (entwuerfe[n.id]?.v === 2 && n.status === 'neu') /* ältere enthalten noch Sendungstexte */ n.kiEntwurf = entwuerfe[n.id].text;
         const am = await env.SPEICHER.get('automatik', 'json') || {}, waechter = { preisWaechter: am.preisWaechter, saisonMeldung: am.saisonMeldung, saisonWochen: am.saisonWochen, urlaub: am.urlaub, kiHintergrund: am.kiHintergrund !== false };
-        return json({ waechter, kiKosten, artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
+        return json({ waechter, kiKosten, angebotFehler: nachrInfo.angebotFehler, artikel, rabatte, artikelInfo, verkaeufe, nachrichten, gelesen: gelesen || [], ungelesenM: ungelesenM || [], geloescht: geloescht || [], kosten, einst, aufrufeFehler: aufrufe.fehler || null, etikettFehler: etiketten.fehler || null,
           sonstigeGebuehren: finanzen.sonstige || [], finanzInfo: { gelesen: finanzen.gelesen, gesamt: finanzen.gesamt } });
       }
       // Verkäufe seit 1. Januar (für den Jahresgewinn), am Jahresanfang mindestens 120 Tage (Rückgabe-Quote, Stammkunden), 1 Std. zwischengespeichert
@@ -752,7 +752,7 @@ async function pruefenKern(env, eintrag) {
   if (standText(neu) !== gespeichert) { await env.SPEICHER.put('push:stand', JSON.stringify(neu)); gespeichert = standText(neu); }
 
   // Schritt 2 (langsamer): Nachrichten und Preisvorschläge
-  const nachrichten = ebayMeldungenZuordnen(await holeNachrichten(token, env, { bekannt: new Set(alt?.nachrichten || []) }), verkaeufe);
+  const nachrichten = ebayMeldungenZuordnen(await holeNachrichten(token, env, { bekannt: new Set(alt?.nachrichten || []), artikel }), verkaeufe);
   neu.nachrichten = nachrichten.map(n => n.id);
   if (alt && (alt.v || 0) < 3) alt.nachrichten = [...alt.nachrichten, ...nachrichten.filter(n => n.postfach).map(n => n.id)];
   if (alt) {
@@ -1207,6 +1207,7 @@ function artikelAus(it) {
     bestand: varianten.length ? varianten.reduce((s, v) => s + v.bestand, 0) : rest(kopf),
     preis: Number(wert(status, 'CurrentPrice') || wert(kopf, 'CurrentPrice') || wert(kopf, 'StartPrice') || 0),
     beobachter: Number(wert(kopf, 'WatchCount') || 0),
+    vorschlaege: Number(wert(teil(kopf, 'BestOfferDetails'), 'BestOfferCount') || 0) || undefined,
     seit: wert(teil(kopf, 'ListingDetails'), 'StartTime') || null,
     bild: entx(wert(teil(kopf, 'PictureDetails'), 'GalleryURL')).replace(/^http:/, 'https:') || '',
     ...(varianten.length ? { varianten } : {}),
@@ -1731,7 +1732,7 @@ function mitFinanzen(verkaeufe, fin) {
 // opts.bekannt (Hintergrundprüfung): sparsam – ohne „Gesendet“-Ordner, Texte nur für noch nicht bekannte Nachrichten
 async function holeNachrichten(token, env, opts = {}) {
   const [fragen, pf, angebote] = await Promise.all([holeArtikelfragen(token), holePostfach(token, env, opts).catch(() => ({ liste: [], mids: {}, gesendet: [] })),
-    holePreisvorschlaege(token).then(l => angeboteMitVerlauf(token, env, l)).then(l => gegenAnhaengen(env, l)).catch(() => [])]);
+    allePreisvorschlaege(token, env, opts)]);
   const ids = new Set(fragen.map(n => n.id));
   // Artikelfragen liegen auch im eBay-Postfach: dort-ID (zum Gelesen-Markieren) und Gelesen-Status übernehmen
   for (const f of fragen) { const p = pf.mids[f.id]; if (p) { f.mid = p.mid; if (p.gelesen) f.gelesenEbay = true; } }
@@ -1759,14 +1760,46 @@ async function holeNachrichten(token, env, opts = {}) {
 // eBay nennt bei Preisvorschlägen nur das Ablaufdatum. Vorschlag und Gegenangebot gelten 24 Stunden → so lange vorher kam er an (nie in der Zukunft).
 const vorschlagSeit = ab => new Date(Math.min(Date.now(), new Date(ab).getTime() - 24 * 36e5)).toISOString();
 // Offene Preisvorschläge von Käufern (Trading API GetBestOffers, alle Artikel)
+// Jeder Schritt darf für sich scheitern (z. B. Speicher voll), ohne dass die Vorschläge verschwinden. Ein Fehler beim Abruf wird in der App angezeigt.
+async function allePreisvorschlaege(token, env, { artikel, info = {} } = {}) {
+  let liste = [], geladen = true;
+  try { liste = await holePreisvorschlaege(token); } catch (e) { geladen = false; info.angebotFehler = String(e.message || e).slice(0, 200); }
+  liste = await vorschlagLuecken(token, env, await Promise.resolve(artikel).catch(() => []) || [], liste).catch(() => liste);
+  liste = await angeboteMitVerlauf(token, env, liste, geladen).catch(() => liste);
+  return gegenAnhaengen(env, liste).catch(() => liste);
+}
+// Die Gesamtliste enthält nur offene Vorschläge. Zählt eBay bei einem Artikel mehr als zuletzt, wird dieser Artikel einzeln abgefragt
+// (findet auch automatisch abgelehnte). Höchstens 5 Artikel pro Lauf, der Rest folgt beim nächsten.
+async function vorschlagLuecken(token, env, artikel, liste) {
+  const stand = await env.SPEICHER.get('bo:stand', 'json') || {}, da = new Set(liste.map(n => n.id)), neu = [];
+  const offen = artikel.filter(a => a.vorschlaege && stand[a.id] !== a.vorschlaege).slice(0, 5);
+  if (!offen.length) return liste;
+  await Promise.all(offen.map(async a => {
+    try { neu.push(...vorschlaegeAus(await trading(token, 'GetBestOffers', `<ItemID>${x(a.id)}</ItemID><BestOfferStatus>All</BestOfferStatus><DetailLevel>ReturnAll</DetailLevel>`), a)); }
+    catch (e) { if (!keineVorschlaege(e)) return; }
+    stand[a.id] = a.vorschlaege;
+  }));
+  const aktiv = new Set(artikel.map(a => a.id));
+  await env.SPEICHER.put('bo:stand', JSON.stringify(Object.fromEntries(Object.entries(stand).filter(([id]) => aktiv.has(id))))).catch(() => {});
+  return [...liste, ...neu.filter(n => !da.has(n.id))];
+}
+// eBay meldet „keine Vorschläge“ als Fehler 20140
+const keineVorschlaege = e => !!e.nr?.includes('20140') || /no best offers/i.test(e.message);
 async function holePreisvorschlaege(token) {
   // Alle (auch angenommene, abgelehnte, beantwortete) – klappt das nicht, nur die offenen
   const anfrage = s => trading(token, 'GetBestOffers', `<BestOfferStatus>${s}</BestOfferStatus><DetailLevel>ReturnAll</DetailLevel><Pagination><EntriesPerPage>200</EntriesPerPage><PageNumber>1</PageNumber></Pagination>`);
-  const xml = await anfrage('All').catch(() => anfrage('Active'));
+  let liste = [];
+  try { liste = vorschlaegeAus(await anfrage('All')); } catch { /* unten nochmal nur die offenen */ }
+  if (liste.length) return liste;
+  try { return vorschlaegeAus(await anfrage('Active')); } catch (e) { if (keineVorschlaege(e)) return []; throw e; }
+}
+// artikel: nur bei der Abfrage eines einzelnen Artikels (dort fehlt bei eBay die Klammer „ItemBestOffers“ und der Titel)
+function vorschlaegeAus(xml, artikel) {
   const ERLEDIGT = { Accepted: 'angenommen', Declined: 'abgelehnt', Countered: 'Gegenangebot gesendet', Expired: 'abgelaufen', Retracted: 'zurückgezogen', AdminEnded: 'beendet' };
   const liste = [], meineGegen = {};
-  for (const gruppe of alle(xml, 'ItemBestOffers')) {
-    const item = teil(gruppe, 'Item'), itemId = wert(item, 'ItemID'), titel = entx(wert(item, 'Title'));
+  const gruppen = alle(xml, 'ItemBestOffers');
+  for (const gruppe of gruppen.length ? gruppen : [xml]) {
+    const item = teil(gruppe, 'Item'), itemId = wert(item, 'ItemID') || artikel?.id || '', titel = entx(wert(item, 'Title')) || artikel?.titel || '';
     const sofort = Number(wert(item, 'BuyItNowPrice') || 0);
     for (const o of alle(gruppe, 'BestOffer')) {
       const id = wert(o, 'BestOfferID'); if (!id) continue;
@@ -1812,7 +1845,7 @@ async function gegenAnhaengen(env, liste) {
 
 // Erledigte Preisvorschläge 30 Tage weiter zeigen: eBay liefert ohne Artikelnummer nur offene.
 // Verschwindet ein offener Vorschlag, wird sein Ergebnis einmal einzeln bei eBay nachgefragt und gemerkt.
-async function angeboteMitVerlauf(token, env, aktuell) {
+async function angeboteMitVerlauf(token, env, aktuell, geladen = true) {
   const verlauf = await env.SPEICHER.get('bo:verlauf', 'json') || [];
   let geaendert = false;
   // Früher gemerkte Vorschläge standen einen Tag zu früh (mit 48 statt 24 Stunden gerechnet) → einmal geradeziehen
@@ -1828,20 +1861,25 @@ async function angeboteMitVerlauf(token, env, aktuell) {
     if (!alt) { verlauf.push(n); geaendert = true; }
     else if (n.angebot.erledigt && !alt.angebot.erledigt) { Object.assign(alt, n); geaendert = true; }
   }
-  for (const v of verlauf.filter(v => !v.angebot.erledigt && !offen.has(v.id)).slice(0, 5)) {
+  // Bleibt offen, solange eBay nicht sagt, dass er erledigt ist (auch wenn die Nachfrage gerade scheitert)
+  const nochOffen = [], abgelaufen = v => v.angebot.ablauf && new Date(v.angebot.ablauf) < Date.now();
+  for (const [i, v] of verlauf.filter(v => !v.angebot.erledigt && !offen.has(v.id)).entries()) {
+    if (i >= 5 || (!geladen && !abgelaufen(v))) { if (!abgelaufen(v)) nochOffen.push(v); continue; }
     let st = '';
     try {
       const xml = await trading(token, 'GetBestOffers', `<ItemID>${x(v.angebot.itemId)}</ItemID><BestOfferID>${x(v.angebot.bestOfferId)}</BestOfferID><BestOfferStatus>All</BestOfferStatus>`);
       st = wert(teil(xml, 'BestOffer'), 'Status');
-    } catch (e) { st = ''; }
+    } catch (e) { st = keineVorschlaege(e) ? '' : 'Active'; }
+    if (/^(Active|Pending)$/.test(st) && !abgelaufen(v)) { nochOffen.push(v); continue; }
+    if (/^(Active|Pending)$/.test(st)) st = 'Expired';
     const NAMEN = { Accepted: 'angenommen', Declined: 'abgelehnt', Countered: 'Gegenangebot gesendet', Expired: 'abgelaufen', Retracted: 'zurückgezogen', AdminEnded: 'beendet' };
     v.angebot.erledigt = NAMEN[st] || 'erledigt';
     v.status = 'beantwortet'; geaendert = true;
   }
   const grenze = Date.now() - 30 * 864e5;
   const behalten = verlauf.filter(v => new Date(v.datum).getTime() > grenze);
-  if (geaendert || behalten.length !== verlauf.length) await env.SPEICHER.put('bo:verlauf', JSON.stringify(behalten.slice(-200)));
-  return [...aktuell, ...behalten.filter(v => v.angebot.erledigt && !aktuell.some(n => n.id === v.id))];
+  if (geaendert || behalten.length !== verlauf.length) await env.SPEICHER.put('bo:verlauf', JSON.stringify(behalten.slice(-200))).catch(() => {}); // Speicher voll oder gerade belegt: nächstes Mal
+  return [...aktuell, ...nochOffen, ...behalten.filter(v => v.angebot.erledigt && !aktuell.some(n => n.id === v.id))];
 }
 
 // Wichtige eBay-Meldungen, die trotzdem angezeigt werden
@@ -2004,7 +2042,7 @@ async function trading(token, aufruf, inhalt, authNAuth = false) {
     const r = await fetch(EBAY + '/ws/api.dll', { method: 'POST', headers: kopf, body });
     const xml = await r.text();
     const ack = wert(xml, 'Ack');
-    if (ack === 'Failure') throw new Error(`eBay (${aufruf}): ` + fehlerText(xml));
+    if (ack === 'Failure') throw Object.assign(new Error(`eBay (${aufruf}): ` + fehlerText(xml)), { nr: alle(xml, 'ErrorCode') });
     if (ack) return xml;
     if (versuch >= 2) throw new Error(`eBay (${aufruf}) antwortet nicht richtig – bitte gleich nochmal versuchen. ${ebayRoh(r, xml)}`);
     await new Promise(res => setTimeout(res, 1200));

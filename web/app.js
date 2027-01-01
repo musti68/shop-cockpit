@@ -823,7 +823,7 @@ function uebersicht() {
       <button class="kachel ${offen ? 'warn' : ''}" data-detail="versand"><div class="lbl">Zu versenden</div><div class="wert">${offen}</div><div class="lbl">${fristKurz(zuVersenden)}</div></button>
       <button class="kachel" id="eg-kachel" data-detail="ebaygeld">${geldKachelInhalt()}</button>
       ${statusKachel()}
-      <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">offen · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
+      <button class="kachel ${angebote.length ? 'warn' : ''}" data-detail="angebote"><div class="lbl">Preisvorschläge</div><div class="wert">${angebote.length}</div><div class="lbl">${S.daten.angebotFehler ? '⚠️ nicht geladen' : 'offen'} · ${S.daten.nachrichten.filter(n => n.angebot && n.status !== 'neu').length} erledigt</div></button>
       ${(() => { const j = live() && !jahrDaten ? null : gewinnRechnung('jahr'); return `<button class="kachel" data-detail="gewinn" data-jahr="1"><div class="lbl">Gewinn ${heute().getFullYear()}</div><div class="wert" style="color:${!j || j.gewinn >= 0 ? 'var(--gruen)' : 'var(--rot)'}">${j ? euro(j.gewinn) : '…'}</div><div class="lbl">seit 1. Januar</div></button>`; })()}
       ${(() => { const r = guthabenRest(), g = guthaben(); if (!live() && r == null) return ''; const knapp = g.leer || (r != null && r < GUTHABEN_WARNUNG);
         return `<button class="kachel ${knapp ? 'warn' : ''}" id="g-kachel"><div class="lbl">Google-Guthaben</div><div class="wert">${g.leer ? 'leer' : r == null ? '?' : 'ca. ' + euro(r)}</div><div class="lbl">${g.leer ? 'bitte aufladen' : r == null ? 'antippen zum Eintragen' : 'für KI-Bilder & Sprache'}</div></button>`; })()}
@@ -1031,9 +1031,10 @@ function angeboteDetail() {
     <td class="zahl"><b>${euro(n.angebot.preis)}${n.angebot.menge > 1 ? ' ×' + n.angebot.menge : ''}</b>${n.angebot.sofort ? `<div class="hinweis">statt ${euro(n.angebot.sofort)}</div>` : ''}</td></tr>`; };
   $inhalt.innerHTML = `${zurueckKnopf()}
     <h2 style="margin-top:12px">Preisvorschläge</h2>
+    ${S.daten.angebotFehler ? `<div class="abruf-info warn">⚠️ <b>Gerade nicht geladen.</b> Neue Preisvorschläge können fehlen, schau bitte auch bei eBay nach.<br><small>${esc(S.daten.angebotFehler)}</small></div>` : ''}
     <div class="karte"><h3>Offen (${offen.length})</h3>${offen.length ? `<table>${offen.map(zeile).join('')}</table>` : '<div class="leer">Keine offenen Preisvorschläge</div>'}</div>
     <div class="karte"><h3>Erledigt (${fertig.length})</h3>${fertig.length ? `<table>${fertig.map(zeile).join('')}</table>` : '<div class="leer">Noch keine</div>'}</div>
-    <p class="hinweis">Erledigte bleiben 30 Tage sichtbar</p>`;
+    <p class="hinweis">Erledigte bleiben 30 Tage sichtbar. Hast du selbst ein Angebot verschickt und der Käufer antwortet mit einem anderen Preis, zeigt eBay das nur bei eBay.</p>`;
   zurueckVerbinden();
   $inhalt.querySelectorAll('[data-angebot]').forEach(z => z.onclick = () => { offenesDetail = null; tab = 'nachrichten'; offeneNachricht = z.dataset.angebot; zeichnen(); window.scrollTo(0, 0); });
 }
